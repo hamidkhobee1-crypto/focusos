@@ -1,0 +1,46 @@
+name: Deploy to Cloudflare Workers
+
+# Manual deploy. Required repository secrets:
+#   DATABASE_URL          -> libsql://<db>-<org>.aws-region.turso.io
+#   DATABASE_AUTH_TOKEN   -> Turso token (Turso-managed secret, NOT committed)
+#   AUTH_SECRET           -> random 32+ bytes (openssl rand -base64 48)
+#   CLOUDFLARE_API_TOKEN  -> Cloudflare API token with Workers deploy permission
+# Required repository variable:
+#   APP_URL               -> e.g. https://focusos.<your-subdomain>.workers.dev
+
+on:
+  workflow_dispatch:
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: oven-sh/setup-bun@v2
+
+      - name: Install dependencies
+        run: bun install --frozen-lockfile
+
+      - name: Generate Prisma client
+        run: bunx prisma generate
+
+      - name: Apply migrations to Turso
+        run: bunx prisma migrate deploy
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+          DATABASE_AUTH_TOKEN: ${{ secrets.DATABASE_AUTH_TOKEN }}
+
+      - name: Build OpenNext worker
+        run: bunx opennextjs-cloudflare build
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+          DATABASE_AUTH_TOKEN: ${{ secrets.DATABASE_AUTH_TOKEN }}
+          AUTH_SECRET: ${{ secrets.AUTH_SECRET }}
+          APP_URL: ${{ vars.APP_URL }}
+
+      - name: Deploy
+        uses: cloudflare/wrangler-action@v3
+        with:
+          apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          command: deploy

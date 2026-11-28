@@ -1,0 +1,16 @@
+// FocusOS on Cloudflare Workers (OpenNext adapter).
+// Deploy:  bunx opennextjs-cloudflare build && bunx wrangler deploy
+// Secrets: bunx wrangler secret put DATABASE_URL
+//          bunx wrangler secret put DATABASE_AUTH_TOKEN
+//          bunx wrangler secret put AUTH_SECRET
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "focusos",
+  "main": ".open-next/worker.js",
+  "compatibility_date": "2025-11-01",
+  "compatibility_flags": ["nodejs_compat"],
+  "assets": {
+    "directory": ".open-next/assets",
+    "binding": "ASSETS"
+  }
+}

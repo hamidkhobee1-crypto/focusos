@@ -1,0 +1,205 @@
+"use client";
+
+import * as React from "react";
+import Link from "next/link";
+import { Eye, Loader2, PauseCircle, PlayCircle, Archive } from "lucide-react";
+import { toast } from "sonner";
+import { Button } from "@/components/ui/button";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
+import { Label } from "@/components/ui/label";
+import { Textarea } from "@/components/ui/textarea";
+import { ConfirmDialog } from "@/components/shared/confirm-dialog";
+import { ApiClientError, api } from "@/components/shared/api-client";
+import type { Project } from "@/components/shared/api-types";
+
+function extractActiveTitle(details: unknown): string {
+  if (details && typeof details === "object" && "activeProject" in details) {
+    const ap: unknown = (details as Record<string, unknown>).activeProject;
+    if (typeof ap === "string") return ap;
+    if (ap && typeof ap === "object" && "title" in ap) {
+      return String((ap as Record<string, unknown>).title);
+    }
+  }
+  return "";
+}
+
+const NO_ACTIVATE_STATUSES = ["ACTIVE", "COMPLETED", "CANCELLED", "ARCHIVED"];
+const PAUSABLE_STATUSES = ["ACTIVE", "BLOCKED"];
+
+interface ProjectActionButtonsProps {
+  project: Project;
+  onChanged: () => void | Promise<void>;
+  compact?: boolean;
+}
+
+/**
+ * Lifecycle actions (activate / pause with reason / archive) shared between the
+ * projects list and the project detail header. Renders its own dialogs.
+ */
+export function ProjectActionButtons({ project, onChanged, compact = false }: ProjectActionButtonsProps) {
+  const [pauseOpen, setPauseOpen] = React.useState(false);
+  const [pauseReason, setPauseReason] = React.useState("");
+  const [pauseBusy, setPauseBusy] = React.useState(false);
+  const [switchTitle, setSwitchTitle] = React.useState<string | null>(null);
+  const [busy, setBusy] = React.useState(false);
+  const [archiveOpen, setArchiveOpen] = React.useState(false);
+
+  const activate = async (confirmSwitch: boolean) => {
+    setBusy(true);
+    try {
+      await api(`/api/projects/${project.id}/activate`, {
+        method: "POST",
+        body: JSON.stringify({ confirmSwitch }),
+      });
+      if (!confirmSwitch) toast.success("پروژه فعال شد");
+      await onChanged();
+    } catch (error) {
+      if (error instanceof ApiClientError && error.code === "PRIMARY_ACTIVE_EXISTS") {
+        setSwitchTitle(extractActiveTitle(error.details));
+      } else {
+        toast.error(error instanceof Error ? error.message : "خطای شبکه — دوباره تلاش کنید");
+      }
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const confirmSwitchActivate = async () => {
+    setSwitchTitle(null);
+    try {
+      await api(`/api/projects/${project.id}/activate`, {
+        method: "POST",
+        body: JSON.stringify({ confirmSwitch: true }),
+      });
+      toast.success("پروژه‌ی اصلی با موفقیت جایگزین شد");
+      await onChanged();
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "خطای شبکه — دوباره تلاش کنید");
+    }
+  };
+
+  const pause = async () => {
+    if (!pauseReason.trim()) {
+      toast.error("دلیل توقف الزامی است.");
+      return;
+    }
+    setPauseBusy(true);
+    try {
+      await api(`/api/projects/${project.id}`, {
+        method: "PATCH",
+        body: JSON.stringify({ status: "PAUSED", pauseReason: pauseReason.trim() }),
+      });
+      toast.success("پروژه متوقف شد");
+      setPauseOpen(false);
+      setPauseReason("");
+      await onChanged();
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "خطای شبکه — دوباره تلاش کنید");
+    } finally {
+      setPauseBusy(false);
+    }
+  };
+
+  const archive = async () => {
+    await api(`/api/projects/${project.id}`, { method: "DELETE" });
+    toast.success("پروژه آرشیو شد");
+    await onChanged();
+  };
+
+  const sizeClass = compact ? "h-8 text-xs" : "h-11";
+
+  return (
+    <>
+      <div className="flex flex-wrap items-center gap-2">
+        <Button asChild variant="outline" className={sizeClass}>
+          <Link href={`/projects/${project.id}`}>
+            <Eye className="size-4" aria-hidden="true" />
+            مشاهده
+          </Link>
+        </Button>
+        {!NO_ACTIVATE_STATUSES.includes(project.status) ? (
+          <Button onClick={() => void activate(false)} disabled={busy} className={sizeClass}>
+            {busy ? <Loader2 className="size-4 animate-spin" aria-hidden="true" /> : <PlayCircle className="size-4" aria-hidden="true" />}
+            فعال‌سازی
+          </Button>
+        ) : null}
+        {PAUSABLE_STATUSES.includes(project.status) ? (
+          <Button
+            variant="outline"
+            onClick={() => setPauseOpen(true)}
+            className={sizeClass}
+          >
+            <PauseCircle className="size-4" aria-hidden="true" />
+            توقف
+          </Button>
+        ) : null}
+        {project.status !== "ARCHIVED" ? (
+          <Button
+            variant="ghost"
+            onClick={() => setArchiveOpen(true)}
+            className={`${sizeClass} text-muted-foreground`}
+          >
+            <Archive className="size-4" aria-hidden="true" />
+            آرشیو
+          </Button>
+        ) : null}
+      </div>
+
+      <Dialog open={pauseOpen} onOpenChange={setPauseOpen}>
+        <DialogContent className="sm:max-w-md">
+          <DialogHeader>
+            <DialogTitle>توقف پروژه</DialogTitle>
+            <DialogDescription>
+              ثبت دلیل توقف الزامی است؛ این دلیل در کارت پروژه نمایش داده می‌شود.
+            </DialogDescription>
+          </DialogHeader>
+          <div className="space-y-2">
+            <Label htmlFor={`pause-reason-${project.id}`}>دلیل توقف</Label>
+            <Textarea
+              id={`pause-reason-${project.id}`}
+              value={pauseReason}
+              onChange={(e) => setPauseReason(e.target.value)}
+              rows={3}
+              placeholder="چرا این پروژه را متوقف می‌کنید؟"
+            />
+          </div>
+          <DialogFooter>
+            <Button variant="outline" onClick={() => setPauseOpen(false)} disabled={pauseBusy}>
+              انصراف
+            </Button>
+            <Button variant="destructive" onClick={() => void pause()} disabled={pauseBusy} className="h-11">
+              {pauseBusy ? <Loader2 className="size-4 animate-spin" aria-hidden="true" /> : null}
+              توقف پروژه
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      <ConfirmDialog
+        open={switchTitle !== null}
+        onOpenChange={(open) => !open && setSwitchTitle(null)}
+        title="تعویض پروژه اصلی"
+        description={`پروژه‌ی اصلی فعال${switchTitle ? ` (${switchTitle})` : ""} متوقف و این پروژه فعال می‌شود. ادامه می‌دهید؟`}
+        confirmLabel="توقف و فعال‌سازی"
+        onConfirm={confirmSwitchActivate}
+      />
+
+      <ConfirmDialog
+        open={archiveOpen}
+        onOpenChange={setArchiveOpen}
+        title="آرشیو پروژه"
+        description={`پروژه «${project.title}» آرشیو می‌شود و از فهرست فعال خارج می‌گردد.`}
+        confirmLabel="آرشیو"
+        destructive
+        onConfirm={archive}
+      />
+    </>
+  );
+}

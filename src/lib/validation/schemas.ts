@@ -1,0 +1,320 @@
+/**
+ * Zod validation schemas — the single source of truth for API input contracts.
+ * Stored JSON fields (tags, researchLinks) are validated here and stringified
+ * before persistence.
+ */
+
+import { z } from "zod";
+
+// ---------- shared primitives ----------
+export const idString = z.string().min(1).max(64);
+export const isoDate = z
+  .string()
+  .refine((v) => !Number.isNaN(Date.parse(v)), { message: "تاریخ نامعتبر است" })
+  .nullable()
+  .optional();
+export const dayString = z
+  .string()
+  .regex(/^\d{4}-\d{2}-\d{2}$/, "تاریخ باید به شکل YYYY-MM-DD باشد");
+export const researchLink = z.object({
+  title: z.string().max(200).default(""),
+  url: z.string().max(2048),
+});
+
+// ---------- auth ----------
+export const registerSchema = z.object({
+  name: z.string().trim().min(1, "نام الزامی است").max(80),
+  email: z.string().trim().toLowerCase().pipe(z.email("ایمیل نامعتبر است")),
+  password: z
+    .string()
+    .min(10, "گذرواژه باید حداقل ۱۰ نویسه باشد")
+    .max(200)
+    .regex(/[A-Za-z\u0600-\u06FF]/, "گذرواژه باید حداقل یک حرف داشته باشد")
+    .regex(/[0-9]/, "گذرواژه باید حداقل یک رقم داشته باشد"),
+});
+
+export const loginSchema = z.object({
+  email: z.string().trim().toLowerCase().pipe(z.email("ایمیل نامعتبر است")),
+  password: z.string().min(1, "گذرواژه الزامی است").max(200),
+});
+
+export const changePasswordSchema = z.object({
+  currentPassword: z.string().min(1).max(200),
+  newPassword: registerSchema.shape.password,
+});
+
+// ---------- ideas ----------
+export const ideaStatus = z.enum(["BACKLOG", "ARCHIVED"]);
+
+export const ideaCreateSchema = z.object({
+  title: z.string().trim().min(2, "عنوان ایده الزامی است").max(120),
+  description: z.string().max(5000).default(""),
+  problem: z.string().max(2000).default(""),
+  targetCustomer: z.string().max(1000).default(""),
+  revenueModel: z.string().max(1000).default(""),
+  capitalNotes: z.string().max(1000).default(""),
+  difficultyNotes: z.string().max(1000).default(""),
+  riskNotes: z.string().max(2000).default(""),
+  category: z.string().max(60).default(""),
+  tags: z.array(z.string().trim().max(40)).max(20).default([]),
+  researchLinks: z.array(researchLink).max(20).default([]),
+});
+
+export const ideaUpdateSchema = ideaCreateSchema.partial().extend({
+  status: ideaStatus.optional(),
+});
+
+export const scoreCriteriaSchema = z.object({
+  revenue: z.number().int().min(0).max(100),
+  feasibility: z.number().int().min(0).max(100),
+  capital: z.number().int().min(0).max(100),
+  automation: z.number().int().min(0).max(100),
+  customerReach: z.number().int().min(0).max(100),
+  speed: z.number().int().min(0).max(100),
+});
+
+export const ideaScoreSchema = scoreCriteriaSchema.extend({
+  strengths: z.string().max(2000).default(""),
+  weaknesses: z.string().max(2000).default(""),
+  costEstimate: z.string().max(500).default(""),
+  timeEstimate: z.string().max(500).default(""),
+  assumptions: z.string().max(2000).default(""),
+  missingInfo: z.string().max(2000).default(""),
+  risks: z.string().max(2000).default(""),
+  nextResearchAction: z.string().max(1000).default(""),
+  rationale: z.string().max(2000).default(""),
+});
+
+// ---------- projects ----------
+export const projectRole = z.enum(["MAIN", "RESEARCH"]);
+export const projectStatus = z.enum([
+  "IDEA",
+  "RESEARCH",
+  "PLANNED",
+  "ACTIVE",
+  "PAUSED",
+  "BLOCKED",
+  "COMPLETED",
+  "CANCELLED",
+  "ARCHIVED",
+]);
+
+export const projectCreateSchema = z.object({
+  title: z.string().trim().min(2, "عنوان پروژه الزامی است").max(120),
+  description: z.string().max(5000).default(""),
+  role: projectRole.default("MAIN"),
+  ideaId: idString.optional(),
+  continueCondition: z.string().max(1000).default(""),
+  reviseCondition: z.string().max(1000).default(""),
+  stopCondition: z.string().max(1000).default(""),
+  costCap: z.string().max(500).default(""),
+  targetMetric: z.string().max(500).default(""),
+  reviewDeadline: isoDate,
+});
+
+export const projectUpdateSchema = z.object({
+  title: z.string().trim().min(2).max(120).optional(),
+  description: z.string().max(5000).optional(),
+  status: projectStatus.optional(),
+  pauseReason: z.string().max(1000).optional(),
+  continueCondition: z.string().max(1000).optional(),
+  reviseCondition: z.string().max(1000).optional(),
+  stopCondition: z.string().max(1000).optional(),
+  costCap: z.string().max(500).optional(),
+  targetMetric: z.string().max(500).optional(),
+  reviewDeadline: isoDate,
+});
+
+export const projectActivateSchema = z.object({
+  confirmSwitch: z.boolean().default(false),
+});
+
+export const goalSchema = z.object({
+  title: z.string().trim().min(2).max(200),
+  description: z.string().max(2000).default(""),
+  targetDate: isoDate,
+  done: z.boolean().optional(),
+});
+
+export const milestoneSchema = z.object({
+  title: z.string().trim().min(2).max(200),
+  description: z.string().max(2000).default(""),
+  dueDate: isoDate,
+  status: z.enum(["OPEN", "DONE"]).optional(),
+});
+
+export const phaseSchema = z.object({
+  title: z.string().trim().min(2).max(200),
+  order: z.number().int().min(0).max(999).default(0),
+  status: z.enum(["OPEN", "DONE"]).optional(),
+});
+
+export const deliverableSchema = z.object({
+  title: z.string().trim().min(2).max(200),
+  description: z.string().max(2000).default(""),
+  taskId: idString.optional(),
+  status: z.enum(["PENDING", "DELIVERED"]).optional(),
+});
+
+// ---------- tasks ----------
+export const taskPriority = z.enum(["LOW", "MEDIUM", "HIGH", "CRITICAL"]);
+export const taskStatus = z.enum([
+  "TODO",
+  "IN_PROGRESS",
+  "BLOCKED",
+  "REVIEW",
+  "DONE",
+  "CANCELLED",
+]);
+
+export const taskCreateSchema = z.object({
+  projectId: idString,
+  milestoneId: idString.optional().nullable(),
+  phaseId: idString.optional().nullable(),
+  title: z.string().trim().min(2, "عنوان وظیفه الزامی است").max(200),
+  description: z.string().max(5000).default(""),
+  priority: taskPriority.default("MEDIUM"),
+  estimatedMinutes: z.number().int().min(5, "حداقل ۵ دقیقه").max(1200),
+  startDate: isoDate,
+  dueDate: isoDate,
+  acceptanceCriteria: z.string().max(2000).default(""),
+});
+
+export const taskUpdateSchema = z.object({
+  title: z.string().trim().min(2).max(200).optional(),
+  description: z.string().max(5000).optional(),
+  priority: taskPriority.optional(),
+  estimatedMinutes: z.number().int().min(5).max(1200).optional(),
+  startDate: isoDate,
+  dueDate: isoDate,
+  milestoneId: idString.nullable().optional(),
+  phaseId: idString.nullable().optional(),
+  acceptanceCriteria: z.string().max(2000).optional(),
+  notes: z.string().max(5000).optional(),
+  status: taskStatus.optional(),
+});
+
+export const taskCompleteSchema = z.object({
+  evidenceNote: z.string().max(2000).optional(),
+  evidenceUrl: z.string().max(2048).optional(),
+});
+
+export const taskDependencySchema = z.object({
+  dependsOnTaskId: idString,
+});
+
+export const checklistSchema = z.object({
+  text: z.string().trim().min(1).max(300),
+});
+
+export const checklistUpdateSchema = z.object({
+  done: z.boolean().optional(),
+  text: z.string().trim().min(1).max(300).optional(),
+});
+
+// ---------- planner ----------
+export const plannerGenerateSchema = z.object({
+  date: dayString.optional(),
+  replacePending: z.boolean().default(true),
+});
+
+export const plannerItemUpdateSchema = z.object({
+  done: z.boolean().optional(),
+  movedReason: z.string().max(500).optional(),
+  plannedMinutes: z.number().int().min(5).max(600).optional(),
+});
+
+export const restDaySchema = z.object({
+  date: dayString.optional(),
+  isRestDay: z.boolean(),
+});
+
+export const reflectionSchema = z.object({
+  date: dayString.optional(),
+  reflection: z.string().max(2000),
+});
+
+export const planItemCreateSchema = z.object({
+  date: dayString.optional(),
+  title: z.string().trim().min(2).max(200),
+  plannedMinutes: z.number().int().min(5).max(600),
+  taskId: idString.optional(),
+});
+
+// ---------- focus ----------
+export const focusStartSchema = z.object({
+  taskId: idString,
+  plannedMinutes: z.number().int().min(5).max(240).default(25),
+});
+
+export const focusStopSchema = z.object({
+  result: z.string().max(2000).default(""),
+  notes: z.string().max(2000).default(""),
+});
+
+// ---------- time entries ----------
+export const timeEntryCreateSchema = z.object({
+  taskId: idString,
+  minutes: z.number().int().min(1).max(960),
+  startedAt: isoDate,
+  note: z.string().max(1000).default(""),
+});
+
+// ---------- evidence ----------
+export const evidenceType = z.enum([
+  "LINK",
+  "NOTE",
+  "REPORT",
+  "IMAGE",
+  "FILE",
+  "TEST_RESULT",
+  "RECEIPT",
+]);
+
+export const evidenceCreateSchema = z.object({
+  projectId: idString.optional().nullable(),
+  taskId: idString.optional().nullable(),
+  type: evidenceType.default("NOTE"),
+  title: z.string().trim().min(1).max(200),
+  url: z.string().max(2048).optional().nullable(),
+  content: z.string().max(8000).default(""),
+});
+
+// ---------- settings ----------
+export const settingsUpdateSchema = z.object({
+  name: z.string().trim().min(1).max(80).optional(),
+  theme: z.enum(["LIGHT", "DARK", "SYSTEM"]).optional(),
+  timezone: z
+    .string()
+    .max(64)
+    .refine((v) => {
+      try {
+        new Intl.DateTimeFormat("en-CA", { timeZone: v }).format(new Date());
+        return true;
+      } catch {
+        return false;
+      }
+    }, "منطقه زمانی نامعتبر است")
+    .optional(),
+  dailyCapacityMinutes: z.number().int().min(15).max(720).optional(),
+  currency: z.string().trim().min(2).max(8).optional(),
+});
+
+// ---------- decisions ----------
+export const decisionCreateSchema = z.object({
+  projectId: idString.optional().nullable(),
+  kind: z
+    .enum(["GENERAL", "PROJECT_SWITCH", "RECOVERY", "EXIT", "STOP", "RESUME"])
+    .default("GENERAL"),
+  title: z.string().trim().min(2).max(200),
+  reason: z.string().max(2000).default(""),
+  evidence: z.string().max(2000).default(""),
+  rejectedOptions: z.string().max(2000).default(""),
+  expectedOutcome: z.string().max(2000).default(""),
+  evaluateAt: isoDate,
+});
+
+export type IdeaCreateInput = z.infer<typeof ideaCreateSchema>;
+export type IdeaScoreInput = z.infer<typeof ideaScoreSchema>;
+export type ProjectCreateInput = z.infer<typeof projectCreateSchema>;
+export type TaskCreateInput = z.infer<typeof taskCreateSchema>;

@@ -1,0 +1,303 @@
+/**
+ * Backup & restore service.
+ *  - exportBackup: full user-owned dataset as JSON (no password hashes, no
+ *    audit logs), sha256 checksum + BackupRecord row.
+ *  - exportCsv: per-entity CSV (tasks | time-entries | ideas).
+ *  - restoreBackup: validated import that only ADDS missing records owned by
+ *    the restoring user (no overwrite, no cross-user injection), executed in
+ *    one transaction.
+ *
+ * Ownership note: most models carry userId directly; taskDependencies (owner =
+ * parent task) and dailyPlanItems (owner = parent plan) are exported with a
+ * nested where and, on restore, accepted only when their parent belongs to
+ * the restoring user.
+ */
+
+import { db } from "@/lib/db";
+import { ApiError } from "@/lib/api/api-error";
+import { writeAudit } from "@/lib/audit";
+
+const BACKUP_VERSION = 1;
+
+/** Collections whose rows carry userId directly (import order matters for FKs). */
+const DIRECT_COLLECTIONS = [
+  "ideas",
+  "ideaScores",
+  "projects",
+  "projectGoals",
+  "projectMilestones",
+  "projectPhases",
+  "tasks",
+  "taskChecklists",
+  "timeEntries",
+  "focusSessions",
+  "dailyPlans",
+  "evidence",
+  "experiments",
+  "risks",
+  "financialTransactions",
+  "decisions",
+  "weeklyReviews",
+] as const;
+
+const INDIRECT_COLLECTIONS = ["taskDependencies", "dailyPlanItems"] as const;
+
+const DELEGATES: Record<string, string> = {
+  ideas: "idea",
+  ideaScores: "ideaScore",
+  projects: "project",
+  projectGoals: "projectGoal",
+  projectMilestones: "projectMilestone",
+  projectPhases: "projectPhase",
+  tasks: "task",
+  taskDependencies: "taskDependency",
+  taskChecklists: "taskChecklist",
+  timeEntries: "timeEntry",
+  focusSessions: "focusSession",
+  dailyPlans: "dailyPlan",
+  dailyPlanItems: "dailyPlanItem",
+  evidence: "evidence",
+  experiments: "experiment",
+  risks: "risk",
+  financialTransactions: "financialTransaction",
+  decisions: "decision",
+  weeklyReviews: "weeklyReview",
+};
+
+type Delegate = {
+  findMany: (args: Record<string, unknown>) => Promise<Record<string, unknown>[]>;
+  createMany: (args: { data: Record<string, unknown>[] }) => Promise<{ count: number }>;
+};
+
+function delegateOf(client: unknown, name: string): Delegate {
+  return (client as Record<string, Delegate>)[name];
+}
+
+async function sha256Hex(content: string): Promise<string> {
+  const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(content));
+  return Array.from(new Uint8Array(digest))
+    .map((b) => b.toString(16).padStart(2, "0"))
+    .join("");
+}
+
+export async function exportBackup(userId: string) {
+  const direct = await Promise.all(
+    DIRECT_COLLECTIONS.map((c) => delegateOf(db, DELEGATES[c]).findMany({ where: { userId } }))
+  );
+  const indirect = await Promise.all([
+    delegateOf(db, "taskDependency").findMany({ where: { task: { userId } } }),
+    delegateOf(db, "dailyPlanItem").findMany({ where: { plan: { userId } } }),
+  ]);
+
+  const data: Record<string, unknown> = {
+    focusos: true,
+    version: BACKUP_VERSION,
+    exportedAt: new Date().toISOString(),
+  };
+  DIRECT_COLLECTIONS.forEach((c, i) => {
+    data[c] = direct[i];
+  });
+  INDIRECT_COLLECTIONS.forEach((c, i) => {
+    data[c] = indirect[i];
+  });
+
+  const json = JSON.stringify(data, null, 2);
+  const checksum = await sha256Hex(json);
+  const record = await db.backupRecord.create({
+    data: {
+      userId,
+      kind: "EXPORT_JSON",
+      sizeBytes: new TextEncoder().encode(json).length,
+      checksum,
+      note: `v${BACKUP_VERSION}`,
+    },
+  });
+  await writeAudit({ userId, action: "backup.exported", entity: "BackupRecord", entityId: record.id });
+  return { json, checksum, record };
+}
+
+export async function listBackups(userId: string) {
+  return db.backupRecord.findMany({
+    where: { userId },
+    orderBy: { createdAt: "desc" },
+    take: 50,
+    select: { id: true, kind: true, sizeBytes: true, checksum: true, note: true, createdAt: true },
+  });
+}
+
+function csvEscape(value: unknown): string {
+  const s = value === null || value === undefined ? "" : String(value);
+  if (/[",\n\r]/.test(s)) return `"${s.replace(/"/g, '""')}"`;
+  return s;
+}
+
+function toCsv(headers: string[], rows: Record<string, unknown>[]): string {
+  const lines = [headers.join(",")];
+  for (const row of rows) lines.push(headers.map((h) => csvEscape(row[h])).join(","));
+  return lines.join("\n") + "\n";
+}
+
+export type CsvEntity = "tasks" | "time-entries" | "ideas";
+
+export async function exportCsv(userId: string, entity: CsvEntity): Promise<string> {
+  if (entity === "tasks") {
+    const rows = await db.task.findMany({
+      where: { userId },
+      select: {
+        id: true, projectId: true, title: true, priority: true, status: true,
+        estimatedMinutes: true, actualMinutes: true, dueDate: true, completedAt: true,
+        createdAt: true,
+      },
+    });
+    return toCsv(
+      ["id", "projectId", "title", "priority", "status", "estimatedMinutes", "actualMinutes", "dueDate", "completedAt", "createdAt"],
+      rows.map((r) => ({
+        ...r,
+        dueDate: r.dueDate?.toISOString() ?? "",
+        completedAt: r.completedAt?.toISOString() ?? "",
+        createdAt: r.createdAt.toISOString(),
+      }))
+    );
+  }
+  if (entity === "time-entries") {
+    const rows = await db.timeEntry.findMany({
+      where: { userId },
+      select: {
+        id: true, taskId: true, projectId: true, minutes: true, source: true,
+        startedAt: true, endedAt: true, note: true,
+      },
+    });
+    return toCsv(
+      ["id", "taskId", "projectId", "minutes", "source", "startedAt", "endedAt", "note"],
+      rows.map((r) => ({ ...r, startedAt: r.startedAt.toISOString(), endedAt: r.endedAt?.toISOString() ?? "" }))
+    );
+  }
+  const rows = await db.idea.findMany({
+    where: { userId },
+    select: { id: true, title: true, category: true, status: true, createdAt: true },
+  });
+  return toCsv(
+    ["id", "title", "category", "status", "createdAt"],
+    rows.map((r) => ({ ...r, createdAt: r.createdAt.toISOString() }))
+  );
+}
+
+interface RestorePayload {
+  focusos: boolean;
+  version: number;
+  [key: string]: unknown;
+}
+
+function isRow(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && typeof (value as { id?: unknown }).id === "string";
+}
+
+const DATE_FIELDS = new Set([
+  "createdAt", "updatedAt", "dueDate", "startDate", "completedAt", "startedAt",
+  "endedAt", "reviewDeadline", "activatedAt", "evaluateAt", "reviewedAt",
+  "targetDate", "occurredAt",
+]);
+
+/** JSON turns Date fields into ISO strings — Prisma createMany needs Date objects. */
+function coerceRowDates(row: Record<string, unknown>): Record<string, unknown> {
+  const out: Record<string, unknown> = { ...row };
+  for (const key of Object.keys(out)) {
+    if (!DATE_FIELDS.has(key)) continue;
+    const v = out[key];
+    if (typeof v === "string" && v.length > 0 && !Number.isNaN(Date.parse(v))) {
+      out[key] = new Date(v);
+    }
+  }
+  return out;
+}
+
+export async function restoreBackup(userId: string, raw: unknown, ip?: string) {
+  if (typeof raw !== "object" || raw === null) {
+    throw new ApiError(400, "BACKUP_INVALID", "فایل پشتیبان معتبر نیست.");
+  }
+  const data = raw as RestorePayload;
+  if (data.focusos !== true || typeof data.version !== "number") {
+    throw new ApiError(400, "BACKUP_INVALID", "این فایل یک پشتیبان FocusOS نیست.");
+  }
+  if (data.version > BACKUP_VERSION) {
+    throw new ApiError(400, "BACKUP_VERSION", "نسخه‌ی پشتیبان جدیدتر از نسخه‌ی فعلی است.");
+  }
+
+  const summary: Record<string, number> = {};
+  await db.$transaction(async (tx) => {
+    for (const name of DIRECT_COLLECTIONS) {
+      const rows = data[name];
+      if (!Array.isArray(rows)) continue;
+      const delegate = delegateOf(tx, DELEGATES[name]);
+      const existing = new Set(
+        (await delegate.findMany({ where: { userId }, select: { id: true } })).map((r) => r.id as string)
+      );
+      const owned = rows
+        .filter(
+          (r) =>
+            isRow(r) &&
+            (r as { userId?: unknown }).userId === userId &&
+            !existing.has((r as { id: string }).id)
+        )
+        .map((r) => coerceRowDates(r));
+      if (owned.length === 0) continue;
+      // NOTE: the LibSQL driver adapter does not support createMany(skipDuplicates) —
+      // dedup happens above via explicit existing-id filtering.
+      const res = await delegate.createMany({ data: owned });
+      summary[name] = res.count;
+    }
+    // indirect ownership: parent must belong to the user
+    const taskIds = new Set(
+      (await delegateOf(tx, "task").findMany({ where: { userId }, select: { id: true } })).map((r) => r.id as string)
+    );
+    const planIds = new Set(
+      (await delegateOf(tx, "dailyPlan").findMany({ where: { userId }, select: { id: true } })).map((r) => r.id as string)
+    );
+    const depRows = (Array.isArray(data.taskDependencies) ? data.taskDependencies : []) as Record<string, unknown>[];
+    const existingDeps = new Set(
+      (
+        await delegateOf(tx, "taskDependency").findMany({
+          where: { taskId: { in: [...taskIds] } },
+          select: { id: true },
+        })
+      ).map((r) => r.id as string)
+    );
+    const depOwned = depRows
+      .filter(
+        (r) => isRow(r) && taskIds.has(r.taskId as string) && !existingDeps.has((r as { id: string }).id)
+      )
+      .map((r) => coerceRowDates(r));
+    if (depOwned.length > 0) {
+      const res = await delegateOf(tx, "taskDependency").createMany({ data: depOwned });
+      summary.taskDependencies = res.count;
+    }
+    const itemRows = (Array.isArray(data.dailyPlanItems) ? data.dailyPlanItems : []) as Record<string, unknown>[];
+    const existingItems = new Set(
+      (
+        await delegateOf(tx, "dailyPlanItem").findMany({
+          where: { planId: { in: [...planIds] } },
+          select: { id: true },
+        })
+      ).map((r) => r.id as string)
+    );
+    const itemOwned = itemRows
+      .filter(
+        (r) => isRow(r) && planIds.has(r.planId as string) && !existingItems.has((r as { id: string }).id)
+      )
+      .map((r) => coerceRowDates(r));
+    if (itemOwned.length > 0) {
+      const res = await delegateOf(tx, "dailyPlanItem").createMany({ data: itemOwned });
+      summary.dailyPlanItems = res.count;
+    }
+  });
+
+  await writeAudit({
+    userId,
+    action: "backup.restored",
+    entity: "User",
+    entityId: userId,
+    meta: { summary },
+    ip,
+  });
+  return { restored: summary };
+}

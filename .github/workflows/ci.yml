@@ -1,0 +1,42 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  quality:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: latest
+
+      - name: Install dependencies (pinned lockfile)
+        run: bun install --frozen-lockfile
+
+      - name: Generate Prisma client
+        run: bunx prisma generate
+
+      - name: Typecheck (strict, zero tolerance)
+        run: bun run typecheck
+
+      - name: Lint
+        run: bun run lint
+
+      - name: Unit + integration tests (per-worker LibSQL file DB, migrations auto-applied)
+        run: bun run test
+
+      - name: Production build (type errors fail the build)
+        run: bunx next build
+        env:
+          DATABASE_URL: file:./db/ci.db
+
+      - name: OpenNext Cloudflare build (worker bundle)
+        run: bunx opennextjs-cloudflare build
+        env:
+          DATABASE_URL: file:./db/ci.db
+          AUTH_SECRET: ci-only-secret-not-used-at-runtime

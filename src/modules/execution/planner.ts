@@ -1,0 +1,234 @@
+/**
+ * Daily planner service: ensures a DailyPlan row per (user, day in user tz),
+ * generates the top-3 suggestions from REAL open tasks, replaces pending
+ * system items on regeneration, supports manual items, rest days, reflections,
+ * and moving an unfinished item to tomorrow with a mandatory reason.
+ */
+
+import { db } from "@/lib/db";
+import { ApiError } from "@/lib/api/api-error";
+import { dayStringInTz, startOfDayInTz, addDays } from "@/lib/time";
+import {
+  suggestDailyTasks,
+  type SuggestionTask,
+} from "@/modules/execution/daily-suggest";
+import { writeAudit } from "@/lib/audit";
+
+async function getUserTz(userId: string): Promise<{ tz: string; capacity: number }> {
+  const settings = await db.userSettings.findUnique({ where: { userId } });
+  return {
+    tz: settings?.timezone ?? "Asia/Tehran",
+    capacity: settings?.dailyCapacityMinutes ?? 180,
+  };
+}
+
+async function ensurePlan(userId: string, tz: string, capacity: number, day: string) {
+  const existing = await db.dailyPlan.findUnique({
+    where: { userId_date: { userId, date: day } },
+    include: { items: { orderBy: { order: "asc" } } },
+  });
+  if (existing) return existing;
+  return db.dailyPlan.create({
+    data: { userId, date: day, capacityMinutes: capacity },
+    include: { items: { orderBy: { order: "asc" } } },
+  });
+}
+
+async function openTaskSuggestions(userId: string, tz: string, capacity: number) {
+  const today = dayStringInTz(new Date(), tz);
+  const tasks = await db.task.findMany({
+    where: { userId, status: { in: ["TODO", "IN_PROGRESS", "REVIEW"] } },
+    include: { milestone: { select: { dueDate: true } } },
+  });
+  const ids = tasks.map((t) => t.id);
+  const deps = ids.length
+    ? await db.taskDependency.findMany({
+        where: { dependsOnTaskId: { in: ids } },
+        include: { task: { select: { status: true } } },
+      })
+    : [];
+  const dependentsCount = new Map<string, number>();
+  for (const d of deps) {
+    if (["TODO", "IN_PROGRESS", "REVIEW", "BLOCKED"].includes(d.task.status)) {
+      dependentsCount.set(d.dependsOnTaskId, (dependentsCount.get(d.dependsOnTaskId) ?? 0) + 1);
+    }
+  }
+  const input: SuggestionTask[] = tasks.map((t) => ({
+    id: t.id,
+    title: t.title,
+    priority: t.priority as SuggestionTask["priority"],
+    status: t.status,
+    estimatedMinutes: t.estimatedMinutes,
+    dueDate: t.dueDate ? t.dueDate.toISOString() : null,
+    milestoneDueDate: t.milestone?.dueDate ? t.milestone.dueDate.toISOString() : null,
+    dependentsCount: dependentsCount.get(t.id) ?? 0,
+  }));
+  return { result: suggestDailyTasks({ tasks: input, capacityMinutes: capacity, todayIso: today }), day: today };
+}
+
+export async function getPlanForDay(userId: string, day?: string) {
+  const { tz, capacity } = await getUserTz(userId);
+  const target = day ?? dayStringInTz(new Date(), tz);
+  const plan = await ensurePlan(userId, tz, capacity, target);
+  return plan;
+}
+
+export async function generatePlan(
+  userId: string,
+  opts: { date?: string; replacePending: boolean },
+  ip?: string
+) {
+  const { tz, capacity } = await getUserTz(userId);
+  const target = opts.date ?? dayStringInTz(new Date(), tz);
+  const plan = await ensurePlan(userId, tz, capacity, target);
+  if (plan.isRestDay) {
+    return { plan, restDay: true as const, suggestions: [] as SuggestionTask[] };
+  }
+  const { result } = await openTaskSuggestions(userId, tz, capacity);
+  if (opts.replacePending) {
+    await db.dailyPlanItem.deleteMany({
+      where: { planId: plan.id, done: false, source: "SYSTEM" },
+    });
+  }
+  let order = 10;
+  for (const s of result.suggestions) {
+    await db.dailyPlanItem.create({
+      data: {
+        planId: plan.id,
+        taskId: s.taskId,
+        title: s.title,
+        plannedMinutes: s.plannedMinutes,
+        order: order++,
+        suggestionScore: s.score,
+        source: "SYSTEM",
+      },
+    });
+  }
+  await writeAudit({
+    userId,
+    action: "planner.generated",
+    entity: "DailyPlan",
+    entityId: plan.id,
+    meta: { date: target, suggestions: result.suggestions.length },
+    ip,
+  });
+  const updated = await db.dailyPlan.findUniqueOrThrow({
+    where: { userId_date: { userId, date: target } },
+    include: { items: { orderBy: { order: "asc" } } },
+  });
+  return { plan: updated, restDay: false as const, suggestions: result.suggestions };
+}
+
+export async function addManualItem(
+  userId: string,
+  input: { date?: string; title: string; plannedMinutes: number; taskId?: string }
+) {
+  const { tz, capacity } = await getUserTz(userId);
+  const target = input.date ?? dayStringInTz(new Date(), tz);
+  const plan = await ensurePlan(userId, tz, capacity, target);
+  if (plan.isRestDay) {
+    throw new ApiError(409, "REST_DAY", "روز استراحت است؛ ابتدا حالت استراحت را خاموش کنید.");
+  }
+  const count = await db.dailyPlanItem.count({ where: { planId: plan.id } });
+  const item = await db.dailyPlanItem.create({
+    data: {
+      planId: plan.id,
+      title: input.title,
+      plannedMinutes: input.plannedMinutes,
+      taskId: input.taskId ?? null,
+      order: count + 1,
+      source: "USER",
+    },
+  });
+  return item;
+}
+
+export async function updatePlanItem(
+  userId: string,
+  itemId: string,
+  patch: { done?: boolean; movedReason?: string; plannedMinutes?: number }
+) {
+  const item = await db.dailyPlanItem.findFirst({
+    where: { id: itemId, plan: { userId } },
+  });
+  if (!item) throw new ApiError(404, "ITEM_NOT_FOUND", "مورد برنامه یافت نشد.");
+  const updated = await db.dailyPlanItem.update({
+    where: { id: itemId },
+    data: {
+      ...(patch.done !== undefined ? { done: patch.done, completedAt: patch.done ? new Date() : null } : {}),
+      ...(patch.movedReason !== undefined ? { movedReason: patch.movedReason } : {}),
+      ...(patch.plannedMinutes !== undefined ? { plannedMinutes: patch.plannedMinutes } : {}),
+    },
+  });
+  return updated;
+}
+
+export async function moveItemToTomorrow(userId: string, itemId: string, reason: string) {
+  if (!reason.trim()) {
+    throw new ApiError(400, "REASON_REQUIRED", "ثبت علت انجام‌نشدن برای انتقال الزامی است.");
+  }
+  const item = await db.dailyPlanItem.findFirst({
+    where: { id: itemId, plan: { userId } },
+    include: { plan: true },
+  });
+  if (!item) throw new ApiError(404, "ITEM_NOT_FOUND", "مورد برنامه یافت نشد.");
+  const { tz, capacity } = await getUserTz(userId);
+  const nextDay = addDays(item.plan.date, 1);
+  const nextPlan = await ensurePlan(userId, tz, capacity, nextDay);
+  const src = item;
+  const created = await db.$transaction(async (tx) => {
+    const movedItem = await tx.dailyPlanItem.create({
+      data: {
+        planId: nextPlan.id,
+        taskId: src.taskId,
+        title: src.title,
+        plannedMinutes: src.plannedMinutes,
+        order: 999,
+        source: src.source,
+        movedReason: reason.trim(),
+      },
+    });
+    await tx.dailyPlanItem.update({
+      where: { id: itemId },
+      data: { movedReason: reason.trim() },
+    });
+    return movedItem;
+  });
+  // Audit AFTER the transaction commits.
+  await writeAudit({
+    userId,
+    action: "planner.item_moved",
+    entity: "DailyPlanItem",
+    entityId: itemId,
+    meta: { to: nextDay, reason: reason.trim() },
+  });
+  return created;
+}
+
+export async function setRestDay(userId: string, isRestDay: boolean, date?: string) {
+  const { tz, capacity } = await getUserTz(userId);
+  const target = date ?? dayStringInTz(new Date(), tz);
+  const plan = await ensurePlan(userId, tz, capacity, target);
+  if (isRestDay) {
+    await db.dailyPlanItem.deleteMany({ where: { planId: plan.id, done: false } });
+  }
+  const updated = await db.dailyPlan.update({
+    where: { id: plan.id },
+    data: { isRestDay },
+    include: { items: { orderBy: { order: "asc" } } },
+  });
+  return updated;
+}
+
+export async function setReflection(userId: string, reflection: string, date?: string) {
+  const { tz, capacity } = await getUserTz(userId);
+  const target = date ?? dayStringInTz(new Date(), tz);
+  const plan = await ensurePlan(userId, tz, capacity, target);
+  return db.dailyPlan.update({
+    where: { id: plan.id },
+    data: { reflection },
+    include: { items: { orderBy: { order: "asc" } } },
+  });
+}
+
+export { startOfDayInTz };

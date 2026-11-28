@@ -1,0 +1,84 @@
+/**
+ * FocusOS middleware: security headers (CSP with per-request nonce), and
+ * lightweight auth redirects at the edge. Real authorization always happens
+ * server-side in route handlers / server components.
+ */
+
+import { NextResponse, type NextRequest } from "next/server";
+import { verifySession } from "@/lib/auth/session";
+
+const PROTECTED_PREFIXES = [
+  "/dashboard",
+  "/ideas",
+  "/scoring",
+  "/projects",
+  "/tasks",
+  "/planner",
+  "/focus",
+  "/reports",
+  "/settings",
+];
+
+const AUTH_PAGES = ["/login", "/register"];
+const SESSION_COOKIE = "fos_session";
+
+function buildCsp(nonce: string, isProd: boolean): string {
+  const scriptSrc = isProd
+    ? `'self' 'nonce-${nonce}' 'strict-dynamic'`
+    : `'self' 'nonce-${nonce}' 'strict-dynamic' 'unsafe-eval'`; // dev needs eval for HMR
+  return [
+    "default-src 'self'",
+    `script-src ${scriptSrc}`,
+    "style-src 'self' 'unsafe-inline'",
+    "img-src 'self' data: blob:",
+    "font-src 'self' data:",
+    "connect-src 'self'",
+    "object-src 'none'",
+    "base-uri 'self'",
+    "form-action 'self'",
+    "frame-ancestors 'none'",
+    "upgrade-insecure-requests",
+  ].join("; ");
+}
+
+export async function middleware(req: NextRequest): Promise<NextResponse> {
+  const { pathname } = req.nextUrl;
+  // A cookie only counts as a session when its HMAC signature + expiry are valid;
+  // stale cookies must NOT trigger redirects (prevents /login <-> /dashboard loops).
+  const hasValidSession = Boolean(await verifySession(req.cookies.get(SESSION_COOKIE)?.value));
+  const isProd = process.env.NODE_ENV === "production";
+
+  let response: NextResponse;
+  const isProtected = PROTECTED_PREFIXES.some((p) => pathname === p || pathname.startsWith(p + "/"));
+  const isAuthPage = AUTH_PAGES.includes(pathname);
+
+  if (isProtected && !hasValidSession) {
+    const url = req.nextUrl.clone();
+    url.pathname = "/login";
+    url.searchParams.set("next", pathname);
+    response = NextResponse.redirect(url);
+  } else if (isAuthPage && hasValidSession) {
+    const url = req.nextUrl.clone();
+    url.pathname = "/dashboard";
+    url.search = "";
+    response = NextResponse.redirect(url);
+  } else {
+    response = NextResponse.next();
+  }
+
+  const nonce = crypto.randomUUID().replace(/-/g, "");
+  response.headers.set("Content-Security-Policy", buildCsp(nonce, isProd));
+  response.headers.set("X-Content-Type-Options", "nosniff");
+  response.headers.set("X-Frame-Options", "DENY");
+  response.headers.set("Referrer-Policy", "strict-origin-when-cross-origin");
+  response.headers.set("Permissions-Policy", "camera=(), microphone=(), geolocation=()");
+  response.headers.set("x-focusos-nonce", nonce);
+  return response;
+}
+
+export const config = {
+  matcher: [
+    // everything except static assets and Next internals
+    "/((?!_next/static|_next/image|favicon.ico|.*\\.(?:svg|png|jpg|jpeg|gif|webp|ico|woff2?|txt|xml)$).*)",
+  ],
+};

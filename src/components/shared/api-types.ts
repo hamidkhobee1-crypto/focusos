@@ -1,0 +1,348 @@
+/**
+ * Shared API payload types (client-side mirrors of the final API contract).
+ */
+
+export type ThemeValue = "LIGHT" | "DARK" | "SYSTEM";
+
+export interface UserDto {
+  id: string;
+  email: string;
+  name: string;
+}
+
+export interface SettingsDto {
+  theme: ThemeValue;
+  timezone: string;
+  dailyCapacityMinutes: number;
+  currency: string;
+}
+
+export interface MeDto {
+  user: UserDto;
+  settings: SettingsDto;
+}
+
+/* ------------------------------ Ideas ------------------------------ */
+
+export interface ResearchLink {
+  title: string;
+  url: string;
+}
+
+export interface IdeaScoreBrief {
+  finalScore: number;
+}
+
+export interface Idea {
+  id: string;
+  title: string;
+  description: string;
+  problem: string;
+  targetCustomer: string;
+  revenueModel: string;
+  capitalNotes: string;
+  difficultyNotes: string;
+  riskNotes: string;
+  // Stored as JSON in DB; API may return the raw string or a parsed value.
+  researchLinks: string | ResearchLink[];
+  category: string;
+  tags: string | string[];
+  status: "BACKLOG" | "ARCHIVED";
+  createdAt: string;
+  updatedAt: string;
+  score?: IdeaScoreBrief | null;
+}
+
+export interface SimilarIdea {
+  id: string;
+  title: string;
+  similarity: number;
+  sharedTokens?: string[];
+}
+
+export interface CreateIdeaResponse {
+  idea: Idea;
+  similarIdeas: SimilarIdea[];
+}
+
+export type CriterionKey =
+  | "revenue"
+  | "feasibility"
+  | "capital"
+  | "automation"
+  | "customerReach"
+  | "speed";
+
+export interface CriterionScores {
+  revenue: number;
+  feasibility: number;
+  capital: number;
+  automation: number;
+  customerReach: number;
+  speed: number;
+}
+
+export interface ScoreBreakdownItem {
+  key: CriterionKey;
+  label: string;
+  score: number;
+  weight: number;
+  contribution: number;
+}
+
+export interface IdeaScoreResponse {
+  score: CriterionScores;
+  breakdown: ScoreBreakdownItem[];
+  finalScore: number;
+  strengths?: string;
+  weaknesses?: string;
+  costEstimate?: string;
+  timeEstimate?: string;
+  assumptions?: string;
+  missingInfo?: string;
+  risks?: string;
+  nextResearchAction?: string;
+  rationale?: string;
+}
+
+/* ------------------------------ Projects ------------------------------ */
+
+export type ProjectRole = "MAIN" | "RESEARCH";
+
+export interface Project {
+  id: string;
+  title: string;
+  description: string;
+  role: ProjectRole;
+  status: string;
+  pauseReason?: string | null;
+  continueCondition: string;
+  reviseCondition: string;
+  stopCondition: string;
+  costCap: string;
+  targetMetric: string;
+  reviewDeadline: string | null;
+  ideaId: string | null;
+  activatedAt: string | null;
+  createdAt: string;
+  updatedAt: string;
+  _count?: { tasks: number };
+  tasksDone?: number;
+}
+
+export interface Gatekeeper {
+  primary: Project | null;
+  research: Project | null;
+}
+
+export interface ProjectsListResponse {
+  projects: Project[];
+  gatekeeper: Gatekeeper;
+}
+
+export interface ProjectGoal {
+  id: string;
+  title: string;
+  description: string;
+  targetDate: string | null;
+  done: boolean;
+}
+
+export interface ProjectMilestone {
+  id: string;
+  title: string;
+  description: string;
+  dueDate: string | null;
+  status: "OPEN" | "DONE";
+  completedAt: string | null;
+}
+
+export interface ProjectPhase {
+  id: string;
+  title: string;
+  order: number;
+  status: "OPEN" | "DONE";
+}
+
+export interface Deliverable {
+  id: string;
+  title: string;
+  description: string;
+  status: "PENDING" | "DELIVERED";
+  taskId: string | null;
+}
+
+export interface ProjectBundle {
+  project: Project;
+  goals: ProjectGoal[];
+  milestones: ProjectMilestone[];
+  phases: ProjectPhase[];
+  deliverables: Deliverable[];
+  tasks: Task[];
+  evidence: EvidenceItem[];
+}
+
+export interface ActivateResponse {
+  project: Project;
+  pausedProject?: Project | null;
+  switched?: boolean;
+}
+
+export interface EvidenceItem {
+  id: string;
+  projectId: string | null;
+  taskId: string | null;
+  type: string;
+  title: string;
+  url: string | null;
+  content: string;
+  createdAt: string;
+}
+
+/* ------------------------------ Tasks ------------------------------ */
+
+export type TaskPriority = "LOW" | "MEDIUM" | "HIGH" | "CRITICAL";
+export type TaskStatus = "TODO" | "IN_PROGRESS" | "BLOCKED" | "REVIEW" | "DONE" | "CANCELLED";
+
+export interface ChecklistItem {
+  id: string;
+  taskId: string;
+  text: string;
+  done: boolean;
+  order: number;
+}
+
+export interface TaskDependencyDto {
+  id: string;
+  taskId: string;
+  dependsOnTaskId: string;
+  dependsOn?: { id: string; title: string; status: string } | null;
+  dependsOnTask?: { id: string; title: string; status: string } | null;
+}
+
+export interface Task {
+  id: string;
+  projectId: string;
+  milestoneId: string | null;
+  title: string;
+  description: string;
+  priority: TaskPriority;
+  estimatedMinutes: number;
+  actualMinutes: number;
+  startDate: string | null;
+  dueDate: string | null;
+  status: TaskStatus;
+  acceptanceCriteria: string;
+  completedAt: string | null;
+  checklist: ChecklistItem[];
+  milestoneTitle?: string | null;
+  milestone?: { id: string; title: string } | null;
+}
+
+export interface CompleteTaskResponse {
+  task: Task;
+  evidenceCreated: boolean;
+  alreadyDone: boolean;
+}
+
+/* ------------------------------ Planner ------------------------------ */
+
+export interface PlanItem {
+  id: string;
+  planId: string;
+  taskId: string | null;
+  title: string;
+  plannedMinutes: number;
+  order: number;
+  done: boolean;
+  movedReason: string;
+  source: "SYSTEM" | "USER";
+}
+
+export interface DailyPlan {
+  id: string;
+  date: string;
+  capacityMinutes: number;
+  isRestDay: boolean;
+  reflection: string;
+  items: PlanItem[];
+}
+
+export interface GeneratePlanResponse {
+  plan: DailyPlan;
+  restDay: boolean;
+  suggestions?: number;
+}
+
+/* ------------------------------ Focus ------------------------------ */
+
+export interface FocusSessionDto {
+  id: string;
+  taskId: string;
+  taskTitle: string;
+  plannedMinutes: number;
+  startedAt: string;
+  elapsedSeconds: number;
+  notes?: string;
+  result?: string;
+}
+
+export interface FocusStateDto {
+  session: FocusSessionDto | null;
+}
+
+export interface StopFocusResponse {
+  minutes: number;
+  session: FocusSessionDto | null;
+}
+
+/* ------------------------------ Reports ------------------------------ */
+
+export interface ReportMilestone {
+  id: string;
+  title: string;
+  dueDate: string | null;
+  overdue: boolean;
+}
+
+export interface Report {
+  generatedAt: string;
+  timezone: string;
+  today: string;
+  execution: {
+    primaryProject: { id: string; title: string; status: string } | null;
+    openTasks: number;
+    doneTasks: number;
+    doneThisWeek: number;
+    progressPercent: number;
+    milestones: ReportMilestone[];
+  };
+  time: {
+    focusMinutesToday: number;
+    focusMinutesWeek: number;
+    estimatedMinutes: number;
+    actualMinutes: number;
+  };
+  validation: { status: string };
+  finance: {
+    potentialRevenue: number;
+    receivedRevenue: number;
+    pendingReceivables: number;
+    actualExpenses: number;
+    netProfit: number;
+    hasTransactions: boolean;
+  };
+  ideas: { backlog: number; archived: number; scored: number };
+  warnings: string[];
+}
+
+/* ------------------------------ Backups ------------------------------ */
+
+export interface BackupRecord {
+  id: string;
+  kind: string;
+  sizeBytes: number;
+  checksum: string;
+  note: string;
+  createdAt: string;
+}

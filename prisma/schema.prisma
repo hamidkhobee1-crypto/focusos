@@ -1,0 +1,566 @@
+// FocusOS — Personal Execution & Revenue Operating System
+// Prisma schema (SQLite / LibSQL — Turso compatible)
+// Notes:
+//  - SQLite has no native enums: status fields are String, validated with Zod at the app boundary.
+//  - SQLite has no Decimal: monetary amounts are stored as Integers in minor currency units (aggregated later server-side).
+//  - Dates are stored as UTC instants (DateTime) and rendered in the user's timezone at the edges.
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "sqlite"
+  url      = env("DATABASE_URL")
+}
+
+model User {
+  id           String       @id @default(cuid())
+  email        String       @unique
+  name         String
+  passwordHash String
+  createdAt    DateTime     @default(now())
+  updatedAt    DateTime     @updatedAt
+
+  settings              UserSettings?
+  ideas                 Idea[]
+  ideaScores            IdeaScore[]
+  projects              Project[]
+  tasks                 Task[]
+  timeEntries           TimeEntry[]
+  focusSessions         FocusSession[]
+  dailyPlans            DailyPlan[]
+  evidence              Evidence[]
+  experiments           Experiment[]
+  risks                 Risk[]
+  transactions          FinancialTransaction[]
+  decisions             Decision[]
+  aiRequests            AIRequest[]
+  aiUsage               AIUsage[]
+  auditLogs             AuditLog[]
+  backups               BackupRecord[]
+  integrations          Integration[]
+  weeklyReviews         WeeklyReview[]
+  projectGoals          ProjectGoal[]
+  projectMilestones     ProjectMilestone[]
+  projectPhases         ProjectPhase[]
+  deliverables          Deliverable[]
+  taskChecklists        TaskChecklist[]
+}
+
+model UserSettings {
+  id                    String   @id @default(cuid())
+  userId                String   @unique
+  theme                 String   @default("system") // LIGHT | DARK | SYSTEM
+  timezone              String   @default("Asia/Tehran")
+  dailyCapacityMinutes  Int      @default(180)
+  currency              String   @default("IRR")
+  aiProvider            String?  // e.g. "openai" | "anthropic" | null = disabled (V5)
+  aiMonthlyRequestCap   Int      @default(0) // 0 = AI disabled
+  createdAt             DateTime @default(now())
+  updatedAt             DateTime @updatedAt
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+}
+
+model Idea {
+  id                   String   @id @default(cuid())
+  userId               String
+  title                String
+  description          String   @default("")
+  problem              String   @default("")
+  targetCustomer       String   @default("")
+  revenueModel         String   @default("")
+  capitalNotes         String   @default("")
+  difficultyNotes      String   @default("")
+  riskNotes            String   @default("")
+  researchLinks        String   @default("[]") // JSON: [{title,url}]
+  category             String   @default("")
+  tags                 String   @default("[]") // JSON: string[]
+  status               String   @default("BACKLOG") // BACKLOG | ARCHIVED
+  createdAt            DateTime @default(now())
+  updatedAt            DateTime @updatedAt
+
+  user     User       @relation(fields: [userId], references: [id], onDelete: Cascade)
+  score    IdeaScore?
+  projects Project[]
+
+  @@index([userId, status])
+  @@index([userId, updatedAt])
+}
+
+model IdeaScore {
+  id                 String   @id @default(cuid())
+  ideaId             String   @unique
+  userId             String
+  revenue            Int // 0..100
+  feasibility        Int
+  capital            Int // higher = less capital needed
+  automation         Int
+  customerReach      Int // higher = easier to reach customers
+  speed              Int // higher = faster time-to-result
+  finalScore         Float
+  strengths          String   @default("")
+  weaknesses         String   @default("")
+  costEstimate       String   @default("")
+  timeEstimate       String   @default("")
+  assumptions        String   @default("") // unproven assumptions
+  missingInfo        String   @default("")
+  risks              String   @default("")
+  nextResearchAction String   @default("")
+  rationale          String   @default("")
+  source             String   @default("MANUAL") // MANUAL | AI (AI is advisory only, never evidence)
+  createdAt          DateTime @default(now())
+  updatedAt          DateTime @updatedAt
+
+  idea Idea @relation(fields: [ideaId], references: [id], onDelete: Cascade)
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+}
+
+model Project {
+  id                String    @id @default(cuid())
+  userId            String
+  ideaId            String?
+  title             String
+  description       String    @default("")
+  role              String    @default("MAIN") // MAIN | RESEARCH
+  status            String    @default("PLANNED") // IDEA | RESEARCH | PLANNED | ACTIVE | PAUSED | BLOCKED | COMPLETED | CANCELLED | ARCHIVED
+  pauseReason       String?
+  // Exit strategy (from day one)
+  continueCondition String    @default("")
+  reviseCondition   String    @default("")
+  stopCondition     String    @default("")
+  costCap           String    @default("")
+  targetMetric      String    @default("")
+  reviewDeadline    DateTime?
+  activatedAt       DateTime?
+  createdAt         DateTime  @default(now())
+  updatedAt         DateTime  @updatedAt
+
+  user         User              @relation(fields: [userId], references: [id], onDelete: Cascade)
+  idea         Idea?             @relation(fields: [ideaId], references: [id], onDelete: SetNull)
+  goals        ProjectGoal[]
+  milestones   ProjectMilestone[]
+  phases       ProjectPhase[]
+  deliverables Deliverable[]
+  tasks        Task[]
+  evidence     Evidence[]
+  experiments  Experiment[]
+  risks        Risk[]
+  transactions FinancialTransaction[]
+  decisions    Decision[]
+
+  @@index([userId, status])
+  @@index([userId, role])
+}
+
+model ProjectGoal {
+  id          String    @id @default(cuid())
+  projectId   String
+  userId      String
+  title       String
+  description String    @default("")
+  targetDate  DateTime?
+  done        Boolean   @default(false)
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+
+  project Project @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  user    User    @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([projectId])
+}
+
+model ProjectMilestone {
+  id          String    @id @default(cuid())
+  projectId   String
+  userId      String
+  title       String
+  description String    @default("")
+  dueDate     DateTime?
+  status      String    @default("OPEN") // OPEN | DONE
+  completedAt DateTime?
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+
+  project Project @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  user    User    @relation(fields: [userId], references: [id], onDelete: Cascade)
+  tasks   Task[]
+
+  @@index([projectId, status])
+}
+
+model ProjectPhase {
+  id        String   @id @default(cuid())
+  projectId String
+  userId    String
+  title     String
+  order     Int      @default(0)
+  status    String   @default("OPEN") // OPEN | DONE
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  project Project @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  user    User    @relation(fields: [userId], references: [id], onDelete: Cascade)
+  tasks   Task[]
+
+  @@index([projectId])
+}
+
+model Deliverable {
+  id          String   @id @default(cuid())
+  projectId   String
+  userId      String
+  title       String
+  description String   @default("")
+  status      String   @default("PENDING") // PENDING | DELIVERED
+  taskId      String?
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  project Project @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  user    User    @relation(fields: [userId], references: [id], onDelete: Cascade)
+  task    Task?   @relation(fields: [taskId], references: [id], onDelete: SetNull)
+
+  @@index([projectId])
+}
+
+model Task {
+  id                 String    @id @default(cuid())
+  userId             String
+  projectId          String
+  milestoneId        String?
+  phaseId            String?
+  deliverableId      String?
+  title              String
+  description        String    @default("")
+  priority           String    @default("MEDIUM") // LOW | MEDIUM | HIGH | CRITICAL
+  estimatedMinutes   Int       @default(30)
+  actualMinutes      Int       @default(0) // cached sum of TimeEntry; recomputed on writes
+  startDate          DateTime?
+  dueDate            DateTime?
+  status             String    @default("TODO") // TODO | IN_PROGRESS | BLOCKED | REVIEW | DONE | CANCELLED
+  acceptanceCriteria String    @default("")
+  notes              String    @default("")
+  completedAt        DateTime?
+  createdAt          DateTime  @default(now())
+  updatedAt          DateTime  @updatedAt
+
+  user        User             @relation(fields: [userId], references: [id], onDelete: Cascade)
+  project     Project          @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  milestone   ProjectMilestone? @relation(fields: [milestoneId], references: [id], onDelete: SetNull)
+  phase       ProjectPhase?    @relation(fields: [phaseId], references: [id], onDelete: SetNull)
+  deliverables Deliverable[]
+  checklist   TaskChecklist[]
+  timeEntries TimeEntry[]
+  focusSessions FocusSession[]
+  dependencies  TaskDependency[] @relation("TaskDependencyTask")
+  dependents    TaskDependency[] @relation("TaskDependencyDependsOn")
+
+  @@index([userId, projectId, status])
+  @@index([userId, dueDate])
+  @@index([projectId, milestoneId])
+}
+
+model TaskDependency {
+  id             String   @id @default(cuid())
+  taskId         String
+  dependsOnTaskId String
+  createdAt      DateTime @default(now())
+
+  task       Task @relation("TaskDependencyTask", fields: [taskId], references: [id], onDelete: Cascade)
+  dependsOn  Task @relation("TaskDependencyDependsOn", fields: [dependsOnTaskId], references: [id], onDelete: Cascade)
+
+  @@unique([taskId, dependsOnTaskId])
+  @@index([dependsOnTaskId])
+}
+
+model TaskChecklist {
+  id        String   @id @default(cuid())
+  taskId    String
+  userId    String
+  text      String
+  done      Boolean  @default(false)
+  order     Int      @default(0)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  task Task @relation(fields: [taskId], references: [id], onDelete: Cascade)
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([taskId])
+}
+
+model TimeEntry {
+  id        String   @id @default(cuid())
+  userId    String
+  taskId    String
+  projectId String
+  minutes   Int
+  startedAt DateTime
+  endedAt   DateTime?
+  source    String   @default("FOCUS") // FOCUS | MANUAL
+  note      String   @default("")
+  createdAt DateTime @default(now())
+
+  user    User @relation(fields: [userId], references: [id], onDelete: Cascade)
+  task    Task @relation(fields: [taskId], references: [id], onDelete: Cascade)
+
+  @@index([userId, startedAt])
+  @@index([taskId])
+}
+
+model FocusSession {
+  id             String    @id @default(cuid())
+  userId         String
+  taskId         String
+  plannedMinutes Int       @default(25)
+  startedAt      DateTime  @default(now())
+  endedAt        DateTime?
+  status         String    @default("ACTIVE") // ACTIVE | COMPLETED | ABANDONED
+  notes          String    @default("")
+  result         String    @default("")
+  createdAt      DateTime  @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+  task Task @relation(fields: [taskId], references: [id], onDelete: Cascade)
+
+  @@index([userId, status])
+}
+
+model DailyPlan {
+  id              String   @id @default(cuid())
+  userId          String
+  date            String // YYYY-MM-DD in user's timezone
+  capacityMinutes Int      @default(180)
+  isRestDay       Boolean  @default(false)
+  reflection      String   @default("")
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  user User             @relation(fields: [userId], references: [id], onDelete: Cascade)
+  items DailyPlanItem[]
+
+  @@unique([userId, date])
+}
+
+model DailyPlanItem {
+  id              String   @id @default(cuid())
+  planId          String
+  taskId          String?
+  title           String
+  plannedMinutes  Int      @default(30)
+  order           Int      @default(0)
+  done            Boolean  @default(false)
+  movedReason     String   @default("")
+  suggestionScore Float    @default(0)
+  source          String   @default("SYSTEM") // SYSTEM | USER
+  completedAt     DateTime?
+  createdAt       DateTime @default(now())
+
+  plan DailyPlan @relation(fields: [planId], references: [id], onDelete: Cascade)
+
+  @@index([planId, order])
+}
+
+model Experiment {
+  id          String    @id @default(cuid())
+  userId      String
+  projectId   String?
+  title       String
+  hypothesis  String    @default("")
+  method      String    @default("")
+  metricTarget String   @default("")
+  result      String    @default("")
+  costNotes   String    @default("")
+  status      String    @default("PLANNED") // PLANNED | RUNNING | DONE | CANCELLED
+  startedAt   DateTime?
+  endedAt     DateTime?
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+
+  user    User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  project Project? @relation(fields: [projectId], references: [id], onDelete: SetNull)
+
+  @@index([userId])
+}
+
+model Evidence {
+  id        String   @id @default(cuid())
+  userId    String
+  projectId String?
+  taskId    String?
+  type      String   @default("NOTE") // LINK | NOTE | REPORT | IMAGE | FILE | TEST_RESULT | RECEIPT
+  title     String
+  url       String?
+  content   String   @default("")
+  createdAt DateTime @default(now())
+
+  user    User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  project Project? @relation(fields: [projectId], references: [id], onDelete: Cascade)
+
+  @@index([userId, projectId])
+}
+
+model Risk {
+  id             String    @id @default(cuid())
+  userId         String
+  projectId      String?
+  title          String
+  description    String    @default("")
+  probability    Int       @default(3) // 1..5
+  impact         Int       @default(3) // 1..5
+  mitigation     String    @default("")
+  contingency    String    @default("")
+  status         String    @default("OPEN") // OPEN | MONITORING | MITIGATED | CLOSED
+  reviewedAt     DateTime?
+  createdAt      DateTime  @default(now())
+  updatedAt      DateTime  @updatedAt
+
+  user    User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  project Project? @relation(fields: [projectId], references: [id], onDelete: Cascade)
+
+  @@index([userId, status])
+}
+
+model FinancialTransaction {
+  id          String   @id @default(cuid())
+  userId      String
+  projectId   String?
+  evidenceId  String?
+  type        String // INCOME | EXPENSE
+  status      String   @default("COMPLETED") // PENDING | COMPLETED
+  amount      Int // minor currency units (integer)
+  currency    String   @default("IRR")
+  category    String   @default("")
+  description String   @default("")
+  source      String   @default("")
+  occurredAt  DateTime
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  user    User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  project Project? @relation(fields: [projectId], references: [id], onDelete: SetNull)
+
+  @@index([userId, type, status])
+}
+
+model Decision {
+  id              String    @id @default(cuid())
+  userId          String
+  projectId       String?
+  kind            String    @default("GENERAL") // GENERAL | PROJECT_SWITCH | RECOVERY | EXIT | STOP | RESUME
+  title           String
+  reason          String    @default("")
+  evidence        String    @default("")
+  rejectedOptions String    @default("")
+  expectedOutcome String    @default("")
+  actualOutcome   String    @default("")
+  evaluateAt      DateTime?
+  status          String    @default("OPEN") // OPEN | EVALUATED
+  createdAt       DateTime  @default(now())
+  updatedAt       DateTime  @updatedAt
+
+  user    User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  project Project? @relation(fields: [projectId], references: [id], onDelete: SetNull)
+
+  @@index([userId, createdAt])
+}
+
+model AIRequest {
+  id        String   @id @default(cuid())
+  userId    String
+  role      String // EXECUTOR | ANALYST | CRITIC
+  endpoint  String
+  status    String // OK | ERROR | TIMEOUT
+  latencyMs Int?
+  tokensIn  Int?
+  tokensOut Int?
+  error     String?
+  createdAt DateTime @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, createdAt])
+}
+
+model AIUsage {
+  id           String   @id @default(cuid())
+  userId       String
+  period       String // YYYY-MM
+  requestCount Int      @default(0)
+  tokensIn     Int      @default(0)
+  tokensOut    Int      @default(0)
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, period])
+}
+
+model AuditLog {
+  id        String   @id @default(cuid())
+  userId    String?
+  action    String
+  entity    String?
+  entityId  String?
+  meta      String   @default("{}")
+  ip        String?
+  createdAt DateTime @default(now())
+
+  user User? @relation(fields: [userId], references: [id], onDelete: SetNull)
+
+  @@index([userId, createdAt])
+  @@index([action])
+}
+
+model BackupRecord {
+  id        String   @id @default(cuid())
+  userId    String
+  kind      String // EXPORT_JSON | EXPORT_CSV
+  sizeBytes Int      @default(0)
+  checksum  String   @default("")
+  note      String   @default("")
+  createdAt DateTime @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, createdAt])
+}
+
+model Integration {
+  id        String   @id @default(cuid())
+  userId    String
+  kind      String // GITHUB | OTHER (V6)
+  config    String   @default("{}")
+  status    String   @default("DISCONNECTED") // DISCONNECTED | CONNECTED
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+}
+
+model WeeklyReview {
+  id                  String   @id @default(cuid())
+  userId              String
+  weekStart           String // YYYY-MM-DD (Monday or user-defined)
+  builtWhat           String   @default("")
+  evidenceSummary     String   @default("")
+  hypothesesConfirmed String   @default("")
+  hypothesesRejected  String   @default("")
+  timeSpentMinutes    Int      @default(0)
+  costNotes           String   @default("")
+  blockers            String   @default("")
+  nextKeyAction       String   @default("")
+  createdAt           DateTime @default(now())
+  updatedAt           DateTime @updatedAt
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, weekStart])
+}

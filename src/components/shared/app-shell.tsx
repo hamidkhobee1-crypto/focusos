@@ -1,0 +1,319 @@
+"use client";
+
+import * as React from "react";
+import Link from "next/link";
+import { usePathname, useRouter } from "next/navigation";
+import { useTheme } from "next-themes";
+import {
+  BarChart3,
+  CalendarDays,
+  FolderKanban,
+  Gauge,
+  LayoutDashboard,
+  Lightbulb,
+  ListChecks,
+  LogOut,
+  Menu,
+  Moon,
+  PanelRightClose,
+  PanelRightOpen,
+  Settings,
+  Sun,
+  Timer,
+  X,
+} from "lucide-react";
+import { toast } from "sonner";
+import { Button } from "@/components/ui/button";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuLabel,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
+import {
+  Sheet,
+  SheetClose,
+  SheetContent,
+  SheetHeader,
+  SheetTitle,
+} from "@/components/ui/sheet";
+import { cn } from "@/lib/utils";
+import { SettingsProvider, useSettings } from "./settings-context";
+
+const NAV_ITEMS = [
+  { href: "/dashboard", label: "داشبورد", icon: LayoutDashboard },
+  { href: "/ideas", label: "صندوق ایده‌ها", icon: Lightbulb },
+  { href: "/scoring", label: "تحلیل ایده‌ها", icon: Gauge },
+  { href: "/projects", label: "پروژه‌ها", icon: FolderKanban },
+  { href: "/tasks", label: "وظایف", icon: ListChecks },
+  { href: "/planner", label: "برنامه روزانه", icon: CalendarDays },
+  { href: "/focus", label: "تمرکز", icon: Timer },
+  { href: "/reports", label: "گزارش‌ها", icon: BarChart3 },
+  { href: "/settings", label: "تنظیمات", icon: Settings },
+] as const;
+
+const SIDEBAR_STORAGE_KEY = "focusos.sidebar";
+
+function BrandBlock({ compact }: { compact: boolean }) {
+  return (
+    <div className={cn("flex items-center gap-2 px-2 py-1", compact && "justify-center px-0")}>
+      <img src="/icon.svg" alt="FocusOS" className="size-8 shrink-0" />
+      {!compact ? (
+        <div className="min-w-0">
+          <p className="truncate text-sm font-bold">FocusOS</p>
+          <p className="truncate text-xs text-muted-foreground">از ایده تا نتیجه واقعی</p>
+        </div>
+      ) : null}
+    </div>
+  );
+}
+
+function NavList({ compact, onNavigate }: { compact: boolean; onNavigate?: () => void }) {
+  const pathname = usePathname();
+
+  const isActive = (href: string) => pathname === href || pathname.startsWith(`${href}/`);
+
+  return (
+    <nav aria-label="ناوبری اصلی" className="flex-1 space-y-1 overflow-y-auto px-2 py-2">
+      {NAV_ITEMS.map((item) => {
+        const active = isActive(item.href);
+        const Icon = item.icon;
+        return (
+          <Link
+            key={item.href}
+            href={item.href}
+            onClick={onNavigate}
+            aria-current={active ? "page" : undefined}
+            className={cn(
+              "flex h-11 items-center gap-3 rounded-lg px-3 text-sm font-medium transition-colors",
+              compact && "justify-center px-0",
+              active
+                ? "bg-sidebar-accent text-sidebar-accent-foreground"
+                : "text-sidebar-foreground/80 hover:bg-sidebar-accent/60 hover:text-sidebar-accent-foreground"
+            )}
+            title={compact ? item.label : undefined}
+          >
+            <Icon className="size-5 shrink-0" aria-hidden="true" />
+            {!compact ? <span className="truncate">{item.label}</span> : <span className="sr-only">{item.label}</span>}
+          </Link>
+        );
+      })}
+    </nav>
+  );
+}
+
+function SidebarBody({ compact, onNavigate }: { compact: boolean; onNavigate?: () => void }) {
+  const { user } = useSettings();
+
+  return (
+    <div className="flex h-full flex-col bg-sidebar text-sidebar-foreground">
+      <div className="border-b border-sidebar-border px-3 py-4">
+        <BrandBlock compact={compact} />
+      </div>
+      <NavList compact={compact} onNavigate={onNavigate} />
+      <div className="border-t border-sidebar-border px-3 py-3">
+        {compact ? (
+          <div
+            className="mx-auto flex size-9 items-center justify-center rounded-full bg-sidebar-primary text-sm font-bold text-sidebar-primary-foreground"
+            title={user?.name ?? ""}
+          >
+            {(user?.name ?? "؟").trim().charAt(0)}
+          </div>
+        ) : (
+          <div className="min-w-0">
+            <p className="truncate text-sm font-medium">{user?.name ?? "کاربر"}</p>
+            <p className="truncate text-xs text-muted-foreground">{user?.email ?? ""}</p>
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}
+
+function ThemeToggle() {
+  const { resolvedTheme, setTheme } = useTheme();
+  const [mounted, setMounted] = React.useState(false);
+
+  React.useEffect(() => {
+    setMounted(true);
+  }, []);
+
+  const toggle = () => {
+    const next = resolvedTheme === "dark" ? "LIGHT" : "DARK";
+    setTheme(next.toLowerCase());
+    void (async () => {
+      try {
+        await fetch("/api/settings", {
+          method: "PATCH",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ theme: next }),
+        });
+      } catch {
+        // Preference persists locally; server sync is best-effort.
+      }
+    })();
+  };
+
+  return (
+    <Button
+      variant="ghost"
+      size="icon"
+      onClick={toggle}
+      aria-label={mounted && resolvedTheme === "dark" ? "تغییر به حالت روشن" : "تغییر به حالت تاریک"}
+    >
+      {mounted && resolvedTheme === "dark" ? (
+        <Sun className="size-5" aria-hidden="true" />
+      ) : (
+        <Moon className="size-5" aria-hidden="true" />
+      )}
+    </Button>
+  );
+}
+
+function UserMenu() {
+  const { user } = useSettings();
+  const router = useRouter();
+  const [busy, setBusy] = React.useState(false);
+
+  const logout = async () => {
+    setBusy(true);
+    try {
+      await fetch("/api/auth/logout", { method: "POST" });
+      router.replace("/login");
+      router.refresh();
+    } catch {
+      toast.error("خطای شبکه — دوباره تلاش کنید");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <DropdownMenu>
+      <DropdownMenuTrigger asChild>
+        <Button variant="ghost" className="h-11 gap-2 px-2" aria-label="منوی کاربر">
+          <span className="flex size-8 items-center justify-center rounded-full bg-primary text-sm font-bold text-primary-foreground">
+            {(user?.name ?? "؟").trim().charAt(0)}
+          </span>
+          <span className="hidden max-w-28 truncate text-sm sm:inline">{user?.name ?? "کاربر"}</span>
+        </Button>
+      </DropdownMenuTrigger>
+      <DropdownMenuContent align="end" className="w-56">
+        <DropdownMenuLabel className="flex flex-col">
+          <span className="truncate">{user?.name ?? ""}</span>
+          <span className="truncate text-xs font-normal text-muted-foreground">{user?.email ?? ""}</span>
+        </DropdownMenuLabel>
+        <DropdownMenuSeparator />
+        <DropdownMenuItem
+          variant="destructive"
+          disabled={busy}
+          onSelect={(e) => {
+            e.preventDefault();
+            void logout();
+          }}
+        >
+          <LogOut className="size-4" aria-hidden="true" />
+          خروج
+        </DropdownMenuItem>
+      </DropdownMenuContent>
+    </DropdownMenu>
+  );
+}
+
+export function AppShell({ children }: { children: React.ReactNode }) {
+  const [collapsed, setCollapsed] = React.useState(false);
+  const [hydrated, setHydrated] = React.useState(false);
+  const [mobileOpen, setMobileOpen] = React.useState(false);
+
+  React.useEffect(() => {
+    try {
+      const saved = window.localStorage.getItem(SIDEBAR_STORAGE_KEY);
+      if (saved === "collapsed") setCollapsed(true);
+    } catch {
+      // Storage unavailable — default expanded.
+    }
+    setHydrated(true);
+  }, []);
+
+  const toggleCollapsed = () => {
+    setCollapsed((prev) => {
+      const next = !prev;
+      try {
+        window.localStorage.setItem(SIDEBAR_STORAGE_KEY, next ? "collapsed" : "expanded");
+      } catch {
+        // Ignore persistence failures.
+      }
+      return next;
+    });
+  };
+
+  return (
+    <SettingsProvider>
+      <div className="flex min-h-screen">
+        <aside
+          className={cn(
+            "sticky top-0 hidden h-screen shrink-0 border-l border-sidebar-border lg:block",
+            hydrated && collapsed ? "w-[4.5rem]" : "w-64"
+          )}
+          aria-label="نوار کناری"
+        >
+          <SidebarBody compact={hydrated && collapsed} />
+        </aside>
+
+        <div className="flex min-w-0 flex-1 flex-col">
+          <header className="sticky top-0 z-40 border-b bg-background/90 backdrop-blur supports-[backdrop-filter]:bg-background/75">
+            <div className="flex h-14 items-center justify-between gap-2 px-4 sm:px-6">
+              <div className="flex items-center gap-1">
+                <Button
+                  variant="ghost"
+                  size="icon"
+                  className="lg:hidden"
+                  onClick={() => setMobileOpen(true)}
+                  aria-label="باز کردن ناوبری"
+                >
+                  <Menu className="size-5" aria-hidden="true" />
+                </Button>
+                <Button
+                  variant="ghost"
+                  size="icon"
+                  className="hidden lg:inline-flex"
+                  onClick={toggleCollapsed}
+                  aria-label={collapsed ? "باز کردن نوار کناری" : "جمع کردن نوار کناری"}
+                >
+                  {collapsed ? (
+                    <PanelRightOpen className="size-5" aria-hidden="true" />
+                  ) : (
+                    <PanelRightClose className="size-5" aria-hidden="true" />
+                  )}
+                </Button>
+              </div>
+              <div className="flex items-center gap-1">
+                <ThemeToggle />
+                <UserMenu />
+              </div>
+            </div>
+          </header>
+
+          <main className="flex-1 px-4 py-6 sm:px-6">{children}</main>
+        </div>
+
+        <Sheet open={mobileOpen} onOpenChange={setMobileOpen}>
+          <SheetContent side="right" className="w-72 gap-0 p-0 sm:max-w-xs">
+            <SheetHeader className="border-b border-sidebar-border p-0 py-4">
+              <SheetTitle className="sr-only">ناوبری FocusOS</SheetTitle>
+              <SheetClose className="absolute top-4 left-4 rounded-md p-1 text-muted-foreground hover:bg-sidebar-accent hover:text-sidebar-accent-foreground">
+                <X className="size-4" aria-hidden="true" />
+                <span className="sr-only">بستن</span>
+              </SheetClose>
+            </SheetHeader>
+            <div className="h-[calc(100%-4rem)]">
+              <SidebarBody compact={false} onNavigate={() => setMobileOpen(false)} />
+            </div>
+          </SheetContent>
+        </Sheet>
+      </div>
+    </SettingsProvider>
+  );
+}

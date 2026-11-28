@@ -1,0 +1,136 @@
+# FocusOS — سیستم عامل اجرای شخصی
+
+**از ایده تا نتیجه‌ی واقعی**
+
+FocusOS یک نرم‌افزار تحت وب فارسی و RTL برای مدیریت اجرای شخصی است: ثبت ایده، امتیازدهی، انتخاب پروژه (دروازه‌بان ضدپراکندگی)، برنامه‌ریزی و اجرای روزانه، تمرکز با ثبت زمان واقعی، شواهد تکمیل، گزارش مستقل سه‌شاخصه و پشتیبان‌گیری.
+
+> این مخزن نسخه **V1 — Core Focus Engine** است: هر دکمه‌ای که می‌بینید واقعی است؛ هیچ ماژول نمایشی یا غیرفعالی وجود ندارد.
+
+---
+
+## معماری
+
+| لایه | فناوری |
+| --- | --- |
+| فرانت‌اند و API | Next.js 16 (App Router) + React 19 + TypeScript strict |
+| استایل | Tailwind CSS 4 + shadcn/ui + فونت Vazirmatn (خودمیزبان) |
+| داده | Prisma 6 + درایور LibSQL → فایل محلی در توسعه، Turso در تولید |
+| هویت | نشست کوکی امضاشده HMAC-SHA256 + PBKDF2 (WebCrypto، سازگار با Workers) |
+| استقرار | Cloudflare Workers از طریق @opennextjs/cloudflare |
+| CI | GitHub Actions (typecheck + lint + test + build + بیلد worker) |
+
+ساختار پوشه‌ها مطابق مشخصات پروژه است: `src/app/api/**` (API)، `src/modules/**` (منطق کسب‌وکار: scoring، gatekeeper، planner، focus، finance، reports، backups، ideas)، `src/lib/**` (زیرساخت: db، auth، api، validation)، `tests/**` (unit + integration) و `scripts/e2e-api-flow.mjs` (پذیرش سطح API روی سرور production).
+
+## ویژگی‌های V1
+
+- احراز هویت کامل (ثبت‌نام/ورود/خروج/تغییر گذرواژه) با نشست امن
+- داشبورد با داده‌ی واقعی: پروژه اصلی، سه اقدام مهم امروز، زمان تمرکز، هشدارها، پیشنهاد اقدام بعدی
+- صندوق ایده‌ها: CRUD کامل، جست‌وجو، دسته‌بندی، برچسب، آرشیو، تشخیص ایده مشابه (واژگانی با نرمال‌سازی فارسی)
+- موتور امتیازدهی ۶معیاره وزندار (۲۵/۲۰/۱۵/۱۵/۱۰/۱۵) با محاسبه سمت سرور و تفکیک «تخمین ≠ مدرک»
+- Project Gatekeeper: فقط یک پروژه اصلی فعال، حداکثر یک تحقیقاتی، تغییر با تأیید صریح + ثبت تصمیم
+- معمار پروژه: اهداف، Milestone، فاز، تحویل‌دادنی، وظیفه، معیار پذیرش، شواهد، استراتژی خروج از روز اول
+- وظایف: اولویت، تخمین/زمان واقعی، چک‌لیست، وابستگی (با تشخیص حلقه)، وضعیت‌ها؛ تکمیل فقط با معیار پذیرش ثبت‌شده
+- برنامه روزانه: سه پیشنهاد موتور وزنی (مسدودکننده‌ها، Milestone نزدیک، اولویت، موعد)، ظرفیت روز، انتقال با ثبت علت، روز استراحت، مرور روز
+- Focus Mode: جلسه ماندگار در سرور (پایدار در برابر Refresh)، پایان جلسه = ثبت TimeEntry واقعی و به‌روزرسانی زمان واقعی وظیفه
+- گزارش‌ها: سه شاخص مستقل (اجرا / اعتبارسنجی / مالی) که هرگز به یک درصد واحد ادغام نمی‌شوند؛ کارت مالی فقط با تراکنش واقعی ظاهر می‌شود
+- پشتیبان‌گیری: خروجی JSON با checksum (SHA-256)، خروجی CSV (وظایف/ورودی‌های زمان/ایده‌ها)، بازگردانی فقط-افزودنی با کنترل مالکیت، تاریخچه
+- امنیت: Zod روی همه ورودی‌ها، کنترل مالکیت در همه کوئری‌ها، Rate limit ورود/ثبت‌نام، بررسی Origin روی عملیات تغییردهنده، CSP با nonce، هدرهای امنیتی، Audit Log عملیات حساس
+
+## پیش‌نیازها
+
+- Node.js 20+ یا Bun 1.2+
+- حساب رایگان Turso (برای تولید) — اختیاری برای توسعه‌ی محلی
+
+## نصب و اجرای محلی
+
+```bash
+bun install                # یا: npm ci
+cp .env.example .env       # DATABASE_URL=file:./db/custom.db را نگه دارید
+bunx prisma generate
+bunx prisma migrate dev    # ساخت جدول‌ها از migrationهای موجود
+bun run dev                # http://localhost:3000
+```
+
+سه خط اصلی:
+
+```bash
+bun install && bunx prisma migrate dev && bun run dev
+```
+
+## تست
+
+```bash
+bun run typecheck   # tsc --noEmit — صفر خطا
+bun run lint        # eslint — صفر خطا
+bun run test        # vitest — هر worker دیتابیس فایل مستقل خودش را می‌سازد
+BASE_URL=http://127.0.0.1:3100 node scripts/e2e-api-flow.mjs   # جریان پذیرش کامل روی سرور production
+```
+
+## بیلد و استقرار
+
+### بیلد محلی (Node standalone)
+
+```bash
+bunx next build
+NODE_ENV=production DATABASE_URL=file:./db/custom.db AUTH_SECRET=$(openssl rand -base64 48) PORT=3100 bun .next/standalone/server.js
+```
+
+### استقرار Cloudflare Workers + Turso
+
+1. Turso: `turso db create focusos` سپس `turso db tokens create focusos` (توکن را فقط در Secrets نگه دارید).
+2. Migration روی Turso: `DATABASE_URL="libsql://<db>-<org>.turso.io" DATABASE_AUTH_TOKEN=<token> bunx prisma migrate deploy` (در صورت پشتیبانی‌نشدن CLI در نسخه‌ی آینده، فایل‌های `prisma/migrations/*.sql` را با `turso db shell <db> < file.sql` اعمال کنید).
+3. Worker:
+
+```bash
+bunx opennextjs-cloudflare build
+bunx wrangler secret put DATABASE_URL        # libsql://...
+bunx wrangler secret put DATABASE_AUTH_TOKEN
+bunx wrangler secret put AUTH_SECRET
+bunx wrangler deploy
+```
+
+4. متغیر عمومی: `APP_URL` (مثلاً https://focusos.<subdomain>.workers.dev) را در wrangler.jsonc با `"vars"` اضافه کنید یا از GitHub Actions استفاده کنید.
+
+استقرار خودکار: در GitHub مخزن، workflow ‏`Deploy to Cloudflare Workers` را با Secrets زیر اجرا کنید: `DATABASE_URL`, `DATABASE_AUTH_TOKEN`, `AUTH_SECRET`, `CLOUDFLARE_API_TOKEN` و متغیر `APP_URL`.
+
+## متغیرهای محیطی
+
+| نام | الزام | توضیح |
+| --- | --- | --- |
+| `DATABASE_URL` | بله | `file:./db/custom.db` محلی یا `libsql://…` برای Turso |
+| `DATABASE_AUTH_TOKEN` | فقط Turso | Secret — هرگز در کد/گیت |
+| `AUTH_SECRET` | بله در تولید | کلید امضای نشست؛ `openssl rand -base64 48` |
+| `APP_URL` | پیشنهادی | برای بررسی Origin و redirectها |
+| `AI_PROVIDER`, `AI_API_KEY` | خیر (V5) | خالی = دستیار غیرفعال؛ هسته بدون AI کامل کار می‌کند |
+
+## پشتیبان‌گیری
+
+از مسیر تنظیمات برنامه: خروجی JSON (با checksum)، خروجی CSV، بازگردانی (فقط رکوردهای گم‌شده؛ بازنویسی نمی‌کند) و تاریخچه‌ی خروجی‌ها. فایل پشتیبان شامل گذرواژه یا لاگ حساس نیست.
+
+## تصمیم‌های مستند فنی (منطبق با قاعده «جایگزین فنی مستند»)
+
+1. SQLite/Turso از Decimal پشتیبانی نمی‌کند → مبالغ به‌صورت عدد صحیح (واحد خرد ارز) ذخیره می‌شوند؛ ماژول مالی در V4.
+2. SQLite enum ندارد → وضعیت‌ها String و در مرز API با Zod اعتبارسنجی می‌شوند.
+3. Rate limiter حافظه‌ای per-instance است — برای تک‌کاربر کافی؛ برای SaaS با Durable Object جایگزین شود.
+4. امتیازدهی V1 کاملاً دستی و قطعی است؛ تحلیل معنایی AI فقط در V5 (هرگز به‌عنوان مدرک).
+5. E2E مرورگری در محیط ساخت با agent-browser راستی‌آزمایی شد و جریان پذیرش کامل به‌صورت سطح API روی بیلد production اجرا و ۳۱/۳۱ پاس شد؛ فایل‌های Playwright UI برای اجرای محلی اضافه نشده‌اند تا بدون اجرای واقعی ادعای «تست‌شده» نزنیم.
+
+## Troubleshooting
+
+- «DATABASE_AUTH_TOKEN is required…» → آدرس Turso داده‌اید ولی توکن تنظیم نشده؛ `wrangler secret put` را اجرا کنید.
+- «AUTH_SECRET is required in production» → بدون `AUTH_SECRET` در NODE_ENV=production نشست امضا نمی‌شود؛ عمداً است.
+- خطای «PRIMARY_ACTIVE_EXISTS» هنگام فعال‌سازی → دروازه‌بان است؛ تغییر پروژه اصلی نیازمند تأیید صریح است (دیالوگ تأیید در UI).
+- ورودی‌های زمان؟ فقط از پایان جلسه تمرکز یا ثبت دستی در صفحه وظایف ساخته می‌شوند؛ هر دو در Audit ثبت می‌شوند.
+
+---
+
+# FocusOS (English summary)
+
+FocusOS is a Persian/RTL personal execution system: idea capture → weighted 6-criteria scoring → project selection with an anti-scatter gatekeeper (one active project) → milestones/tasks with acceptance criteria → server-side focus sessions with real time tracking → independent execution/validation/finance indicators → audited backup/restore.
+
+- **Stack:** Next.js 16, React 19, TypeScript strict, Tailwind 4 + shadcn/ui, Prisma 6 + LibSQL driver adapter (local file / Turso), HMAC cookie sessions + PBKDF2 (WebCrypto), Cloudflare Workers via OpenNext.
+- **Local dev:** `bun install && bunx prisma migrate dev && bun run dev`
+- **Tests:** `bun run typecheck && bun run lint && bun run test`
+- **Deploy:** see the Cloudflare section above; secrets only via `wrangler secret put` or GitHub Actions secrets.
+- **Data model:** 26 Prisma models (User, Idea, IdeaScore, Project, Goals/Milestones/Phases/Deliverables, Task+Dependency+Checklist, TimeEntry, FocusSession, DailyPlan(+Items), Evidence, Experiment, Risk, FinancialTransaction, Decision, AIRequest/AIUsage, AuditLog, BackupRecord, Integration, WeeklyReview).
+- **Money:** integers in minor currency units (SQLite has no Decimal) — documented, finance UI ships in V4.

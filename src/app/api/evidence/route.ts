@@ -1,0 +1,67 @@
+// GET/POST /api/evidence — list evidence (projectId/taskId filters) or create one.
+
+import { z } from "zod";
+import { ApiError, jsonOk, withApi } from "@/lib/api/response";
+import { clientIp } from "@/lib/api/origin";
+import { evidenceCreateSchema, idString } from "@/lib/validation/schemas";
+import { writeAudit } from "@/lib/audit";
+import { db } from "@/lib/db";
+
+const listQuerySchema = z.object({
+  projectId: idString.optional(),
+  taskId: idString.optional(),
+});
+
+export const GET = withApi({ auth: true }, async ({ req, user }) => {
+  if (!user) throw new ApiError(401, "UNAUTHORIZED", "برای این عملیات باید وارد سیستم شوید.");
+  const query = listQuerySchema.parse(Object.fromEntries(req.nextUrl.searchParams));
+  const evidence = await db.evidence.findMany({
+    where: {
+      userId: user.id,
+      ...(query.projectId ? { projectId: query.projectId } : {}),
+      ...(query.taskId ? { taskId: query.taskId } : {}),
+    },
+    orderBy: { createdAt: "desc" },
+    take: 100,
+  });
+  return jsonOk({ evidence });
+});
+
+export const POST = withApi({ auth: true }, async ({ req, user }) => {
+  if (!user) throw new ApiError(401, "UNAUTHORIZED", "برای این عملیات باید وارد سیستم شوید.");
+  const body = evidenceCreateSchema.parse(await req.json());
+  const ip = clientIp(req);
+  if (body.projectId) {
+    const project = await db.project.findFirst({
+      where: { id: body.projectId, userId: user.id },
+      select: { id: true },
+    });
+    if (!project) throw new ApiError(404, "PROJECT_NOT_FOUND", "پروژه یافت نشد.");
+  }
+  if (body.taskId) {
+    const task = await db.task.findFirst({
+      where: { id: body.taskId, userId: user.id },
+      select: { id: true },
+    });
+    if (!task) throw new ApiError(404, "TASK_NOT_FOUND", "وظیفه یافت نشد.");
+  }
+  const evidence = await db.evidence.create({
+    data: {
+      userId: user.id,
+      projectId: body.projectId ?? null,
+      taskId: body.taskId ?? null,
+      type: body.type,
+      title: body.title,
+      url: body.url ?? null,
+      content: body.content,
+    },
+  });
+  await writeAudit({
+    userId: user.id,
+    action: "evidence.created",
+    entity: "Evidence",
+    entityId: evidence.id,
+    ip,
+  });
+  return jsonOk({ evidence });
+});

@@ -1,0 +1,32 @@
+/**
+ * Audit logging — never throws (best-effort), so it never breaks the main flow.
+ */
+
+import { db } from "@/lib/db";
+
+export interface AuditEntry {
+  userId?: string | null;
+  action: string;
+  entity?: string;
+  entityId?: string;
+  meta?: Record<string, unknown>;
+  ip?: string;
+}
+
+export async function writeAudit(entry: AuditEntry, client?: typeof db | Parameters<Parameters<typeof db.$transaction>[0]>[0]): Promise<void> {
+  const store = (client ?? db) as typeof db;
+  try {
+    await store.auditLog.create({
+      data: {
+        userId: entry.userId ?? null,
+        action: entry.action,
+        entity: entry.entity ?? null,
+        entityId: entry.entityId ?? null,
+        meta: entry.meta ? JSON.stringify(entry.meta) : "{}",
+        ip: entry.ip ?? null,
+      },
+    });
+  } catch (error) {
+    console.error("[audit] failed to write audit log:", error);
+  }
+}
