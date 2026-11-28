@@ -1,9 +1,6 @@
-import { createRequire } from "node:module";
+import { execSync } from "node:child_process";
 import { existsSync, rmSync } from "node:fs";
 import path from "node:path";
-
-const require = createRequire(import.meta.url);
-const { execSync } = require("node:child_process");
 
 const WORKER_ID = process.env.VITEST_WORKER_ID ?? "0";
 const TEST_DB = `/home/z/my-project/db/test-${WORKER_ID}.db`;
