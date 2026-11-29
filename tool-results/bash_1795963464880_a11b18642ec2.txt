@@ -1,0 +1,966 @@
+├── @libsql/client@0.18.0
+├── @prisma/adapter-libsql@6.19.3
+├── @prisma/client@6.19.2
+├── prisma@6.19.2
+start stress: 60 queries, concurrency 6, timeout 8s
+prisma:error 
+Invalid `db.user.findMany()` invocation in
+/home/z/my-project/scripts/db-stress.mjs:18:15
+
+  15 const t0 = Date.now();
+  16 try {
+  17   await Promise.race([
+→ 18     db.user.findMany(
+Error occurred during query execution:
+ConnectorError(ConnectorError { user_facing_error: None, kind: QueryError(SqliteError { extended_code: 1, message: Some("SERVER_ERROR: Server returned HTTP status 401") }), transient: false })
+  ERR #1: 
+Invalid `db.user.findMany()` invocation in
+/home/z/my-project/scripts/db-stress.mjs:18:15
+
+  15 const t0 = Date.now();
+
+prisma:error 
+Invalid `db.user.findMany()` invocation in
+/home/z/my-project/scripts/db-stress.mjs:18:15
+
+  15 const t0 = Date.now();
+  16 try {
+  17   await Promise.race([
+→ 18     db.user.findMany(
+Error occurred during query execution:
+ConnectorError(ConnectorError { user_facing_error: None, kind: QueryError(SqliteError { extended_code: 1, message: Some("SERVER_ERROR: Server returned HTTP status 401") }), transient: false })
+  ERR #2: 
+Invalid `db.user.findMany()` invocation in
+/home/z/my-project/scripts/db-stress.mjs:18:15
+
+  15 const t0 = Date.now();
+
+prisma:error 
+Invalid `db.user.findMany()` invocation in
+/home/z/my-project/scripts/db-stress.mjs:18:15
+
+  15 const t0 = Date.now();
+  16 try {
+  17   await Promise.race([
+→ 18     db.user.findMany(
+Error occurred during query execution:
+ConnectorError(ConnectorError { user_facing_error: None, kind: QueryError(SqliteError { extended_code: 1, message: Some("SERVER_ERROR: Server returned HTTP status 401") }), transient: false })
+  ERR #3: 
+Invalid `db.user.findMany()` invocation in
+/home/z/my-project/scripts/db-stress.mjs:18:15
+
+  15 const t0 = Date.now();
+
+prisma:error 
+Invalid `db.user.findMany()` invocation in
+/home/z/my-project/scripts/db-stress.mjs:18:15
+
+  15 const t0 = Date.now();
+  16 try {
+  17   await Promise.race([
+→ 18     db.user.findMany(
+Error occurred during query execution:
+ConnectorError(ConnectorError { user_facing_error: None, kind: QueryError(SqliteError { extended_code: 1, message: Some("SERVER_ERROR: Server returned HTTP status 401") }), transient: false })
+  ERR #4: 
+Invalid `db.user.findMany()` invocation in
+/home/z/my-project/scripts/db-stress.mjs:18:15
+
+  15 const t0 = Date.now();
+
+prisma:error 
+Invalid `db.user.findMany()` invocation in
+/home/z/my-project/scripts/db-stress.mjs:18:15
+
+  15 const t0 = Date.now();
+  16 try {
+  17   await Promise.race([
+→ 18     db.user.findMany(
+Error occurred during query execution:
+ConnectorError(ConnectorError { user_facing_error: None, kind: QueryError(SqliteError { extended_code: 1, message: Some("SERVER_ERROR: Server returned HTTP status 401") }), transient: false })
+  ERR #5: 
+Invalid `db.user.findMany()` invocation in
+/home/z/my-project/scripts/db-stress.mjs:18:15
+
+  15 const t0 = Date.now();
+
+prisma:error 
+Invalid `db.user.findMany()` invocation in
+/home/z/my-project/scripts/db-stress.mjs:18:15
+
+  15 const t0 = Date.now();
+  16 try {
+  17   await Promise.race([
+→ 18     db.user.findMany(
+Error occurred during query execution:
+ConnectorError(ConnectorError { user_facing_error: None, kind: QueryError(SqliteError { extended_code: 1, message: Some("SERVER_ERROR: Server returned HTTP status 401") }), transient: false })
+  ERR #0: 
+Invalid `db.user.findMany()` invocation in
+/home/z/my-project/scripts/db-stress.mjs:18:15
+
+  15 const t0 = Date.now();
+
+prisma:error 
+Invalid `db.user.findMany()` invocation in
+/home/z/my-project/scripts/db-stress.mjs:18:15
+
+  15 const t0 = Date.now();
+  16 try {
+  17   await Promise.race([
+→ 18     db.user.findMany(
+Error occurred during query execution:
+ConnectorError(ConnectorError { user_facing_error: None, kind: QueryError(SqliteError { extended_code: 1, message: Some("SERVER_ERROR: Server returned HTTP status 401") }), transient: false })
+  ERR #7: 
+Invalid `db.user.findMany()` invocation in
+/home/z/my-project/scripts/db-stress.mjs:18:15
+
+  15 const t0 = Date.now();
+
+prisma:error 
+Invalid `db.user.findMany()` invocation in
+/home/z/my-project/scripts/db-stress.mjs:18:15
+
+  15 const t0 = Date.now();
+  16 try {
+  17   await Promise.race([
+→ 18     db.user.findMany(
+Error occurred during query execution:
+ConnectorError(ConnectorError { user_facing_error: None, kind: QueryError(SqliteError { extended_code: 1, message: Some("SERVER_ERROR: Server returned HTTP status 401") }), transient: false })
+  ERR #8: 
+Invalid `db.user.findMany()` invocation in
+/home/z/my-project/scripts/db-stress.mjs:18:15
+
+  15 const t0 = Date.now();
+
+prisma:error 
+Invalid `db.user.findMany()` invocation in
+/home/z/my-project/scripts/db-stress.mjs:18:15
+
+  15 const t0 = Date.now();
+  16 try {
+  17   await Promise.race([
+→ 18     db.user.findMany(
+Error occurred during query execution:
+ConnectorError(ConnectorError { user_facing_error: None, kind: QueryError(SqliteError { extended_code: 1, message: Some("SERVER_ERROR: Server returned HTTP status 401") }), transient: false })
+  ERR #9: 
+Invalid `db.user.findMany()` invocation in
+/home/z/my-project/scripts/db-stress.mjs:18:15
+
+  15 const t0 = Date.now();
+
+prisma:error 
+Invalid `db.user.findMany()` invocation in
+/home/z/my-project/scripts/db-stress.mjs:18:15
+
+  15 const t0 = Date.now();
+  16 try {
+  17   await Promise.race([
+→ 18     db.user.findMany(
+Error occurred during query execution:
+ConnectorError(ConnectorError { user_facing_error: None, kind: QueryError(SqliteError { extended_code: 1, message: Some("SERVER_ERROR: Server returned HTTP status 401") }), transient: false })
+  ERR #10: 
+Invalid `db.user.findMany()` invocation in
+/home/z/my-project/scripts/db-stress.mjs:18:15
+
+  15 const t0 = Date.now();
+
+prisma:error 
+Invalid `db.user.findMany()` invocation in
+/home/z/my-project/scripts/db-stress.mjs:18:15
+
+  15 const t0 = Date.now();
+  16 try {
+  17   await Promise.race([
+→ 18     db.user.findMany(
+Error occurred during query execution:
+ConnectorError(ConnectorError { user_facing_error: None, kind: QueryError(SqliteError { extended_code: 1, message: Some("SERVER_ERROR: Server returned HTTP status 401") }), transient: false })
+  ERR #11: 
+Invalid `db.user.findMany()` invocation in
+/home/z/my-project/scripts/db-stress.mjs:18:15
+
+  15 const t0 = Date.now();
+
+prisma:error 
+Invalid `db.user.findMany()` invocation in
+/home/z/my-project/scripts/db-stress.mjs:18:15
+
+  15 const t0 = Date.now();
+  16 try {
+  17   await Promise.race([
+→ 18     db.user.findMany(
+Error occurred during query execution:
+ConnectorError(ConnectorError { user_facing_error: None, kind: QueryError(SqliteError { extended_code: 1, message: Some("SERVER_ERROR: Server returned HTTP status 401") }), transient: false })
+  ERR #6: 
+Invalid `db.user.findMany()` invocation in
+/home/z/my-project/scripts/db-stress.mjs:18:15
+
+  15 const t0 = Date.now();
+
+prisma:error 
+Invalid `db.user.findMany()` invocation in
+/home/z/my-project/scripts/db-stress.mjs:18:15
+
+  15 const t0 = Date.now();
+  16 try {
+  17   await Promise.race([
+→ 18     db.user.findMany(
+Error occurred during query execution:
+ConnectorError(ConnectorError { user_facing_error: None, kind: QueryError(SqliteError { extended_code: 1, message: Some("SERVER_ERROR: Server returned HTTP status 401") }), transient: false })
+  ERR #13: 
+Invalid `db.user.findMany()` invocation in
+/home/z/my-project/scripts/db-stress.mjs:18:15
+
+  15 const t0 = Date.now();
+
+prisma:error 
+Invalid `db.user.findMany()` invocation in
+/home/z/my-project/scripts/db-stress.mjs:18:15
+
+  15 const t0 = Date.now();
+  16 try {
+  17   await Promise.race([
+→ 18     db.user.findMany(
+Error occurred during query execution:
+ConnectorError(ConnectorError { user_facing_error: None, kind: QueryError(SqliteError { extended_code: 1, message: Some("SERVER_ERROR: Server returned HTTP status 401") }), transient: false })
+  ERR #14: 
+Invalid `db.user.findMany()` invocation in
+/home/z/my-project/scripts/db-stress.mjs:18:15
+
+  15 const t0 = Date.now();
+
+prisma:error 
+Invalid `db.user.findMany()` invocation in
+/home/z/my-project/scripts/db-stress.mjs:18:15
+
+  15 const t0 = Date.now();
+  16 try {
+  17   await Promise.race([
+→ 18     db.user.findMany(
+Error occurred during query execution:
+ConnectorError(ConnectorError { user_facing_error: None, kind: QueryError(SqliteError { extended_code: 1, message: Some("SERVER_ERROR: Server returned HTTP status 401") }), transient: false })
+  ERR #15: 
+Invalid `db.user.findMany()` invocation in
+/home/z/my-project/scripts/db-stress.mjs:18:15
+
+  15 const t0 = Date.now();
+
+prisma:error 
+Invalid `db.user.findMany()` invocation in
+/home/z/my-project/scripts/db-stress.mjs:18:15
+
+  15 const t0 = Date.now();
+  16 try {
+  17   await Promise.race([
+→ 18     db.user.findMany(
+Error occurred during query execution:
+ConnectorError(ConnectorError { user_facing_error: None, kind: QueryError(SqliteError { extended_code: 1, message: Some("SERVER_ERROR: Server returned HTTP status 401") }), transient: false })
+  ERR #16: 
+Invalid `db.user.findMany()` invocation in
+/home/z/my-project/scripts/db-stress.mjs:18:15
+
+  15 const t0 = Date.now();
+
+prisma:error 
+Invalid `db.user.findMany()` invocation in
+/home/z/my-project/scripts/db-stress.mjs:18:15
+
+  15 const t0 = Date.now();
+  16 try {
+  17   await Promise.race([
+→ 18     db.user.findMany(
+Error occurred during query execution:
+ConnectorError(ConnectorError { user_facing_error: None, kind: QueryError(SqliteError { extended_code: 1, message: Some("SERVER_ERROR: Server returned HTTP status 401") }), transient: false })
+  ERR #17: 
+Invalid `db.user.findMany()` invocation in
+/home/z/my-project/scripts/db-stress.mjs:18:15
+
+  15 const t0 = Date.now();
+
+prisma:error 
+Invalid `db.user.findMany()` invocation in
+/home/z/my-project/scripts/db-stress.mjs:18:15
+
+  15 const t0 = Date.now();
+  16 try {
+  17   await Promise.race([
+→ 18     db.user.findMany(
+Error occurred during query execution:
+ConnectorError(ConnectorError { user_facing_error: None, kind: QueryError(SqliteError { extended_code: 1, message: Some("SERVER_ERROR: Server returned HTTP status 401") }), transient: false })
+  ERR #12: 
+Invalid `db.user.findMany()` invocation in
+/home/z/my-project/scripts/db-stress.mjs:18:15
+
+  15 const t0 = Date.now();
+
+prisma:error 
+Invalid `db.user.findMany()` invocation in
+/home/z/my-project/scripts/db-stress.mjs:18:15
+
+  15 const t0 = Date.now();
+  16 try {
+  17   await Promise.race([
+→ 18     db.user.findMany(
+Error occurred during query execution:
+ConnectorError(ConnectorError { user_facing_error: None, kind: QueryError(SqliteError { extended_code: 1, message: Some("SERVER_ERROR: Server returned HTTP status 401") }), transient: false })
+  ERR #19: 
+Invalid `db.user.findMany()` invocation in
+/home/z/my-project/scripts/db-stress.mjs:18:15
+
+  15 const t0 = Date.now();
+
+prisma:error 
+Invalid `db.user.findMany()` invocation in
+/home/z/my-project/scripts/db-stress.mjs:18:15
+
+  15 const t0 = Date.now();
+  16 try {
+  17   await Promise.race([
+→ 18     db.user.findMany(
+Error occurred during query execution:
+ConnectorError(ConnectorError { user_facing_error: None, kind: QueryError(SqliteError { extended_code: 1, message: Some("SERVER_ERROR: Server returned HTTP status 401") }), transient: false })
+  ERR #20: 
+Invalid `db.user.findMany()` invocation in
+/home/z/my-project/scripts/db-stress.mjs:18:15
+
+  15 const t0 = Date.now();
+
+prisma:error 
+Invalid `db.user.findMany()` invocation in
+/home/z/my-project/scripts/db-stress.mjs:18:15
+
+  15 const t0 = Date.now();
+  16 try {
+  17   await Promise.race([
+→ 18     db.user.findMany(
+Error occurred during query execution:
+ConnectorError(ConnectorError { user_facing_error: None, kind: QueryError(SqliteError { extended_code: 1, message: Some("SERVER_ERROR: Server returned HTTP status 401") }), transient: false })
+  ERR #21: 
+Invalid `db.user.findMany()` invocation in
+/home/z/my-project/scripts/db-stress.mjs:18:15
+
+  15 const t0 = Date.now();
+
+prisma:error 
+Invalid `db.user.findMany()` invocation in
+/home/z/my-project/scripts/db-stress.mjs:18:15
+
+  15 const t0 = Date.now();
+  16 try {
+  17   await Promise.race([
+→ 18     db.user.findMany(
+Error occurred during query execution:
+ConnectorError(ConnectorError { user_facing_error: None, kind: QueryError(SqliteError { extended_code: 1, message: Some("SERVER_ERROR: Server returned HTTP status 401") }), transient: false })
+  ERR #22: 
+Invalid `db.user.findMany()` invocation in
+/home/z/my-project/scripts/db-stress.mjs:18:15
+
+  15 const t0 = Date.now();
+
+prisma:error 
+Invalid `db.user.findMany()` invocation in
+/home/z/my-project/scripts/db-stress.mjs:18:15
+
+  15 const t0 = Date.now();
+  16 try {
+  17   await Promise.race([
+→ 18     db.user.findMany(
+Error occurred during query execution:
+ConnectorError(ConnectorError { user_facing_error: None, kind: QueryError(SqliteError { extended_code: 1, message: Some("SERVER_ERROR: Server returned HTTP status 401") }), transient: false })
+  ERR #23: 
+Invalid `db.user.findMany()` invocation in
+/home/z/my-project/scripts/db-stress.mjs:18:15
+
+  15 const t0 = Date.now();
+
+prisma:error 
+Invalid `db.user.findMany()` invocation in
+/home/z/my-project/scripts/db-stress.mjs:18:15
+
+  15 const t0 = Date.now();
+  16 try {
+  17   await Promise.race([
+→ 18     db.user.findMany(
+Error occurred during query execution:
+ConnectorError(ConnectorError { user_facing_error: None, kind: QueryError(SqliteError { extended_code: 1, message: Some("SERVER_ERROR: Server returned HTTP status 401") }), transient: false })
+  ERR #18: 
+Invalid `db.user.findMany()` invocation in
+/home/z/my-project/scripts/db-stress.mjs:18:15
+
+  15 const t0 = Date.now();
+
+prisma:error 
+Invalid `db.user.findMany()` invocation in
+/home/z/my-project/scripts/db-stress.mjs:18:15
+
+  15 const t0 = Date.now();
+  16 try {
+  17   await Promise.race([
+→ 18     db.user.findMany(
+Error occurred during query execution:
+ConnectorError(ConnectorError { user_facing_error: None, kind: QueryError(SqliteError { extended_code: 1, message: Some("SERVER_ERROR: Server returned HTTP status 401") }), transient: false })
+  ERR #25: 
+Invalid `db.user.findMany()` invocation in
+/home/z/my-project/scripts/db-stress.mjs:18:15
+
+  15 const t0 = Date.now();
+
+prisma:error 
+Invalid `db.user.findMany()` invocation in
+/home/z/my-project/scripts/db-stress.mjs:18:15
+
+  15 const t0 = Date.now();
+  16 try {
+  17   await Promise.race([
+→ 18     db.user.findMany(
+Error occurred during query execution:
+ConnectorError(ConnectorError { user_facing_error: None, kind: QueryError(SqliteError { extended_code: 1, message: Some("SERVER_ERROR: Server returned HTTP status 401") }), transient: false })
+  ERR #26: 
+Invalid `db.user.findMany()` invocation in
+/home/z/my-project/scripts/db-stress.mjs:18:15
+
+  15 const t0 = Date.now();
+
+prisma:error 
+Invalid `db.user.findMany()` invocation in
+/home/z/my-project/scripts/db-stress.mjs:18:15
+
+  15 const t0 = Date.now();
+  16 try {
+  17   await Promise.race([
+→ 18     db.user.findMany(
+Error occurred during query execution:
+ConnectorError(ConnectorError { user_facing_error: None, kind: QueryError(SqliteError { extended_code: 1, message: Some("SERVER_ERROR: Server returned HTTP status 401") }), transient: false })
+  ERR #27: 
+Invalid `db.user.findMany()` invocation in
+/home/z/my-project/scripts/db-stress.mjs:18:15
+
+  15 const t0 = Date.now();
+
+prisma:error 
+Invalid `db.user.findMany()` invocation in
+/home/z/my-project/scripts/db-stress.mjs:18:15
+
+  15 const t0 = Date.now();
+  16 try {
+  17   await Promise.race([
+→ 18     db.user.findMany(
+Error occurred during query execution:
+ConnectorError(ConnectorError { user_facing_error: None, kind: QueryError(SqliteError { extended_code: 1, message: Some("SERVER_ERROR: Server returned HTTP status 401") }), transient: false })
+  ERR #28: 
+Invalid `db.user.findMany()` invocation in
+/home/z/my-project/scripts/db-stress.mjs:18:15
+
+  15 const t0 = Date.now();
+
+prisma:error 
+Invalid `db.user.findMany()` invocation in
+/home/z/my-project/scripts/db-stress.mjs:18:15
+
+  15 const t0 = Date.now();
+  16 try {
+  17   await Promise.race([
+→ 18     db.user.findMany(
+Error occurred during query execution:
+ConnectorError(ConnectorError { user_facing_error: None, kind: QueryError(SqliteError { extended_code: 1, message: Some("SERVER_ERROR: Server returned HTTP status 401") }), transient: false })
+  ERR #29: 
+Invalid `db.user.findMany()` invocation in
+/home/z/my-project/scripts/db-stress.mjs:18:15
+
+  15 const t0 = Date.now();
+
+prisma:error 
+Invalid `db.user.findMany()` invocation in
+/home/z/my-project/scripts/db-stress.mjs:18:15
+
+  15 const t0 = Date.now();
+  16 try {
+  17   await Promise.race([
+→ 18     db.user.findMany(
+Error occurred during query execution:
+ConnectorError(ConnectorError { user_facing_error: None, kind: QueryError(SqliteError { extended_code: 1, message: Some("SERVER_ERROR: Server returned HTTP status 401") }), transient: false })
+  ERR #24: 
+Invalid `db.user.findMany()` invocation in
+/home/z/my-project/scripts/db-stress.mjs:18:15
+
+  15 const t0 = Date.now();
+
+prisma:error 
+Invalid `db.user.findMany()` invocation in
+/home/z/my-project/scripts/db-stress.mjs:18:15
+
+  15 const t0 = Date.now();
+  16 try {
+  17   await Promise.race([
+→ 18     db.user.findMany(
+Error occurred during query execution:
+ConnectorError(ConnectorError { user_facing_error: None, kind: QueryError(SqliteError { extended_code: 1, message: Some("SERVER_ERROR: Server returned HTTP status 401") }), transient: false })
+  ERR #31: 
+Invalid `db.user.findMany()` invocation in
+/home/z/my-project/scripts/db-stress.mjs:18:15
+
+  15 const t0 = Date.now();
+
+prisma:error 
+Invalid `db.user.findMany()` invocation in
+/home/z/my-project/scripts/db-stress.mjs:18:15
+
+  15 const t0 = Date.now();
+  16 try {
+  17   await Promise.race([
+→ 18     db.user.findMany(
+Error occurred during query execution:
+ConnectorError(ConnectorError { user_facing_error: None, kind: QueryError(SqliteError { extended_code: 1, message: Some("SERVER_ERROR: Server returned HTTP status 401") }), transient: false })
+  ERR #32: 
+Invalid `db.user.findMany()` invocation in
+/home/z/my-project/scripts/db-stress.mjs:18:15
+
+  15 const t0 = Date.now();
+
+prisma:error 
+Invalid `db.user.findMany()` invocation in
+/home/z/my-project/scripts/db-stress.mjs:18:15
+
+  15 const t0 = Date.now();
+  16 try {
+  17   await Promise.race([
+→ 18     db.user.findMany(
+Error occurred during query execution:
+ConnectorError(ConnectorError { user_facing_error: None, kind: QueryError(SqliteError { extended_code: 1, message: Some("SERVER_ERROR: Server returned HTTP status 401") }), transient: false })
+  ERR #33: 
+Invalid `db.user.findMany()` invocation in
+/home/z/my-project/scripts/db-stress.mjs:18:15
+
+  15 const t0 = Date.now();
+
+prisma:error 
+Invalid `db.user.findMany()` invocation in
+/home/z/my-project/scripts/db-stress.mjs:18:15
+
+  15 const t0 = Date.now();
+  16 try {
+  17   await Promise.race([
+→ 18     db.user.findMany(
+Error occurred during query execution:
+ConnectorError(ConnectorError { user_facing_error: None, kind: QueryError(SqliteError { extended_code: 1, message: Some("SERVER_ERROR: Server returned HTTP status 401") }), transient: false })
+  ERR #34: 
+Invalid `db.user.findMany()` invocation in
+/home/z/my-project/scripts/db-stress.mjs:18:15
+
+  15 const t0 = Date.now();
+
+prisma:error 
+Invalid `db.user.findMany()` invocation in
+/home/z/my-project/scripts/db-stress.mjs:18:15
+
+  15 const t0 = Date.now();
+  16 try {
+  17   await Promise.race([
+→ 18     db.user.findMany(
+Error occurred during query execution:
+ConnectorError(ConnectorError { user_facing_error: None, kind: QueryError(SqliteError { extended_code: 1, message: Some("SERVER_ERROR: Server returned HTTP status 401") }), transient: false })
+  ERR #35: 
+Invalid `db.user.findMany()` invocation in
+/home/z/my-project/scripts/db-stress.mjs:18:15
+
+  15 const t0 = Date.now();
+
+prisma:error 
+Invalid `db.user.findMany()` invocation in
+/home/z/my-project/scripts/db-stress.mjs:18:15
+
+  15 const t0 = Date.now();
+  16 try {
+  17   await Promise.race([
+→ 18     db.user.findMany(
+Error occurred during query execution:
+ConnectorError(ConnectorError { user_facing_error: None, kind: QueryError(SqliteError { extended_code: 1, message: Some("SERVER_ERROR: Server returned HTTP status 401") }), transient: false })
+  ERR #30: 
+Invalid `db.user.findMany()` invocation in
+/home/z/my-project/scripts/db-stress.mjs:18:15
+
+  15 const t0 = Date.now();
+
+prisma:error 
+Invalid `db.user.findMany()` invocation in
+/home/z/my-project/scripts/db-stress.mjs:18:15
+
+  15 const t0 = Date.now();
+  16 try {
+  17   await Promise.race([
+→ 18     db.user.findMany(
+Error occurred during query execution:
+ConnectorError(ConnectorError { user_facing_error: None, kind: QueryError(SqliteError { extended_code: 1, message: Some("SERVER_ERROR: Server returned HTTP status 401") }), transient: false })
+  ERR #37: 
+Invalid `db.user.findMany()` invocation in
+/home/z/my-project/scripts/db-stress.mjs:18:15
+
+  15 const t0 = Date.now();
+
+prisma:error 
+Invalid `db.user.findMany()` invocation in
+/home/z/my-project/scripts/db-stress.mjs:18:15
+
+  15 const t0 = Date.now();
+  16 try {
+  17   await Promise.race([
+→ 18     db.user.findMany(
+Error occurred during query execution:
+ConnectorError(ConnectorError { user_facing_error: None, kind: QueryError(SqliteError { extended_code: 1, message: Some("SERVER_ERROR: Server returned HTTP status 401") }), transient: false })
+  ERR #38: 
+Invalid `db.user.findMany()` invocation in
+/home/z/my-project/scripts/db-stress.mjs:18:15
+
+  15 const t0 = Date.now();
+
+prisma:error 
+Invalid `db.user.findMany()` invocation in
+/home/z/my-project/scripts/db-stress.mjs:18:15
+
+  15 const t0 = Date.now();
+  16 try {
+  17   await Promise.race([
+→ 18     db.user.findMany(
+Error occurred during query execution:
+ConnectorError(ConnectorError { user_facing_error: None, kind: QueryError(SqliteError { extended_code: 1, message: Some("SERVER_ERROR: Server returned HTTP status 401") }), transient: false })
+  ERR #39: 
+Invalid `db.user.findMany()` invocation in
+/home/z/my-project/scripts/db-stress.mjs:18:15
+
+  15 const t0 = Date.now();
+
+prisma:error 
+Invalid `db.user.findMany()` invocation in
+/home/z/my-project/scripts/db-stress.mjs:18:15
+
+  15 const t0 = Date.now();
+  16 try {
+  17   await Promise.race([
+→ 18     db.user.findMany(
+Error occurred during query execution:
+ConnectorError(ConnectorError { user_facing_error: None, kind: QueryError(SqliteError { extended_code: 1, message: Some("SERVER_ERROR: Server returned HTTP status 401") }), transient: false })
+  ERR #40: 
+Invalid `db.user.findMany()` invocation in
+/home/z/my-project/scripts/db-stress.mjs:18:15
+
+  15 const t0 = Date.now();
+
+prisma:error 
+Invalid `db.user.findMany()` invocation in
+/home/z/my-project/scripts/db-stress.mjs:18:15
+
+  15 const t0 = Date.now();
+  16 try {
+  17   await Promise.race([
+→ 18     db.user.findMany(
+Error occurred during query execution:
+ConnectorError(ConnectorError { user_facing_error: None, kind: QueryError(SqliteError { extended_code: 1, message: Some("SERVER_ERROR: Server returned HTTP status 401") }), transient: false })
+  ERR #41: 
+Invalid `db.user.findMany()` invocation in
+/home/z/my-project/scripts/db-stress.mjs:18:15
+
+  15 const t0 = Date.now();
+
+prisma:error 
+Invalid `db.user.findMany()` invocation in
+/home/z/my-project/scripts/db-stress.mjs:18:15
+
+  15 const t0 = Date.now();
+  16 try {
+  17   await Promise.race([
+→ 18     db.user.findMany(
+Error occurred during query execution:
+ConnectorError(ConnectorError { user_facing_error: None, kind: QueryError(SqliteError { extended_code: 1, message: Some("SERVER_ERROR: Server returned HTTP status 401") }), transient: false })
+  ERR #36: 
+Invalid `db.user.findMany()` invocation in
+/home/z/my-project/scripts/db-stress.mjs:18:15
+
+  15 const t0 = Date.now();
+
+prisma:error 
+Invalid `db.user.findMany()` invocation in
+/home/z/my-project/scripts/db-stress.mjs:18:15
+
+  15 const t0 = Date.now();
+  16 try {
+  17   await Promise.race([
+→ 18     db.user.findMany(
+Error occurred during query execution:
+ConnectorError(ConnectorError { user_facing_error: None, kind: QueryError(SqliteError { extended_code: 1, message: Some("SERVER_ERROR: Server returned HTTP status 401") }), transient: false })
+  ERR #43: 
+Invalid `db.user.findMany()` invocation in
+/home/z/my-project/scripts/db-stress.mjs:18:15
+
+  15 const t0 = Date.now();
+
+prisma:error 
+Invalid `db.user.findMany()` invocation in
+/home/z/my-project/scripts/db-stress.mjs:18:15
+
+  15 const t0 = Date.now();
+  16 try {
+  17   await Promise.race([
+→ 18     db.user.findMany(
+Error occurred during query execution:
+ConnectorError(ConnectorError { user_facing_error: None, kind: QueryError(SqliteError { extended_code: 1, message: Some("SERVER_ERROR: Server returned HTTP status 401") }), transient: false })
+  ERR #44: 
+Invalid `db.user.findMany()` invocation in
+/home/z/my-project/scripts/db-stress.mjs:18:15
+
+  15 const t0 = Date.now();
+
+prisma:error 
+Invalid `db.user.findMany()` invocation in
+/home/z/my-project/scripts/db-stress.mjs:18:15
+
+  15 const t0 = Date.now();
+  16 try {
+  17   await Promise.race([
+→ 18     db.user.findMany(
+Error occurred during query execution:
+ConnectorError(ConnectorError { user_facing_error: None, kind: QueryError(SqliteError { extended_code: 1, message: Some("SERVER_ERROR: Server returned HTTP status 401") }), transient: false })
+  ERR #45: 
+Invalid `db.user.findMany()` invocation in
+/home/z/my-project/scripts/db-stress.mjs:18:15
+
+  15 const t0 = Date.now();
+
+prisma:error 
+Invalid `db.user.findMany()` invocation in
+/home/z/my-project/scripts/db-stress.mjs:18:15
+
+  15 const t0 = Date.now();
+  16 try {
+  17   await Promise.race([
+→ 18     db.user.findMany(
+Error occurred during query execution:
+ConnectorError(ConnectorError { user_facing_error: None, kind: QueryError(SqliteError { extended_code: 1, message: Some("SERVER_ERROR: Server returned HTTP status 401") }), transient: false })
+  ERR #46: 
+Invalid `db.user.findMany()` invocation in
+/home/z/my-project/scripts/db-stress.mjs:18:15
+
+  15 const t0 = Date.now();
+
+prisma:error 
+Invalid `db.user.findMany()` invocation in
+/home/z/my-project/scripts/db-stress.mjs:18:15
+
+  15 const t0 = Date.now();
+  16 try {
+  17   await Promise.race([
+→ 18     db.user.findMany(
+Error occurred during query execution:
+ConnectorError(ConnectorError { user_facing_error: None, kind: QueryError(SqliteError { extended_code: 1, message: Some("SERVER_ERROR: Server returned HTTP status 401") }), transient: false })
+  ERR #47: 
+Invalid `db.user.findMany()` invocation in
+/home/z/my-project/scripts/db-stress.mjs:18:15
+
+  15 const t0 = Date.now();
+
+prisma:error 
+Invalid `db.user.findMany()` invocation in
+/home/z/my-project/scripts/db-stress.mjs:18:15
+
+  15 const t0 = Date.now();
+  16 try {
+  17   await Promise.race([
+→ 18     db.user.findMany(
+Error occurred during query execution:
+ConnectorError(ConnectorError { user_facing_error: None, kind: QueryError(SqliteError { extended_code: 1, message: Some("SERVER_ERROR: Server returned HTTP status 401") }), transient: false })
+  ERR #42: 
+Invalid `db.user.findMany()` invocation in
+/home/z/my-project/scripts/db-stress.mjs:18:15
+
+  15 const t0 = Date.now();
+
+prisma:error 
+Invalid `db.user.findMany()` invocation in
+/home/z/my-project/scripts/db-stress.mjs:18:15
+
+  15 const t0 = Date.now();
+  16 try {
+  17   await Promise.race([
+→ 18     db.user.findMany(
+Error occurred during query execution:
+ConnectorError(ConnectorError { user_facing_error: None, kind: QueryError(SqliteError { extended_code: 1, message: Some("SERVER_ERROR: Server returned HTTP status 401") }), transient: false })
+  ERR #49: 
+Invalid `db.user.findMany()` invocation in
+/home/z/my-project/scripts/db-stress.mjs:18:15
+
+  15 const t0 = Date.now();
+
+prisma:error 
+Invalid `db.user.findMany()` invocation in
+/home/z/my-project/scripts/db-stress.mjs:18:15
+
+  15 const t0 = Date.now();
+  16 try {
+  17   await Promise.race([
+→ 18     db.user.findMany(
+Error occurred during query execution:
+ConnectorError(ConnectorError { user_facing_error: None, kind: QueryError(SqliteError { extended_code: 1, message: Some("SERVER_ERROR: Server returned HTTP status 401") }), transient: false })
+  ERR #50: 
+Invalid `db.user.findMany()` invocation in
+/home/z/my-project/scripts/db-stress.mjs:18:15
+
+  15 const t0 = Date.now();
+
+prisma:error 
+Invalid `db.user.findMany()` invocation in
+/home/z/my-project/scripts/db-stress.mjs:18:15
+
+  15 const t0 = Date.now();
+  16 try {
+  17   await Promise.race([
+→ 18     db.user.findMany(
+Error occurred during query execution:
+ConnectorError(ConnectorError { user_facing_error: None, kind: QueryError(SqliteError { extended_code: 1, message: Some("SERVER_ERROR: Server returned HTTP status 401") }), transient: false })
+  ERR #51: 
+Invalid `db.user.findMany()` invocation in
+/home/z/my-project/scripts/db-stress.mjs:18:15
+
+  15 const t0 = Date.now();
+
+prisma:error 
+Invalid `db.user.findMany()` invocation in
+/home/z/my-project/scripts/db-stress.mjs:18:15
+
+  15 const t0 = Date.now();
+  16 try {
+  17   await Promise.race([
+→ 18     db.user.findMany(
+Error occurred during query execution:
+ConnectorError(ConnectorError { user_facing_error: None, kind: QueryError(SqliteError { extended_code: 1, message: Some("SERVER_ERROR: Server returned HTTP status 401") }), transient: false })
+  ERR #52: 
+Invalid `db.user.findMany()` invocation in
+/home/z/my-project/scripts/db-stress.mjs:18:15
+
+  15 const t0 = Date.now();
+
+prisma:error 
+Invalid `db.user.findMany()` invocation in
+/home/z/my-project/scripts/db-stress.mjs:18:15
+
+  15 const t0 = Date.now();
+  16 try {
+  17   await Promise.race([
+→ 18     db.user.findMany(
+Error occurred during query execution:
+ConnectorError(ConnectorError { user_facing_error: None, kind: QueryError(SqliteError { extended_code: 1, message: Some("SERVER_ERROR: Server returned HTTP status 401") }), transient: false })
+  ERR #53: 
+Invalid `db.user.findMany()` invocation in
+/home/z/my-project/scripts/db-stress.mjs:18:15
+
+  15 const t0 = Date.now();
+
+prisma:error 
+Invalid `db.user.findMany()` invocation in
+/home/z/my-project/scripts/db-stress.mjs:18:15
+
+  15 const t0 = Date.now();
+  16 try {
+  17   await Promise.race([
+→ 18     db.user.findMany(
+Error occurred during query execution:
+ConnectorError(ConnectorError { user_facing_error: None, kind: QueryError(SqliteError { extended_code: 1, message: Some("SERVER_ERROR: Server returned HTTP status 401") }), transient: false })
+  ERR #48: 
+Invalid `db.user.findMany()` invocation in
+/home/z/my-project/scripts/db-stress.mjs:18:15
+
+  15 const t0 = Date.now();
+
+prisma:error 
+Invalid `db.user.findMany()` invocation in
+/home/z/my-project/scripts/db-stress.mjs:18:15
+
+  15 const t0 = Date.now();
+  16 try {
+  17   await Promise.race([
+→ 18     db.user.findMany(
+Error occurred during query execution:
+ConnectorError(ConnectorError { user_facing_error: None, kind: QueryError(SqliteError { extended_code: 1, message: Some("SERVER_ERROR: Server returned HTTP status 401") }), transient: false })
+  ERR #55: 
+Invalid `db.user.findMany()` invocation in
+/home/z/my-project/scripts/db-stress.mjs:18:15
+
+  15 const t0 = Date.now();
+
+prisma:error 
+Invalid `db.user.findMany()` invocation in
+/home/z/my-project/scripts/db-stress.mjs:18:15
+
+  15 const t0 = Date.now();
+  16 try {
+  17   await Promise.race([
+→ 18     db.user.findMany(
+Error occurred during query execution:
+ConnectorError(ConnectorError { user_facing_error: None, kind: QueryError(SqliteError { extended_code: 1, message: Some("SERVER_ERROR: Server returned HTTP status 401") }), transient: false })
+  ERR #56: 
+Invalid `db.user.findMany()` invocation in
+/home/z/my-project/scripts/db-stress.mjs:18:15
+
+  15 const t0 = Date.now();
+
+prisma:error 
+Invalid `db.user.findMany()` invocation in
+/home/z/my-project/scripts/db-stress.mjs:18:15
+
+  15 const t0 = Date.now();
+  16 try {
+  17   await Promise.race([
+→ 18     db.user.findMany(
+Error occurred during query execution:
+ConnectorError(ConnectorError { user_facing_error: None, kind: QueryError(SqliteError { extended_code: 1, message: Some("SERVER_ERROR: Server returned HTTP status 401") }), transient: false })
+  ERR #57: 
+Invalid `db.user.findMany()` invocation in
+/home/z/my-project/scripts/db-stress.mjs:18:15
+
+  15 const t0 = Date.now();
+
+prisma:error 
+Invalid `db.user.findMany()` invocation in
+/home/z/my-project/scripts/db-stress.mjs:18:15
+
+  15 const t0 = Date.now();
+  16 try {
+  17   await Promise.race([
+→ 18     db.user.findMany(
+Error occurred during query execution:
+ConnectorError(ConnectorError { user_facing_error: None, kind: QueryError(SqliteError { extended_code: 1, message: Some("SERVER_ERROR: Server returned HTTP status 401") }), transient: false })
+  ERR #58: 
+Invalid `db.user.findMany()` invocation in
+/home/z/my-project/scripts/db-stress.mjs:18:15
+
+  15 const t0 = Date.now();
+
+prisma:error 
+Invalid `db.user.findMany()` invocation in
+/home/z/my-project/scripts/db-stress.mjs:18:15
+
+  15 const t0 = Date.now();
+  16 try {
+  17   await Promise.race([
+→ 18     db.user.findMany(
+Error occurred during query execution:
+ConnectorError(ConnectorError { user_facing_error: None, kind: QueryError(SqliteError { extended_code: 1, message: Some("SERVER_ERROR: Server returned HTTP status 401") }), transient: false })
+  ERR #59: 
+Invalid `db.user.findMany()` invocation in
+/home/z/my-project/scripts/db-stress.mjs:18:15
+
+  15 const t0 = Date.now();
+
+prisma:error 
+Invalid `db.user.findMany()` invocation in
+/home/z/my-project/scripts/db-stress.mjs:18:15
+
+  15 const t0 = Date.now();
+  16 try {
+  17   await Promise.race([
+→ 18     db.user.findMany(
+Error occurred during query execution:
+ConnectorError(ConnectorError { user_facing_error: None, kind: QueryError(SqliteError { extended_code: 1, message: Some("SERVER_ERROR: Server returned HTTP status 401") }), transient: false })
+  ERR #54: 
+Invalid `db.user.findMany()` invocation in
+/home/z/my-project/scripts/db-stress.mjs:18:15
+
+  15 const t0 = Date.now();
+
+done in 14175ms — ok:0 hang:0 err:60

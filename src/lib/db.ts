@@ -1,12 +1,18 @@
 import { PrismaClient } from "@prisma/client";
-import { PrismaLibSQL } from "@prisma/adapter-libsql";
+import { PrismaLibSQL as PrismaLibSQLNode } from "@prisma/adapter-libsql";
+import { PrismaLibSQL as PrismaLibSQLWeb } from "@prisma/adapter-libsql/web";
 
 /**
  * FocusOS database client.
  * - Local dev / tests:  DATABASE_URL=file:/path/to.db   (LibSQL local file)
  * - Production (Turso): DATABASE_URL=libsql://....turso.io  + DATABASE_AUTH_TOKEN secret
- * The same Prisma schema and the same driver adapter serve both, so migrations
- * generated locally run unchanged against Turso via `prisma migrate deploy`.
+ * The same Prisma schema serves both environments; the adapter is chosen by URL.
+ *
+ * Workers MUST use the web (fetch) adapter: the node adapter's transport
+ * (@libsql/hrana-client over node-fetch sockets) intermittently hangs under
+ * workerd — the runtime cancels it with "Worker's code had hung" and the
+ * request returns 500. The web build issues plain fetch() calls, which is
+ * exactly what Cloudflare recommends for outbound HTTP.
  */
 
 type PrismaClientWithTx = PrismaClient & {
@@ -17,7 +23,9 @@ const globalForPrisma = globalThis as unknown as {
   prisma?: PrismaClientWithTx;
 };
 
-function createAdapter(): PrismaLibSQL {
+type PrismaFactory = new (config: { url: string; authToken?: string }) => PrismaLibSQLNode;
+
+function createAdapter(): PrismaLibSQLNode {
   const url = process.env.DATABASE_URL;
   if (!url) {
     throw new Error(
@@ -31,10 +39,11 @@ function createAdapter(): PrismaLibSQL {
         "DATABASE_AUTH_TOKEN is required when DATABASE_URL points to a remote Turso/LibSQL instance."
       );
     }
-    // adapter-libsql v6 accepts the client config directly and builds the client.
-    return new PrismaLibSQL({ url, authToken });
+    // fetch-based transport — safe on Cloudflare Workers (see module docs).
+    return new (PrismaLibSQLWeb as unknown as PrismaFactory)({ url, authToken });
   }
-  return new PrismaLibSQL({ url });
+  // Local file DB — the web build cannot read files, keep the node adapter.
+  return new PrismaLibSQLNode({ url });
 }
 
 function createPrismaClient(): PrismaClientWithTx {
