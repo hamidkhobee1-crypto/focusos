@@ -27,10 +27,9 @@ elif [ "$HTTP_CODE" != "200" ]; then
   echo "无法访问 repo (HTTP ${HTTP_CODE}) — 检查 token 权限"; exit 1
 fi
 
-# 2. 推送完整历史
+# 2. 推送完整历史 — token 走 credential helper, 绝不出现在 remote URL / 输出里
 git remote remove origin 2>/dev/null || true
-git remote add origin "https://x-access-token:${GITHUB_TOKEN}@github.com/${OWNER_REPO}.git"
-git push -u origin HEAD:main --force
-# 3. 立即从 .git/config 清除 token
-git remote set-url origin "https://github.com/${OWNER_REPO}.git"
-echo "✓ 已推送 ${OWNER_REPO} (token 已从 git config 清除)"
+git remote add origin "https://github.com/${OWNER_REPO}.git"
+git -c credential.helper='!f() { echo "username=x-access-token"; echo "password=$GITHUB_TOKEN"; }; f' \
+  push -u origin HEAD:main --force
+echo "✓ 已推送 ${OWNER_REPO} (token 从未写入 git config)"
