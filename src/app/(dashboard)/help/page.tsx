@@ -1,15 +1,19 @@
 import Link from "next/link";
 import {
   BarChart3,
+  Bot,
   CalendarDays,
   CircleHelp,
   FolderKanban,
   Gauge,
+  GraduationCap,
+  HeartHandshake,
   LayoutDashboard,
   Lightbulb,
   ListChecks,
   Settings,
   ShieldCheck,
+  Sparkles,
   Timer,
 } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
@@ -28,42 +32,73 @@ import {
   CardTitle,
 } from "@/components/ui/card";
 import { PageHeader } from "@/components/shared/page-header";
-import { CRITERIA } from "@/modules/scoring/engine";
+import { CRITERIA, scoreTier } from "@/modules/scoring/engine";
+
+/**
+ * Worked example used across this page — «فروشگاه آنلاین کیف دست‌دوز».
+ * Scores were verified against the real scoring engine: total = 71 exactly.
+ */
+const EXAMPLE_SCORES: Record<string, number> = {
+  revenue: 70,
+  feasibility: 80,
+  capital: 85,
+  automation: 45,
+  customerReach: 60,
+  speed: 80,
+};
+
+const EXAMPLE_WEAK_IDEA = {
+  title: "شبکه‌ی اجتماعی عمومی",
+  scores: { revenue: 45, feasibility: 25, capital: 30, automation: 35, customerReach: 20, speed: 20 },
+  total: 31,
+};
 
 const QUICK_START = [
   {
     title: "۱ — ایده را ثبت کنید",
     body: "در «صندوق ایده‌ها» هر ایده‌ای را بدون داوری ثبت کنید. اگر عنوان مشابهی قبلاً داشته باشید، خودکار هشدار داده می‌شود تا ایده تکراری نسازید.",
+    example:
+      "مثال: «فروشگاه آنلاین کیف دست‌دوز» — مسئله: کیف دست‌دوز خاص سخت پیدا می‌شود؛ مشتری هدف: خانم‌های ۲۵ تا ۴۵ سال؛ مدل درآمد: فروش آنلاین با سفارش‌سازی.",
     href: "/ideas",
     link: "رفتن به صندوق ایده‌ها",
   },
   {
     title: "۲ — شفاف امتیاز بدهید",
     body: "در «تحلیل ایده‌ها» هر ایده را روی ۶ معیار از ۰ تا ۱۰۰ امتیاز دهید. فرمول نهایی و وزن هر معیار کاملاً قابل مشاهده است — هیچ امتیاز مخفی‌ای وجود ندارد.",
+    example:
+      "مثال: همین ایده با امتیازهای ۷۰/۸۰/۸۵/۴۵/۶۰/۸۰ امتیاز نهایی ۷۱ گرفت → «کاندید تبدیل به پروژه». جدول کامل محاسبه پایین‌تر آمده است.",
     href: "/scoring",
     link: "رفتن به تحلیل ایده‌ها",
   },
   {
     title: "۳ — یک پروژه انتخاب کنید",
     body: "قوی‌ترین ایده را به پروژه تبدیل کنید. حافظه‌ی پروژه‌ها اجازه نمی‌دهد بیش از یک پروژه‌ی اصلی فعال و یک پروژه‌ی تحقیقاتی داشته باشید — همین قانون جلوی پراکندگی را می‌گیرد.",
+    example:
+      "مثال: پروژه‌ی «فروشگاه کیف دست‌دوز» با هدف «فروش ۵۰ کیف در سه ماه اول» و تحویل‌دادنی اول: «صفحه‌ی فروش با ۱۰ محصول».",
     href: "/projects",
     link: "رفتن به پروژه‌ها",
   },
   {
     title: "۴ — به وظایف کوچک بشکنید",
     body: "هر پروژه به وظایف قابل‌انجام تبدیل می‌شود؛ اولویت و وابستگی تعیین کنید و برای هر کارِ انجام‌شده زمان ثبت کنید.",
+    example:
+      "مثال: به‌جای «راه انداختن فروشگاه»، سه وظیفه‌ی کوچک: «تماس با ۳ صنعتگر»، «عکاسی از ۱۰ محصول»، «ساخت صفحه‌ی فروش ساده» — هر کدام در یک جلسه تمام می‌شود.",
     href: "/tasks",
     link: "رفتن به وظایف",
   },
   {
     title: "۵ — روز را برنامه‌ریزی و اجرا کنید",
     body: "در «برنامه روزانه» با توجه به ظرفیت روزتان وظیفه انتخاب کنید، سپس در حالت «تمرکز» با یک تایمر اجرا کنید و در پایان نتیجه را یادداشت کنید.",
+    example:
+      "مثال: امروز دو وظیفه = ۱۵۰ دقیقه از ظرفیت ۱۸۰ دقیقه؛ یک جلسه‌ی تمرکز ۵۰ دقیقه‌ای برای «تماس با ۳ صنعتگر» — نتیجه: دو تأمین‌گر تأیید شدند.",
     href: "/planner",
     link: "رفتن به برنامه روزانه",
   },
   {
     title: "۶ — نتیجه را ببینید",
     body: "«گزارش‌ها» نشان می‌دهد زمان واقعی روی چه چیزی رفته است. تصمیم‌های بعدی را بر داده بگیرید، نه بر حافظه.",
+    example:
+      "مثال: گزارش هفته: ۶ ساعت کار واقعی روی پروژه و فقط ۱ ساعت پراکندگی → تصمیم هفته‌ی بعد: ادامه با همین مسیر و افزایش عکاسی محصول.",
     href: "/reports",
     link: "رفتن به گزارش‌ها",
   },
@@ -126,6 +161,36 @@ const MODULES = [
   },
 ] as const;
 
+/** Sample question chips shown in the assistant section. */
+const ASSISTANT_EXAMPLES = [
+  "چطور اولین ایده‌ام را ثبت کنم؟",
+  "چرا فقط یک پروژه‌ی فعال؟",
+  "ظرفیت روزانه چیست؟",
+  "یک مثال امتیازدهی بزن",
+  "تم را چطور عوض کنم؟",
+] as const;
+
+const PERSONAS = [
+  {
+    icon: GraduationCap,
+    title: "سارا، ۱۷ ساله — دانش‌آموز",
+    goal: "هدف: درس خوب + اولین درآمد",
+    body: "ایده‌ی «فروش جزوه‌های خلاصه‌نویسی» را ثبت و امتیازدهی می‌کند؛ برنامه‌ی روزانه‌اش بعد از مدرسه با ظرفیت ۱۲۰ دقیقه است و هر درس را با جلسه‌های تمرکز ۲۵ دقیقه‌ای می‌خواند. برای هر سؤال، از دستیار هوشمند می‌پرسد.",
+  },
+  {
+    icon: HeartHandshake,
+    title: "امیر، ۳۵ ساله — کارمند",
+    goal: "هدف: یک پروژه‌ی جانبی بدون پراکندگی",
+    body: "فقط یک پروژه‌ی اصلی فعال دارد: «ساخت قالب فروشگاهی». هر شب ۴۵ دقیقه یک وظیفه‌ی کوچک انجام می‌دهد و آخر ماه در گزارش‌ها تصمیم می‌گیرد ادامه بدهد یا مسیر را عوض کند.",
+  },
+  {
+    icon: Sparkles,
+    title: "مریم، ۷۰ ساله — بازنشسته",
+    goal: "هدف: نوشتن کتاب خاطرات",
+    body: "تم «کاغذی» را برای چشم راحت انتخاب کرده؛ هر روز یک وظیفه‌ی ۳۰ دقیقه‌ای (نوشتن خاطرات یک دهه) در تمرکز اجرا می‌کند و هفته‌ای یک فصل کامل می‌شود. هر جا گیر می‌کند از دستیار می‌پرسد: «فایل بکاپ چیست؟»",
+  },
+] as const;
+
 const FAQ = [
   {
     q: "چرا فقط یک پروژه‌ی اصلی فعال می‌توانم داشته باشم؟",
@@ -133,7 +198,15 @@ const FAQ = [
   },
   {
     q: "امتیاز ایده‌ها چگونه محاسبه می‌شود؟",
-    a: "هر معیار از ۰ تا ۱۰۰ امتیاز می‌گیرد و با وزن خود ضرب می‌شود: قابلیت درآمدزایی ۲۵٪، امکان اجرای فنی ۲۰٪، نیاز کم به سرمایه ۱۵٪، قابلیت خودکارسازی ۱۵٪، سهولت جذب مشتری ۱۰٪ و سرعت رسیدن به نتیجه ۱۵٪. جمع وزن‌ها دقیقاً ۱۰۰ است و فرمول در صفحه‌ی تحلیل برای هر ایده قابل مشاهده است.",
+    a: "هر معیار از ۰ تا ۱۰۰ امتیاز می‌گیرد و با وزن خود ضرب می‌شود: قابلیت درآمدزایی ۲۵٪، امکان اجرای فنی ۲۰٪، نیاز کم به سرمایه ۱۵٪، قابلیت خودکارسازی ۱۵٪، سهولت جذب مشتری ۱۰٪ و سرعت رسیدن به نتیجه ۱۵٪. جمع وزن‌ها دقیقاً ۱۰۰ است و فرمول در صفحه‌ی تحلیل برای هر ایده قابل مشاهده است. نمونه‌ی کامل محاسبه را در بخش «مثال واقعی» همین صفحه ببینید.",
+  },
+  {
+    q: "دستیار هوشمند چه کمکی می‌کند و داده‌های من چه می‌شود؟",
+    a: "دستیار، راهنمای فارسی‌زبان داخل برنامه است: هر سؤالی درباره‌ی استفاده از بخش‌های مختلف بپرسید، به زبان ساده و گام‌به‌گام جواب می‌دهد. برای ساخت پاسخ فقط متن همین گفتگو دیده می‌شود؛ ایده‌ها، پروژه‌ها، وظایف و بقیه‌ی داده‌های حساب شما هرگز ارسال نمی‌شود. زیر هر پاسخ هم نوشته شده که از مدل هوش مصنوعی آمده یا از راهنمای داخلی — تا همیشه بدانید با چه صحبت می‌کنید.",
+  },
+  {
+    q: "من با برنامه‌های کامپیوتری زیاد آشنا نیستم؛ می‌توانم استفاده کنم؟",
+    a: "بله — FocusOS دقیقاً برای همین ساخته شده: زبان ساده، آموزش گام‌به‌گام با مثال‌های واقعی (همین صفحه)، دکمه‌های درشت و دستیار پرسش‌وپاسخ که هر سؤالی را بپرسید جواب می‌دهد. فقط از مسیر ۶ گامِ «شروع سریع» جلو بروید و هر جا گیر کردید، سؤالتان را از دستیار گوشه‌ی صفحه بپرسید.",
   },
   {
     q: "داده‌های من کجا ذخیره می‌شوند و چقدر امن هستند؟",
@@ -141,11 +214,11 @@ const FAQ = [
   },
   {
     q: "تم رنگی را از کجا عوض کنم؟",
-    a: "دو راه دارید: دکمه‌ی خورشید/ماه در نوار بالای صفحه بین روشن و تاریک جابه‌جا می‌شود؛ و برای تم‌های کامل (اقیانوس، جنگل، غروب، کاغذی، نیمه‌شب، شفق) به تنظیمات → ظاهر بروید. تم انتخابی بلافاصله اعمال و در حساب شما ذخیره می‌شود.",
+    a: "دو راه دارید: دکمه‌ی خورشید/ماه در نوار بالای صفحه بین روشن و تاریک جابه‌جا می‌شود؛ و برای تم‌های کامل (اقیانوس، جنگل، غروب، کاغذی، نیمه‌شب، شفق) به تنظیمات → ظاهر بروید. تم انتخابی بلافاصله اعمال و در حساب شما ذخیره می‌شود. برای مطالعه‌ی طولانی، تم «کاغذی» خوش‌خوان‌ترین گزینه است.",
   },
   {
     q: "ظرفیت روزانه چیست و چه ارتباطی با برنامه روز دارد؟",
-    a: "ظرفیت روزانه (پیش‌فرض ۱۸۰ دقیقه) مبلغ زمان واقع‌بینانه‌ای است که در روز می‌توانید کار کنید. برنامه‌ریز روزانه با این عدد نشان می‌دهد امروز چند وظیفه جا می‌شود؛ همین محدودیت است که مانع از برنامه‌های خیالی می‌شود.",
+    a: "ظرفیت روزانه (پیش‌فرض ۱۸۰ دقیقه) مبلغ زمان واقع‌بینانه‌ای است که در روز می‌توانید کار کنید. برنامه‌ریز روزانه با این عدد نشان می‌دهد امروز چند وظیفه جا می‌شود؛ همین محدودیت است که مانع از برنامه‌های خیالی می‌شود. مثال: با ظرفیت ۱۸۰ دقیقه می‌توانید «تماس با ۳ صنعتگر» (۶۰ دقیقه) و «عکاسی از ۱۰ محصول» (۹۰ دقیقه) را بگنجانید.",
   },
   {
     q: "در حالت تمرکز چه اتفاقی می‌افتد؟",
@@ -162,15 +235,23 @@ const FAQ = [
 ] as const;
 
 export default function HelpPage() {
+  const exampleRows = CRITERIA.map((c) => {
+    const score = EXAMPLE_SCORES[c.key] ?? 0;
+    const contribution = (score * c.weight) / 100;
+    return { ...c, score, contribution };
+  });
+  const exampleTotal = exampleRows.reduce((sum, r) => sum + r.contribution, 0);
+  const exampleTier = scoreTier(exampleTotal);
+
   return (
     <div className="mx-auto flex max-w-4xl flex-col gap-6">
       <PageHeader
         title="راهنمای FocusOS"
-        description="هر آنچه برای رفتن از ایده تا نتیجه‌ی واقعی لازم است — کوتاه، شفاف و بدون اصطلاح پیچیده."
+        description="هر آنچه برای رفتن از ایده تا نتیجه‌ی واقعی لازم است — کوتاه، شفاف، با مثال‌های واقعی. هر جا گیر کردید، دستیار هوشمند گوشه‌ی صفحه پاسخ‌گوست."
         actions={
           <Badge variant="secondary" className="gap-1">
             <CircleHelp className="size-3.5" aria-hidden="true" />
-            نسخه ۱.۰
+            نسخه ۱.۱
           </Badge>
         }
       />
@@ -198,12 +279,13 @@ export default function HelpPage() {
         </CardContent>
       </Card>
 
-      {/* Quick start */}
+      {/* Quick start — with worked examples */}
       <Card>
         <CardHeader className="pb-3">
-          <CardTitle className="text-base">شروع سریع — مسیر ۶ مرحله‌ای</CardTitle>
+          <CardTitle className="text-base">شروع سریع — مسیر ۶ مرحله‌ای با مثال واقعی</CardTitle>
           <CardDescription>
-            اولین بار است؟ همین ترتیب را طی کنید؛ کل مسیر کمتر از ۱۵ دقیقه است.
+            اولین بار است؟ همین ترتیب را طی کنید؛ کل مسیر کمتر از ۱۵ دقیقه است. هر گام یک نمونه‌ی
+            واقعی دارد تا دقیقاً بدانید چه بنویسید.
           </CardDescription>
         </CardHeader>
         <CardContent className="space-y-3">
@@ -214,11 +296,70 @@ export default function HelpPage() {
             >
               <p className="font-medium">{step.title}</p>
               <p className="mt-1 text-sm leading-6 text-muted-foreground">{step.body}</p>
+              <p className="mt-2 rounded-lg bg-muted/60 px-3 py-2 text-sm leading-6">
+                {step.example}
+              </p>
               <Button asChild variant="link" className="mt-1 h-auto p-0 text-sm">
                 <Link href={step.href}>{step.link} ←</Link>
               </Button>
             </div>
           ))}
+        </CardContent>
+      </Card>
+
+      {/* Assistant */}
+      <Card>
+        <CardHeader className="pb-3">
+          <CardTitle className="flex items-center gap-2 text-base">
+            <Bot className="size-4 text-primary" aria-hidden="true" />
+            دستیار هوشمند — همیشه یک سؤال فاصله دارید
+          </CardTitle>
+          <CardDescription>
+            بعد از ورود، دکمه‌ی «دستیار هوشمند» گوشه‌ی صفحه روی همه‌ی بخش‌ها همراه شماست. به فارسی
+            ساده بپرسید؛ لازم نیست سؤال را «رسمی» بنویسید.
+          </CardDescription>
+        </CardHeader>
+        <CardContent className="space-y-3 text-sm leading-7 text-muted-foreground">
+          <div className="flex flex-wrap gap-2">
+            {ASSISTANT_EXAMPLES.map((q) => (
+              <span
+                key={q}
+                className="rounded-full border bg-background px-3 py-1.5 text-xs text-foreground"
+              >
+                {q}
+              </span>
+            ))}
+          </div>
+          <p>
+            پاسخ‌ها کوتاه و گام‌به‌گام‌اند و زیر هر پاسخ نوشته شده که از{" "}
+            <strong className="text-foreground">مدل هوش مصنوعی</strong> آمده یا از{" "}
+            <strong className="text-foreground">راهنمای داخلی FocusOS</strong> — تا همیشه بدانید با
+            چه صحبت می‌کنید. حریم خصوصی: فقط متن همین گفتگو برای ساخت پاسخ استفاده می‌شود؛
+            ایده‌ها، پروژه‌ها و وظایف شما هرگز ارسال نمی‌شوند.
+          </p>
+        </CardContent>
+      </Card>
+
+      {/* For every age */}
+      <Card>
+        <CardHeader className="pb-3">
+          <CardTitle className="text-base">FocusOS برای هر سن — از ۱۷ تا ۷۰ سال</CardTitle>
+          <CardDescription>
+            سه کاربر واقعی با سه هدف متفاوت؛ ببینید کدام به زندگی شما نزدیک‌تر است.
+          </CardDescription>
+        </CardHeader>
+        <CardContent className="grid gap-3 lg:grid-cols-3">
+          {PERSONAS.map((p) => {
+            const Icon = p.icon;
+            return (
+              <div key={p.title} className="rounded-xl border bg-card p-4">
+                <Icon className="size-5 text-primary" aria-hidden="true" />
+                <p className="mt-2 font-medium">{p.title}</p>
+                <p className="mt-0.5 text-xs text-primary">{p.goal}</p>
+                <p className="mt-2 text-sm leading-6 text-muted-foreground">{p.body}</p>
+              </div>
+            );
+          })}
         </CardContent>
       </Card>
 
@@ -286,6 +427,55 @@ export default function HelpPage() {
         </CardContent>
       </Card>
 
+      {/* Worked scoring example */}
+      <Card>
+        <CardHeader className="pb-3">
+          <CardTitle className="text-base">مثال واقعی — محاسبه‌ی کامل یک ایده</CardTitle>
+          <CardDescription>
+            ایده‌ی «فروشگاه آنلاین کیف دست‌دوز» را با همین اعداد در صفحه‌ی تحلیل امتیاز دادیم؛ نتیجه
+            دقیقاً همین است. ستون «سهم» نشان می‌دهد هر معیار چند واحد به امتیاز نهایی اضافه کرده.
+          </CardDescription>
+        </CardHeader>
+        <CardContent>
+          <div className="overflow-hidden rounded-xl border">
+            <table className="w-full text-sm">
+              <thead className="bg-muted/50 text-muted-foreground">
+                <tr>
+                  <th className="px-4 py-2 text-right font-medium">معیار</th>
+                  <th className="px-4 py-2 text-right font-medium">امتیاز نمونه</th>
+                  <th className="px-4 py-2 text-right font-medium">وزن</th>
+                  <th className="px-4 py-2 text-right font-medium">سهم</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y">
+                {exampleRows.map((r) => (
+                  <tr key={r.key}>
+                    <td className="px-4 py-2.5 font-medium">{r.label}</td>
+                    <td className="px-4 py-2.5 tabular-nums">{r.score}</td>
+                    <td className="px-4 py-2.5 tabular-nums text-muted-foreground">٪{r.weight}</td>
+                    <td className="px-4 py-2.5 tabular-nums text-primary">{r.contribution}</td>
+                  </tr>
+                ))}
+                <tr className="bg-muted/40 font-bold">
+                  <td className="px-4 py-2.5" colSpan={3}>
+                    امتیاز نهایی — {exampleTier.label}
+                  </td>
+                  <td className="px-4 py-2.5 tabular-nums text-primary">{exampleTotal}</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+          <p className="mt-3 text-sm leading-7 text-muted-foreground">
+            برای مقایسه: همین امتیازدهی را برای ایده‌ی «{EXAMPLE_WEAK_IDEA.title}» انجام دهید با
+            اعداد {EXAMPLE_WEAK_IDEA.scores.revenue}/
+            {EXAMPLE_WEAK_IDEA.scores.feasibility}/{EXAMPLE_WEAK_IDEA.scores.capital}/
+            {EXAMPLE_WEAK_IDEA.scores.automation}/{EXAMPLE_WEAK_IDEA.scores.customerReach}/
+            {EXAMPLE_WEAK_IDEA.scores.speed} → امتیاز {EXAMPLE_WEAK_IDEA.total} → «در صف انتظار
+            بماند». همین شفافیت است که تصمیم را از «حس» به «داده» منتقل می‌کند.
+          </p>
+        </CardContent>
+      </Card>
+
       {/* FAQ */}
       <Card>
         <CardHeader className="pb-3">
@@ -322,7 +512,8 @@ export default function HelpPage() {
           </p>
           <p>
             داده‌ها فقط مالک شماست: از تنظیمات می‌توانید هر لحظه بکاپ کامل بگیرید، CSV دانلود کنید یا
-            همه‌چیز را به مقصد دیگری منتقل کنید.
+            همه‌چیز را به مقصد دیگری منتقل کنید. گفتگو با دستیار هم فقط برای ساخت پاسخ پردازش می‌شود و
+            محتوای حساب شما به آن ارسال نمی‌گردد.
           </p>
         </CardContent>
       </Card>

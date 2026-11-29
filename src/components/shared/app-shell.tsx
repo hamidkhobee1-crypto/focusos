@@ -43,6 +43,7 @@ import {
 } from "@/components/ui/sheet";
 import { cn } from "@/lib/utils";
 import { SettingsProvider, useSettings } from "./settings-context";
+import { AssistantWidget } from "./assistant-widget";
 
 const NAV_ITEMS = [
   { href: "/dashboard", label: "داشبورد", icon: LayoutDashboard },
@@ -315,6 +316,9 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             </div>
           </SheetContent>
         </Sheet>
+
+        {/* Floating AI guide — available on every dashboard page. */}
+        <AssistantWidget />
       </div>
     </SettingsProvider>
   );
