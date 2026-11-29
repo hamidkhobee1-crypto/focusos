@@ -3,7 +3,7 @@
 # staging -> secret scan -> manifest.json + checksums.txt -> zip -> testzip verify
 set -euo pipefail
 
-PROJECT=/home/z/my-project
+PROJECT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 STAGING=/tmp/focusos-pkg
 VERSION=v1.0.0
 DATE=2026-11-28
