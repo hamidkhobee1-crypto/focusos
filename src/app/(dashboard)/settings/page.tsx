@@ -89,7 +89,7 @@ function restoreSummary(data: unknown): string {
 
 export default function SettingsPage() {
   const { user, settings, loading, refresh } = useSettings();
-  const { resolvedTheme, setTheme } = useTheme();
+  const { resolvedTheme, setTheme, theme: appliedTheme } = useTheme();
 
   const [name, setName] = React.useState("");
   const [nameBusy, setNameBusy] = React.useState(false);
@@ -123,7 +123,9 @@ export default function SettingsPage() {
       const normalized = settings.theme.toUpperCase();
       const valid = isThemeValue(normalized) ? normalized : "SYSTEM";
       setThemeValue(valid);
-      setTheme(valid); // server value wins — applies immediately + syncs
+      // Adopt the server value only when it differs from what is already
+      // applied — avoids a redundant PATCH (and audit row) on every visit.
+      if (valid !== appliedTheme) setTheme(valid);
       setTimezone(settings.timezone);
       setCapacity(String(settings.dailyCapacityMinutes));
       setCurrency(settings.currency);
