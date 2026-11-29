@@ -1,13 +1,25 @@
 /**
- * Password hashing with PBKDF2-SHA256 (600k iterations, OWASP 2023 guidance).
- * Implemented on WebCrypto so it runs identically on Node, Bun and Cloudflare
- * Workers (workerd) — no native dependencies.
+ * Password hashing with PBKDF2-SHA256, implemented on WebCrypto so it runs
+ * identically on Node, Bun and Cloudflare Workers (workerd) — no native deps.
+ *
+ * Iterations: Cloudflare Workers hard-caps PBKDF2 at 100,000 iterations
+ * (NotSupportedError above that), so the default here is the platform-safe
+ * maximum of 100k. On environments without the cap you can raise it via the
+ * PBKDF2_ITERATIONS env var (e.g. 600_000 locally, per OWASP 2023).
+ *
+ * The stored format is self-describing — verification always uses the
+ * iteration count recorded inside the hash, so hashes created on any platform
+ * remain verifiable wherever that count is supported.
  *
  * Stored format: pbkdf2$sha256$<iterations>$<saltB64>$<hashB64>
  */
 
 const ALGO = "SHA-256";
-const ITERATIONS = 600_000;
+const DEFAULT_ITERATIONS = 100_000; // Workers-safe maximum; PBKDF2_ITERATIONS env overrides
+const ITERATIONS = (() => {
+  const n = Number(process.env.PBKDF2_ITERATIONS);
+  return Number.isFinite(n) && n >= 1 ? Math.floor(n) : DEFAULT_ITERATIONS;
+})();
 const KEY_LENGTH = 32; // bytes
 const SALT_LENGTH = 16; // bytes
 

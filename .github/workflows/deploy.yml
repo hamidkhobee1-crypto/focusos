@@ -25,8 +25,8 @@ jobs:
       - name: Generate Prisma client
         run: bunx prisma generate
 
-      - name: Apply migrations to Turso
-        run: bunx prisma migrate deploy
+      - name: Apply migrations to Turso (libsql protocol — Prisma CLI rejects libsql:// for sqlite provider)
+        run: bun scripts/turso-migrate.mjs
         env:
           DATABASE_URL: ${{ secrets.DATABASE_URL }}
           DATABASE_AUTH_TOKEN: ${{ secrets.DATABASE_AUTH_TOKEN }}

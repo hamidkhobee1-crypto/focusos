@@ -44,10 +44,37 @@ function createPrismaClient(): PrismaClientWithTx {
   }) as PrismaClientWithTx;
 }
 
-export const db: PrismaClientWithTx = globalForPrisma.prisma ?? createPrismaClient();
-
-if (process.env.NODE_ENV !== "production") {
-  globalForPrisma.prisma = db;
+/**
+ * Lazy singleton: on Cloudflare Workers, secrets (process.env bindings) are
+ * only populated inside a request context, while module top-level code runs
+ * before any request. Creating the client eagerly at import time therefore
+ * reads an empty process.env and crashes every route. A Proxy defers creation
+ * (and the DATABASE_URL check) to first real use, which always happens inside
+ * a request handler — identical behaviour in Node dev and Vitest.
+ */
+function lazyDb(): PrismaClientWithTx {
+  let instance: PrismaClientWithTx | null = null;
+  const get = (): PrismaClientWithTx => {
+    if (!instance) {
+      instance = globalForPrisma.prisma ?? createPrismaClient();
+      if (process.env.NODE_ENV !== "production") {
+        globalForPrisma.prisma = instance;
+      }
+    }
+    return instance;
+  };
+  return new Proxy({} as PrismaClientWithTx, {
+    get(_target, prop, receiver) {
+      const inst = get();
+      const value = Reflect.get(inst as object, prop, receiver);
+      return typeof value === "function" ? value.bind(inst) : value;
+    },
+    has(_target, prop) {
+      return Reflect.has(get() as object, prop);
+    },
+  });
 }
+
+export const db: PrismaClientWithTx = lazyDb();
 
 export type Transaction = Parameters<Parameters<PrismaClient["$transaction"]>[0]>[0];
