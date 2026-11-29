@@ -2,6 +2,7 @@
 
 import * as React from "react";
 import { useTheme } from "@/components/shared/theme-provider";
+import { VoiceGuide } from "@/components/shared/voice-guide";
 import {
   DatabaseBackup,
   DownloadCloud,
@@ -323,9 +324,12 @@ export default function SettingsPage() {
 
   return (
     <div className="space-y-6">
-      <div className="space-y-1">
-        <h1 className="text-xl font-bold tracking-tight sm:text-2xl">تنظیمات</h1>
-        <p className="text-sm text-muted-foreground">پروفایل، ظاهر، منطقه زمانی، امنیت و پشتیبان‌گیری.</p>
+      <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
+        <div className="space-y-1">
+          <h1 className="text-xl font-bold tracking-tight sm:text-2xl">تنظیمات</h1>
+          <p className="text-sm text-muted-foreground">پروفایل، ظاهر، منطقه زمانی، امنیت و پشتیبان‌گیری.</p>
+        </div>
+        <VoiceGuide clip="settings" />
       </div>
 
       {/* Profile */}

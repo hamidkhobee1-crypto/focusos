@@ -143,6 +143,7 @@ export default function ProjectsPage() {
       <PageHeader
         title="پروژه‌ها"
         description="پروژه‌های اصلی و تحقیقاتی با استراتژی خروج مشخص."
+        voiceClip="projects"
         actions={
           <div className="flex gap-2">
             <Button variant="outline" onClick={() => void load()} disabled={loading} className="h-11">

@@ -220,6 +220,7 @@ export default function PlannerPage() {
       <PageHeader
         title="برنامه روزانه"
         description={plan ? formatDayStringFa(plan.date, tz) : "برنامه امروز ساخته نشده است."}
+        voiceClip="planner"
         actions={
           <div className="flex flex-wrap gap-2">
             <Button variant="outline" onClick={() => void load()} disabled={loading} className="h-11">

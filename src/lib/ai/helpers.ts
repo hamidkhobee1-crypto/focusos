@@ -1,0 +1,269 @@
+/**
+ * AI feature helpers for FocusOS — pure data + pure functions, unit-tested.
+ *
+ * Three structured AI features ride on the same Workers AI model chain:
+ *  - ideaAutofill*: fill the whole new-idea form from just a title
+ *  - scoreSuggestion*: suggest the 6 weighted criteria scores + reasons
+ *  - taskSuggestion*: break a project into small executable tasks
+ *
+ * All prompts demand STRICT JSON; parseModelJson is the defensive reader
+ * (markdown fences, leading prose, truncation garbage) and every output is
+ * validated by Zod before it ever reaches the UI.
+ */
+
+import { z, type ZodType } from "zod";
+
+export interface LlmMessage {
+  role: "system" | "user" | "assistant";
+  content: string;
+}
+
+/** Curated Persian categories — the idea form category dropdown + autofill target. */
+export const IDEA_CATEGORIES = [
+  "فروشگاه آنلاین",
+  "خدمات آنلاین",
+  "آموزش و مهارت",
+  "محتوا و رسانه",
+  "فناوری و اپلیکیشن",
+  "تولید و صنایع دستی",
+  "کشاورزی و غذا",
+  "سلامت و تندرستی",
+  "مالی و سرمایه‌گذاری",
+  "گردشگری و بوم‌گردی",
+  "سایر",
+] as const;
+
+/* ----------------------------- JSON parsing ----------------------------- */
+
+/**
+ * Extract the first JSON object from a raw model reply and validate it.
+ * Handles ```json fences, surrounding prose, and trailing garbage.
+ * Returns null (never throws) so callers can fall back honestly.
+ */
+export function parseModelJson<T>(raw: string, schema: ZodType<T>): T | null {
+  if (!raw) return null;
+  let text = raw.trim();
+  const fence = text.match(/```(?:json)?\s*([\s\S]*?)```/i);
+  if (fence?.[1]) text = fence[1].trim();
+  const start = text.indexOf("{");
+  const end = text.lastIndexOf("}");
+  if (start === -1 || end <= start) return null;
+  try {
+    const parsed: unknown = JSON.parse(text.slice(start, end + 1));
+    const result = schema.safeParse(parsed);
+    return result.success ? result.data : null;
+  } catch {
+    return null;
+  }
+}
+
+/** Snap any number to the slider grid: integer multiple of 5 inside 0..100. */
+export function snapTo5(value: number): number {
+  if (!Number.isFinite(value)) return 0;
+  const snapped = Math.round(value / 5) * 5;
+  return Math.min(100, Math.max(0, snapped));
+}
+
+/* --------------------------- idea form autofill --------------------------- */
+
+export const ideaAutofillInputSchema = z.object({
+  title: z.string().trim().min(3).max(200),
+  description: z.string().trim().max(1000).optional().default(""),
+});
+
+export type IdeaAutofillInput = z.infer<typeof ideaAutofillInputSchema>;
+
+export const ideaAutofillSchema = z.object({
+  description: z.string().min(10).max(600),
+  problem: z.string().min(10).max(600),
+  targetCustomer: z.string().min(5).max(400),
+  revenueModel: z.string().min(5).max(400),
+  capitalNotes: z.string().min(3).max(300),
+  difficultyNotes: z.string().min(3).max(300),
+  riskNotes: z.string().min(3).max(300),
+  category: z.string().min(2).max(60),
+  tags: z.array(z.string().min(2).max(30)).min(2).max(6),
+});
+
+export type IdeaAutofill = z.infer<typeof ideaAutofillSchema>;
+
+/** Map an unknown LLM category onto the curated list ("سایر" as the catch-all). */
+export function normalizeAutofill(raw: IdeaAutofill): IdeaAutofill {
+  const inList = (IDEA_CATEGORIES as readonly string[]).includes(raw.category);
+  return { ...raw, category: inList ? raw.category : "سایر" };
+}
+
+const AUTOFILL_SYSTEM = `تو دستیار تکمیل فرم ایده در برنامه‌ی FocusOS هستی. با یک عنوان ایده (و گاهی یک توضیح کوتاه از کاربر)، همه‌ی فیلدهای خواسته‌شده را به فارسی ساده پر می‌کنی.
+
+قواعد:
+- خروجی فقط یک JSON معتبر باشد؛ هیچ متن اضافه‌ای ننویس و از ``` استفاده نکن.
+- ساختار JSON دقیقاً این باشد: {"description":"...","problem":"...","targetCustomer":"...","revenueModel":"...","capitalNotes":"...","difficultyNotes":"...","riskNotes":"...","category":"...","tags":["..."]}
+- همه‌ی متن‌ها فارسی، مشخص و عملی باشند (۱ تا ۳ جمله)؛ کلی‌گویی و جمله‌های بازشده ممنوع.
+- problem: چه درد واقعی‌ای را حل می‌کند و برای کی دردآور است.
+- targetCustomer: گروه مشخص مشتری با سن/موقعیت (مثلاً «خانم‌های ۲۵ تا ۴۵ سال اهل استایل در شهرهای بزرگ»).
+- revenueModel: پول از کجا می‌آید (فروش مستقیم، اشتراک، کمیسیون، تبلیغات و...).
+- capitalNotes: برای شروع چقدر سرمایه لازم است (عدد تقریبی به تومان).
+- difficultyNotes: سخت‌ترین بخش اجرا چیست.
+- riskNotes: مهم‌ترین ریسک‌ها (حداکثر ۳ مورد).
+- category باید دقیقاً یکی از این‌ها باشد: ${IDEA_CATEGORIES.join("، ")}.
+- tags: ۳ تا ۵ برچسب کوتاه فارسی بدون «#».
+- اگر اطلاعات کمی داری، حدسِ معقول و محافظه‌کارانه بنویس؛ هیچ فیلدی را خالی یا با علامت سؤال پر نکن.`;
+
+export function buildIdeaAutofillMessages(
+  title: string,
+  description: string
+): LlmMessage[] {
+  const user = [
+    `عنوان ایده: «${title}»`,
+    description.trim() ? `توضیح کاربر: ${description.trim()}` : "کاربر توضیحی نداده است.",
+    "فیلدها را در JSON پر کن.",
+  ].join("\n");
+  return [
+    { role: "system", content: AUTOFILL_SYSTEM },
+    { role: "user", content: user },
+  ];
+}
+
+/* --------------------------- score suggestion --------------------------- */
+
+const scoreItem = z.object({
+  score: z.number(),
+  reason: z.string().min(4).max(220),
+});
+
+export const scoreSuggestionSchema = z.object({
+  revenue: scoreItem,
+  feasibility: scoreItem,
+  capital: scoreItem,
+  automation: scoreItem,
+  customerReach: scoreItem,
+  speed: scoreItem,
+  rationale: z.string().min(10).max(800),
+});
+
+export type ScoreSuggestion = z.infer<typeof scoreSuggestionSchema>;
+
+const SCORE_KEYS = [
+  "revenue",
+  "feasibility",
+  "capital",
+  "automation",
+  "customerReach",
+  "speed",
+] as const;
+
+export type CriterionKeyAi = (typeof SCORE_KEYS)[number];
+
+/** Snap every suggested score onto the 0..100 step-5 slider grid. */
+export function normalizeScoreSuggestion(raw: ScoreSuggestion): ScoreSuggestion {
+  const out = { ...raw };
+  for (const key of SCORE_KEYS) {
+    out[key] = { score: snapTo5(raw[key].score), reason: raw[key].reason.trim() };
+  }
+  return out;
+}
+
+const SCORE_SYSTEM = `تو مشاور امتیازدهی ایده در FocusOS هستی. برای ایده‌ی داده‌شده، روی ۶ معیار امتیاز پیشنهادی می‌دهی. امتیازها شفاف‌اند و کاربر نهایی آن‌ها را می‌بیند و می‌تواند تغییر دهد.
+
+معیارها (۰ = ضعیف تا ۱۰۰ = عالی؛ در همه، «بالاتر = شرایط بهتر»):
+- revenue (درآمد): احتمال و اندازه‌ی درآمد واقعی.
+- feasibility (اجرای فنی): واقع‌بینانه بودن اجرا با مهارت‌های معمول.
+- capital (سرمایه‌ی کم): سرمایه‌ی کمتر = امتیاز بالاتر.
+- automation (خودکارسازی): سهم کار قابل خودکارسازی.
+- customerReach (جذب مشتری): آسانی رسیدن به اولین مشتری.
+- speed (سرعت): زودتر رسیدن به اولین نتیجه‌ی قابل سنجش.
+
+قواعد:
+- خروجی فقط JSON معتبر، بدون ``` و بدون متن اضافه، دقیقاً این ساختار:
+{"revenue":{"score":75,"reason":"..."},"feasibility":{"score":80,"reason":"..."},"capital":{"score":85,"reason":"..."},"automation":{"score":45,"reason":"..."},"customerReach":{"score":60,"reason":"..."},"speed":{"score":70,"reason":"..."},"rationale":"..."}
+- score عددی مضرب ۵ بین ۰ تا ۱۰۰.
+- reason یک جمله‌ی فارسی کوتاه و مشخص (حداکثر ~۱۵ کلمه) که چرا این عدد.
+- rationale دو تا سه جمله فارسی: جمع‌بندی + اگر اطلاعاتی کم است، صریح بگو قبل از تصمیم چه چیزی را تحقیق کند.
+- واقع‌بینانه و محافظه‌کارانه امتیاز بده؛ اگر ایده اطلاعات کمی دارد، امتیازها را پایین‌تر بده و در rationale بنویس چه چیزی معلوم نیست.`;
+
+export interface ScoreSuggestionIdeaInput {
+  title: string;
+  description: string;
+  problem: string;
+  targetCustomer: string;
+  revenueModel: string;
+  capitalNotes: string;
+  difficultyNotes: string;
+  riskNotes: string;
+  category: string;
+}
+
+export function buildScoreSuggestionMessages(
+  idea: ScoreSuggestionIdeaInput
+): LlmMessage[] {
+  const lines = [
+    `عنوان: ${idea.title}`,
+    `دسته‌بندی: ${idea.category || "نامشخص"}`,
+    idea.description ? `توضیح: ${idea.description}` : "",
+    idea.problem ? `مسئله: ${idea.problem}` : "",
+    idea.targetCustomer ? `مشتری هدف: ${idea.targetCustomer}` : "",
+    idea.revenueModel ? `مدل درآمد: ${idea.revenueModel}` : "",
+    idea.capitalNotes ? `سرمایه: ${idea.capitalNotes}` : "",
+    idea.difficultyNotes ? `دشواری: ${idea.difficultyNotes}` : "",
+    idea.riskNotes ? `ریسک: ${idea.riskNotes}` : "",
+  ].filter(Boolean);
+  return [
+    { role: "system", content: SCORE_SYSTEM },
+    { role: "user", content: `${lines.join("\n")}\nامتیاز پیشنهادی را در JSON بده.` },
+  ];
+}
+
+/* --------------------------- task suggestion --------------------------- */
+
+export const taskSuggestionSchema = z.object({
+  tasks: z
+    .array(
+      z.object({
+        title: z.string().min(4).max(80),
+        estimatedMinutes: z.number().transform((n) => Math.round(n)),
+        priority: z.enum(["LOW", "MEDIUM", "HIGH", "CRITICAL"]),
+      })
+    )
+    .min(2)
+    .max(6),
+  note: z.string().max(300).optional().default(""),
+});
+
+export type TaskSuggestions = z.infer<typeof taskSuggestionSchema>;
+
+const TASK_SYSTEM = `تو دستیار شکستن پروژه به وظایف در FocusOS هستی. برای پروژه‌ی داده‌شده، چند وظیفه‌ی کوچکِ قابل‌انجام پیشنهاد می‌دهی.
+
+قواعد:
+- خروجی فقط JSON معتبر، بدون ``` و متن اضافه، دقیقاً این ساختار:
+{"tasks":[{"title":"...","estimatedMinutes":45,"priority":"HIGH"}],"note":"..."}
+- ۳ تا ۵ وظیفه. هر وظیفه در یک جلسه‌ی ۱۵ تا ۱۲۰ دقیقه‌ای تمام شود.
+- عنوان فارسی، روشن و کاری؛ ترجیحاً با فعل شروع شود (مثلاً «تماس با ۳ صنعتگر تأمین‌کننده»).
+- priority یکی از LOW/MEDIUM/HIGH/CRITICAL بر اساس اهمیت و ترتیب.
+- estimatedMinutes عدد صحیح ۱۵ تا ۱۲۰.
+- وظیفه‌ای که در فهرست «وظایف موجود» هست را تکرار نکن.
+- note یک جمله‌ی فارسی کوتاه: با کدام وظیفه شروع کند و چرا.`;
+
+export interface TaskSuggestionProjectInput {
+  title: string;
+  description: string;
+  targetMetric: string;
+  existingTasks: string[];
+}
+
+export function buildTaskSuggestionMessages(
+  project: TaskSuggestionProjectInput
+): LlmMessage[] {
+  const lines = [
+    `پروژه: ${project.title}`,
+    project.description ? `توضیح: ${project.description}` : "",
+    project.targetMetric ? `شاخص هدف: ${project.targetMetric}` : "",
+    project.existingTasks.length > 0
+      ? `وظایف موجود (تکرار نکن): ${project.existingTasks.join(" | ")}`
+      : "هنوز وظیفه‌ای ندارد.",
+    "وظایف پیشنهادی را در JSON بده.",
+  ].filter(Boolean);
+  return [
+    { role: "system", content: TASK_SYSTEM },
+    { role: "user", content: lines.join("\n") },
+  ];
+}

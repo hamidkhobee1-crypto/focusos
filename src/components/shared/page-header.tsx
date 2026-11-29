@@ -1,10 +1,14 @@
+import { VoiceGuide, type VoiceGuideClip } from "@/components/shared/voice-guide";
+
 interface PageHeaderProps {
   title: string;
   description?: string;
   actions?: React.ReactNode;
+  /** Persian audio guide clip to offer next to the title (e.g. "dashboard"). */
+  voiceClip?: VoiceGuideClip;
 }
 
-export function PageHeader({ title, description, actions }: PageHeaderProps) {
+export function PageHeader({ title, description, actions, voiceClip }: PageHeaderProps) {
   return (
     <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
       <div className="space-y-1">
@@ -13,7 +17,12 @@ export function PageHeader({ title, description, actions }: PageHeaderProps) {
           <p className="text-sm text-muted-foreground">{description}</p>
         ) : null}
       </div>
-      {actions ? <div className="flex flex-wrap items-center gap-2">{actions}</div> : null}
+      {actions || voiceClip ? (
+        <div className="flex flex-wrap items-center gap-2">
+          {voiceClip ? <VoiceGuide clip={voiceClip} /> : null}
+          {actions}
+        </div>
+      ) : null}
     </div>
   );
 }

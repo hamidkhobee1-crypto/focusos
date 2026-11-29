@@ -9,20 +9,24 @@ import {
   ChevronLeft,
   ChevronUp,
   ListChecks,
+  Loader2,
   Pencil,
   Play,
   Plus,
   RefreshCw,
   Search,
+  Sparkles,
   Timer,
   Trash2,
   X,
 } from "lucide-react";
 import { toast } from "sonner";
+import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
 import {
   Select,
   SelectContent,
@@ -32,6 +36,14 @@ import {
 } from "@/components/ui/select";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
 import { EmptyState } from "@/components/shared/empty-state";
 import { PageHeader } from "@/components/shared/page-header";
 import { PriorityBadge } from "@/components/shared/priority-badge";
@@ -52,6 +64,7 @@ import {
   formatMinutes,
   isPastDate,
 } from "@/components/shared/format";
+import type { TaskSuggestions } from "@/lib/ai/helpers";
 import type {
   ChecklistItem,
   Project,
@@ -81,6 +94,13 @@ function TasksPageInner() {
   const [completeTask, setCompleteTask] = React.useState<Task | null>(null);
   const [timeLogTask, setTimeLogTask] = React.useState<Task | null>(null);
   const [deleteTarget, setDeleteTarget] = React.useState<Task | null>(null);
+  const [suggestOpen, setSuggestOpen] = React.useState(false);
+  const [suggestProjectId, setSuggestProjectId] = React.useState("");
+  const [suggesting, setSuggesting] = React.useState(false);
+  const [suggestions, setSuggestions] = React.useState<TaskSuggestions["tasks"]>([]);
+  const [suggestNote, setSuggestNote] = React.useState("");
+  const [addedTitles, setAddedTitles] = React.useState<ReadonlySet<string>>(new Set());
+  const [addingTitle, setAddingTitle] = React.useState<string | null>(null);
 
   const loadProjects = React.useCallback(async () => {
     try {
@@ -186,6 +206,63 @@ function TasksPageInner() {
 
   const isTaskOverdue = (task: Task) =>
     isPastDate(task.dueDate) && !["DONE", "CANCELLED"].includes(task.status);
+
+  /** Opens the AI task-suggestion dialog, defaulting to the active filter. */
+  const openSuggestDialog = () => {
+    const fallback = projectIdFilter !== "ALL" ? projectIdFilter : (projects[0]?.id ?? "");
+    if (!fallback) {
+      toast.error("اول یک پروژه بسازید تا هوش مصنوعی برایش وظیفه پیشنهاد دهد.");
+      return;
+    }
+    setSuggestProjectId(fallback);
+    setSuggestions([]);
+    setSuggestNote("");
+    setAddedTitles(new Set());
+    setSuggestOpen(true);
+  };
+
+  const fetchSuggestions = async () => {
+    if (!suggestProjectId || suggesting) return;
+    setSuggesting(true);
+    try {
+      const res = await api<{
+        suggestions: TaskSuggestions["tasks"];
+        note: string;
+        source: string;
+      }>("/api/tasks/suggest", {
+        method: "POST",
+        body: JSON.stringify({ projectId: suggestProjectId }),
+      });
+      setSuggestions(res.suggestions ?? []);
+      setSuggestNote(res.note ?? "");
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "خطای شبکه — دوباره تلاش کنید");
+    } finally {
+      setSuggesting(false);
+    }
+  };
+
+  const addSuggested = async (item: TaskSuggestions["tasks"][number]) => {
+    if (addedTitles.has(item.title) || addingTitle) return;
+    setAddingTitle(item.title);
+    try {
+      await api("/api/tasks", {
+        method: "POST",
+        body: JSON.stringify({
+          projectId: suggestProjectId,
+          title: item.title,
+          estimatedMinutes: item.estimatedMinutes,
+          priority: item.priority,
+        }),
+      });
+      setAddedTitles((prev) => new Set(prev).add(item.title));
+      toast.success("وظیفه اضافه شد");
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "خطای شبکه — دوباره تلاش کنید");
+    } finally {
+      setAddingTitle(null);
+    }
+  };
 
   const renderChecklist = (task: Task) => (
     <div className="space-y-2 rounded-lg bg-muted/40 p-3">
@@ -319,11 +396,16 @@ function TasksPageInner() {
       <PageHeader
         title="وظایف"
         description="وظایف کوچکِ متصل به پروژه‌ها؛ هر وظیفه معیار پذیرش و زمان تخمینی دارد."
+        voiceClip="tasks"
         actions={
           <div className="flex gap-2">
             <Button variant="outline" onClick={() => void loadTasks()} disabled={loading} className="h-11">
               <RefreshCw className="size-4" aria-hidden="true" />
               به‌روزرسانی
+            </Button>
+            <Button onClick={openSuggestDialog} variant="outline" className="h-11">
+              <Sparkles className="size-4 text-primary" aria-hidden="true" />
+              پیشنهاد با هوش مصنوعی
             </Button>
             <Button onClick={openCreate} className="h-11">
               <Plus className="size-4" aria-hidden="true" />
@@ -578,6 +660,122 @@ function TasksPageInner() {
         destructive
         onConfirm={confirmDelete}
       />
+
+      {/* AI task suggestions */}
+      <Dialog open={suggestOpen} onOpenChange={(open) => {
+        setSuggestOpen(open);
+        if (!open && addedTitles.size > 0) void loadTasks();
+      }}>
+        <DialogContent className="max-h-[85vh] overflow-y-auto sm:max-w-lg">
+          <DialogHeader>
+            <DialogTitle className="flex items-center gap-2">
+              <Sparkles className="size-4 text-primary" aria-hidden="true" />
+              پیشنهاد وظایف با هوش مصنوعی
+            </DialogTitle>
+            <DialogDescription>
+              پروژه را انتخاب کنید؛ چند وظیفه‌ی کوچکِ قابل‌انجام پیشنهاد می‌شود و هر کدام را خواستید اضافه کنید.
+            </DialogDescription>
+          </DialogHeader>
+          <div className="space-y-4">
+            <div className="space-y-2">
+              <Label htmlFor="suggest-project">پروژه</Label>
+              <Select
+                value={suggestProjectId}
+                onValueChange={(v) => {
+                  setSuggestProjectId(v);
+                  setSuggestions([]);
+                  setSuggestNote("");
+                }}
+              >
+                <SelectTrigger id="suggest-project" className="w-full" aria-label="انتخاب پروژه">
+                  <SelectValue placeholder="انتخاب پروژه" />
+                </SelectTrigger>
+                <SelectContent>
+                  {projects.map((p) => (
+                    <SelectItem key={p.id} value={p.id}>
+                      {p.title}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </div>
+
+            {suggestions.length === 0 ? (
+              <Button
+                onClick={() => void fetchSuggestions()}
+                disabled={suggesting || !suggestProjectId}
+                className="h-11 w-full"
+              >
+                {suggesting ? (
+                  <Loader2 className="size-4 animate-spin" aria-hidden="true" />
+                ) : (
+                  <Sparkles className="size-4 text-primary" aria-hidden="true" />
+                )}
+                {suggesting ? "هوش مصنوعی در حال فکر کردن است…" : "دریافت پیشنهادها"}
+              </Button>
+            ) : (
+              <div className="space-y-2">
+                {suggestNote ? (
+                  <p className="rounded-lg bg-muted/60 px-3 py-2 text-xs leading-6">{suggestNote}</p>
+                ) : null}
+                {suggestions.map((item) => {
+                  const added = addedTitles.has(item.title);
+                  return (
+                    <div
+                      key={item.title}
+                      className="flex items-center justify-between gap-2 rounded-lg border p-3"
+                    >
+                      <div className="min-w-0 flex-1">
+                        <p className="truncate text-sm font-medium">{item.title}</p>
+                      </div>
+                      <div className="flex shrink-0 items-center gap-2">
+                        <Badge variant="outline" className="text-xs text-muted-foreground">
+                          {PRIORITY_LABELS[item.priority as keyof typeof PRIORITY_LABELS] ?? item.priority}
+                        </Badge>
+                        <Badge variant="secondary" className="text-xs">
+                          {formatMinutes(item.estimatedMinutes)}
+                        </Badge>
+                        <Button
+                          size="sm"
+                          variant={added ? "ghost" : "default"}
+                          className="h-8"
+                          disabled={added || addingTitle !== null}
+                          onClick={() => void addSuggested(item)}
+                        >
+                          {added ? (
+                            <>
+                              <Check className="size-3.5" aria-hidden="true" />
+                              اضافه شد
+                            </>
+                          ) : addingTitle === item.title ? (
+                            <Loader2 className="size-3.5 animate-spin" aria-hidden="true" />
+                          ) : (
+                            "افزودن"
+                          )}
+                        </Button>
+                      </div>
+                    </div>
+                  );
+                })}
+                <Button
+                  variant="outline"
+                  className="h-10 w-full"
+                  onClick={() => void fetchSuggestions()}
+                  disabled={suggesting}
+                >
+                  {suggesting ? <Loader2 className="size-4 animate-spin" aria-hidden="true" /> : <RefreshCw className="size-4" aria-hidden="true" />}
+                  پیشنهادهای جدید
+                </Button>
+              </div>
+            )}
+          </div>
+          <DialogFooter>
+            <Button variant="outline" onClick={() => setSuggestOpen(false)}>
+              بستن
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
     </div>
   );
 }

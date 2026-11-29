@@ -163,6 +163,7 @@ function FocusPageInner() {
       <PageHeader
         title="تمرکز"
         description="یک وظیفه، یک بازه‌ی زمانی مشخص؛ زمان واقعی روی وظیفه ثبت می‌شود."
+        voiceClip="focus"
         actions={
           <Button variant="outline" onClick={() => void load()} disabled={loading} className="h-11">
             <RefreshCw className="size-4" aria-hidden="true" />

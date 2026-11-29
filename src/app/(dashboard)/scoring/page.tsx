@@ -2,7 +2,7 @@
 
 import * as React from "react";
 import { useRouter } from "next/navigation";
-import { ArrowLeft, Gauge, Loader2, RefreshCw, Save } from "lucide-react";
+import { ArrowLeft, Gauge, Loader2, RefreshCw, Save, Sparkles } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import {
@@ -29,6 +29,7 @@ import type {
   Idea,
   IdeaScoreResponse,
 } from "@/components/shared/api-types";
+import type { ScoreSuggestion } from "@/lib/ai/helpers";
 import { cn } from "@/lib/utils";
 
 const ZERO_SCORES: CriterionScores = {
@@ -99,6 +100,8 @@ export default function ScoringPage() {
   const [saving, setSaving] = React.useState(false);
   const [converting, setConverting] = React.useState(false);
   const [switchTarget, setSwitchTarget] = React.useState<{ projectId: string; activeTitle: string } | null>(null);
+  const [suggesting, setSuggesting] = React.useState(false);
+  const [suggestion, setSuggestion] = React.useState<ScoreSuggestion | null>(null);
 
   const loadIdeas = React.useCallback(async () => {
     setLoading(true);
@@ -121,6 +124,7 @@ export default function ScoringPage() {
   const selectIdea = async (idea: Idea) => {
     setSelected(idea);
     setResult(null);
+    setSuggestion(null);
     setScoreLoading(true);
     try {
       const res = await api<IdeaScoreResponse>(`/api/ideas/${idea.id}/score`);
@@ -142,6 +146,35 @@ export default function ScoringPage() {
       setTexts(EMPTY_TEXTS);
     } finally {
       setScoreLoading(false);
+    }
+  };
+
+  /** AI suggests all 6 scores (+ per-criterion reason); sliders stay fully
+   *  editable and the rationale lands in its text field for review. */
+  const suggestScores = async () => {
+    if (!selected || suggesting) return;
+    setSuggesting(true);
+    try {
+      const res = await api<{ suggestion: ScoreSuggestion; source: string }>(
+        "/api/ideas/suggest-scores",
+        { method: "POST", body: JSON.stringify({ ideaId: selected.id }) }
+      );
+      setScores((prev) => ({
+        ...prev,
+        revenue: res.suggestion.revenue.score,
+        feasibility: res.suggestion.feasibility.score,
+        capital: res.suggestion.capital.score,
+        automation: res.suggestion.automation.score,
+        customerReach: res.suggestion.customerReach.score,
+        speed: res.suggestion.speed.score,
+      }));
+      setTexts((prev) => ({ ...prev, rationale: res.suggestion.rationale }));
+      setSuggestion(res.suggestion);
+      toast.success("پیشنهاد هوش مصنوعی اعمال شد — می‌توانید هر عدد را تنظیم کنید.");
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "خطای شبکه — دوباره تلاش کنید");
+    } finally {
+      setSuggesting(false);
     }
   };
 
@@ -217,6 +250,7 @@ export default function ScoringPage() {
       <PageHeader
         title="تحلیل ایده‌ها"
         description="هر ایده را با شش معیار وزن‌دار امتیاز بدهید؛ فقط امتیاز بالا کاندید پروژه می‌شود."
+        voiceClip="scoring"
         actions={
           <Button variant="outline" onClick={() => void loadIdeas()} disabled={loading} className="h-11">
             <RefreshCw className="size-4" aria-hidden="true" />
@@ -319,6 +353,11 @@ export default function ScoringPage() {
                         className="h-2 w-full cursor-pointer accent-primary"
                         aria-label={c.label}
                       />
+                      {suggestion ? (
+                        <p className="text-xs leading-6 text-primary">
+                          پیشنهاد: {formatFa(suggestion[c.key].score)} — {suggestion[c.key].reason}
+                        </p>
+                      ) : null}
                       <p className="text-xs text-muted-foreground">{c.hint}</p>
                     </div>
                   ))}
@@ -342,6 +381,20 @@ export default function ScoringPage() {
                   <Button onClick={() => void saveScore()} disabled={saving} className="h-11 flex-1 sm:flex-none">
                     {saving ? <Loader2 className="size-4 animate-spin" aria-hidden="true" /> : <Save className="size-4" aria-hidden="true" />}
                     ذخیره امتیاز
+                  </Button>
+                  <Button
+                    variant="outline"
+                    onClick={() => void suggestScores()}
+                    disabled={suggesting}
+                    className="h-11 flex-1 sm:flex-none"
+                    title="شش امتیاز پیشنهادی با دلیل هر معیار"
+                  >
+                    {suggesting ? (
+                      <Loader2 className="size-4 animate-spin" aria-hidden="true" />
+                    ) : (
+                      <Sparkles className="size-4 text-primary" aria-hidden="true" />
+                    )}
+                    پیشنهاد هوش مصنوعی
                   </Button>
                 </div>
 

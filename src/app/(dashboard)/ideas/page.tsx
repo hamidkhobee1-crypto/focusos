@@ -10,6 +10,7 @@ import {
   Plus,
   RefreshCw,
   Search,
+  Sparkles,
   Trash2,
   TriangleAlert,
 } from "lucide-react";
@@ -48,6 +49,8 @@ import { ApiClientError, api } from "@/components/shared/api-client";
 import { useDebouncedValue } from "@/hooks/use-debounced-value";
 import { formatFa } from "@/components/shared/format";
 import type { Idea, ResearchLink, SimilarIdea } from "@/components/shared/api-types";
+import { VoiceGuide } from "@/components/shared/voice-guide";
+import { IDEA_CATEGORIES, type IdeaAutofill } from "@/lib/ai/helpers";
 
 function parseTags(idea: Pick<Idea, "tags">): string[] {
   if (Array.isArray(idea.tags)) return idea.tags;
@@ -134,6 +137,8 @@ export default function IdeasPage() {
   const [saving, setSaving] = React.useState(false);
   const [deleteTarget, setDeleteTarget] = React.useState<Idea | null>(null);
   const [similarIdeas, setSimilarIdeas] = React.useState<SimilarIdea[]>([]);
+  const [autofilling, setAutofilling] = React.useState(false);
+  const [autofilled, setAutofilled] = React.useState<ReadonlySet<string>>(new Set());
 
   const load = React.useCallback(async () => {
     setLoading(true);
@@ -275,11 +280,60 @@ export default function IdeasPage() {
   const setField = (key: keyof IdeaFormState, value: string | ResearchLink[]) =>
     setForm((prev) => ({ ...prev, [key]: value }));
 
+  /** AI-completes every idea field from the title (+ optional description).
+   *  Result is fully editable — the user reviews and adjusts before saving. */
+  const applyAutofill = async () => {
+    const title = form.title.trim();
+    if (title.length < 3 || autofilling) return;
+    setAutofilling(true);
+    try {
+      const res = await api<{ fields: IdeaAutofill; source: string }>("/api/ideas/autofill", {
+        method: "POST",
+        body: JSON.stringify({ title, description: form.description.trim() || undefined }),
+      });
+      const f = res.fields;
+      setForm((prev) => ({
+        ...prev,
+        description: f.description,
+        problem: f.problem,
+        targetCustomer: f.targetCustomer,
+        revenueModel: f.revenueModel,
+        capitalNotes: f.capitalNotes,
+        difficultyNotes: f.difficultyNotes,
+        riskNotes: f.riskNotes,
+        category: f.category,
+        tagsInput: f.tags.join("، "),
+      }));
+      const keys = [
+        "description",
+        "problem",
+        "targetCustomer",
+        "revenueModel",
+        "capitalNotes",
+        "difficultyNotes",
+        "riskNotes",
+        "category",
+        "tagsInput",
+      ];
+      setAutofilled(new Set(keys));
+      window.setTimeout(() => setAutofilled(new Set()), 5000);
+      toast.success("تکمیل شد — همه‌ی فیلدها قابل ویرایش‌اند؛ مرور کنید و ذخیره کنید.");
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "خطای شبکه — دوباره تلاش کنید");
+    } finally {
+      setAutofilling(false);
+    }
+  };
+
+  const hl = (key: string) =>
+    autofilled.has(key) ? "ring-2 ring-primary/60 transition-shadow duration-500" : "";
+
   return (
     <div className="space-y-6">
       <PageHeader
         title="صندوق ایده‌ها"
         description="ایده‌ها را قبل از هر هزینه‌ای ثبت، رده‌بندی و پالایش کنید."
+        voiceClip="ideas"
         actions={
           <div className="flex gap-2">
             <Button variant="outline" onClick={() => void load()} disabled={loading} className="h-11">
@@ -497,17 +551,40 @@ export default function IdeasPage() {
         <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-2xl">
           <DialogHeader>
             <DialogTitle>{editingId ? "ویرایش ایده" : "ثبت ایده جدید"}</DialogTitle>
-            <DialogDescription>
-              فیلدها را هرچه دقیق‌تر پر کنید؛ تحلیل امتیاز بر همین اساس انجام می‌شود.
+            <DialogDescription className="flex flex-wrap items-center gap-x-2 gap-y-1">
+              <span>
+                فقط عنوان را بنویسید و «تکمیل خودکار» را بزنید؛ بقیه را هوش مصنوعی پر می‌کند و همه‌ی فیلدها قابل ویرایش‌اند.
+              </span>
+              <VoiceGuide clip="ideas-form" compact />
+              <span className="text-xs font-normal text-muted-foreground">راهنمای صوتی</span>
             </DialogDescription>
           </DialogHeader>
           <form onSubmit={save} className="space-y-4">
             <div className="space-y-2">
-              <Label htmlFor="idea-title">عنوان</Label>
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <Label htmlFor="idea-title">عنوان</Label>
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  className="h-8 gap-1.5 text-xs"
+                  onClick={() => void applyAutofill()}
+                  disabled={autofilling || form.title.trim().length < 3}
+                  title="همه‌ی فیلدها را با هوش مصنوعی کامل کن"
+                >
+                  {autofilling ? (
+                    <Loader2 className="size-3.5 animate-spin" aria-hidden="true" />
+                  ) : (
+                    <Sparkles className="size-3.5 text-primary" aria-hidden="true" />
+                  )}
+                  تکمیل خودکار با هوش مصنوعی
+                </Button>
+              </div>
               <Input
                 id="idea-title"
                 value={form.title}
                 onChange={(e) => setField("title", e.target.value)}
+                placeholder="مثلاً: فروشگاه آنلاین کیف دست‌دوز"
                 required
               />
             </div>
@@ -517,17 +594,32 @@ export default function IdeasPage() {
                 id="idea-description"
                 value={form.description}
                 onChange={(e) => setField("description", e.target.value)}
+                placeholder="در یک یا دو جمله: این ایده چه می‌کند؟ اگر خالی بماند، هوش مصنوعی از روی عنوان می‌نویسد."
                 rows={2}
+                className={hl("description")}
               />
             </div>
             <div className="grid gap-4 sm:grid-cols-2">
               <div className="space-y-2">
                 <Label htmlFor="idea-category">دسته‌بندی</Label>
-                <Input
-                  id="idea-category"
+                <Select
                   value={form.category}
-                  onChange={(e) => setField("category", e.target.value)}
-                />
+                  onValueChange={(v) => setField("category", v)}
+                >
+                  <SelectTrigger id="idea-category" className="w-full" aria-label="انتخاب دسته‌بندی">
+                    <SelectValue placeholder="دسته‌بندی را انتخاب کنید" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {form.category && !(IDEA_CATEGORIES as readonly string[]).includes(form.category) ? (
+                      <SelectItem value={form.category}>{form.category}</SelectItem>
+                    ) : null}
+                    {IDEA_CATEGORIES.map((c) => (
+                      <SelectItem key={c} value={c}>
+                        {c}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
               </div>
               <div className="space-y-2">
                 <Label htmlFor="idea-tags">برچسب‌ها (با ویرگول جدا کنید)</Label>
@@ -535,6 +627,8 @@ export default function IdeasPage() {
                   id="idea-tags"
                   value={form.tagsInput}
                   onChange={(e) => setField("tagsInput", e.target.value)}
+                  placeholder="مثلاً: کیف دست‌دوز، فروش آنلاین، هدیه"
+                  className={hl("tagsInput")}
                 />
               </div>
             </div>
@@ -544,7 +638,9 @@ export default function IdeasPage() {
                 id="idea-problem"
                 value={form.problem}
                 onChange={(e) => setField("problem", e.target.value)}
+                placeholder="چه دردی را حل می‌کند و برای کی دردآور است؟"
                 rows={2}
+                className={hl("problem")}
               />
             </div>
             <div className="space-y-2">
@@ -553,7 +649,9 @@ export default function IdeasPage() {
                 id="idea-customer"
                 value={form.targetCustomer}
                 onChange={(e) => setField("targetCustomer", e.target.value)}
+                placeholder="مثلاً: خانم‌های ۲۵ تا ۴۵ سال اهل استایل در شهرهای بزرگ"
                 rows={2}
+                className={hl("targetCustomer")}
               />
             </div>
             <div className="space-y-2">
@@ -562,7 +660,9 @@ export default function IdeasPage() {
                 id="idea-revenue"
                 value={form.revenueModel}
                 onChange={(e) => setField("revenueModel", e.target.value)}
+                placeholder="مثلاً: فروش مستقیم آنلاین با سفارش‌سازی"
                 rows={2}
+                className={hl("revenueModel")}
               />
             </div>
             <div className="grid gap-4 sm:grid-cols-3">
@@ -572,7 +672,9 @@ export default function IdeasPage() {
                   id="idea-capital"
                   value={form.capitalNotes}
                   onChange={(e) => setField("capitalNotes", e.target.value)}
+                  placeholder="مثلاً: حدود ۱۰ میلیون تومان برای مواد اولیه و ساخت سایت"
                   rows={2}
+                  className={hl("capitalNotes")}
                 />
               </div>
               <div className="space-y-2">
@@ -581,7 +683,9 @@ export default function IdeasPage() {
                   id="idea-difficulty"
                   value={form.difficultyNotes}
                   onChange={(e) => setField("difficultyNotes", e.target.value)}
+                  placeholder="مثلاً: جذب مشتری اولیه و تأمین پایدار مواد"
                   rows={2}
+                  className={hl("difficultyNotes")}
                 />
               </div>
               <div className="space-y-2">
@@ -590,7 +694,9 @@ export default function IdeasPage() {
                   id="idea-risk"
                   value={form.riskNotes}
                   onChange={(e) => setField("riskNotes", e.target.value)}
+                  placeholder="مثلاً: رقابت با نمونه‌های ارزان‌تر ماشینی"
                   rows={2}
+                  className={hl("riskNotes")}
                 />
               </div>
             </div>

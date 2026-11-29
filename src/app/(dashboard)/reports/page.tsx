@@ -69,7 +69,7 @@ export default function ReportsPage() {
   if (!report) {
     return (
       <div className="space-y-4">
-        <PageHeader title="گزارش‌ها" />
+        <PageHeader title="گزارش‌ها" voiceClip="reports" />
         <EmptyState
           icon={BarChart3}
           title="دریافت گزارش ناموفق بود"
@@ -95,7 +95,8 @@ export default function ReportsPage() {
     <div className="space-y-6">
       <PageHeader
         title="گزارش‌ها"
-        description={`گزارش تولیدشده برای تاریخ ${formatDayStringFa(report.today, settings?.timezone ?? report.timezone ?? "Asia/Tehran")}`}
+        description={`گزارش تولیدشده برای تاریخ ${formatDayStringFa(report.today, settings?.timezone ?? report.timezone ?? "Asia/Tehran"}`}
+        voiceClip="reports"
         actions={
           <Button variant="outline" onClick={() => void load()} disabled={loading} className="h-11">
             <RefreshCw className="size-4" aria-hidden="true" />

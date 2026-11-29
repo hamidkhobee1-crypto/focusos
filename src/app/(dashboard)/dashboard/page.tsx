@@ -135,7 +135,7 @@ export default function DashboardPage() {
   if (!data) {
     return (
       <div className="space-y-4">
-        <PageHeader title="داشبورد" />
+        <PageHeader title="داشبورد" voiceClip="dashboard" />
         <EmptyState
           icon={AlertTriangle}
           title="دریافت اطلاعات ناموفق بود"
@@ -185,6 +185,7 @@ export default function DashboardPage() {
       <PageHeader
         title="داشبورد"
         description="نمای کلی اجرای امروز و وضعیت پروژه‌ها"
+        voiceClip="dashboard"
         actions={
           <Button variant="outline" onClick={() => void load()} disabled={loading} className="h-11">
             <RefreshCw className="size-4" aria-hidden="true" />

@@ -15,6 +15,7 @@ import {
   ShieldCheck,
   Sparkles,
   Timer,
+  Volume2,
 } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -193,6 +194,14 @@ const PERSONAS = [
 
 const FAQ = [
   {
+    q: "دکمه‌ی تکمیل خودکار چطور کار می‌کند و ذخیره هم خودکار است؟",
+    a: "در فرم ثبت ایده فقط عنوان را بنویسید و «تکمیل خودکار با هوش مصنوعی» را بزنید؛ توضیح، مسئله، مشتری هدف، مدل درآمد، یادداشت‌ها، دسته‌بندی و برچسب‌ها پر می‌شوند. ذخیره خودکار نیست: همه‌ی فیلدها قابل ویرایش‌اند و فقط وقتی خودتان «ثبت ایده» را بزنید ذخیره می‌شود. اگر مدل موقتاً در دسترس نباشد، پیام صادقانه می‌بینید و می‌توانید بعداً دوباره امتحان کنید.",
+  },
+  {
+    q: "راهنمای صوتی فارسی روی همه‌ی دستگاه‌ها کار می‌کند؟",
+    a: "بله — چون صداها فایل‌های آماده‌ی باکیفیت‌اند (نه تبدیل متن به گفتگوی آنلاین)، روی همه‌ی مرورگرها و گوشی‌ها پخش می‌شوند. بالای هر صفحه دکمه‌ی «راهنمای صوتی» هست و در فرم ایده هم دکمه‌ی کوچک صوتی کنار توضیح؛ کلیک اول پخش، کلیک بعدی توقف.",
+  },
+  {
     q: "چرا فقط یک پروژه‌ی اصلی فعال می‌توانم داشته باشم؟",
     a: "چون پراکندگی اصلی‌ترین دلیل نرسیدن به نتیجه است. FocusOS برای حفظ تمرکز طراحی شده: یک پروژه‌ی اصلی + یک پروژه‌ی تحقیقاتی. برای تعویض، باید درباره‌ی پروژه‌ی فعلی تصمیم صریح بگیرید (مکث با دلیل، یا پایان) — این تصمیم در ژورنال ثبت می‌شود تا بعداً قابل مرور باشد.",
   },
@@ -248,10 +257,11 @@ export default function HelpPage() {
       <PageHeader
         title="راهنمای FocusOS"
         description="هر آنچه برای رفتن از ایده تا نتیجه‌ی واقعی لازم است — کوتاه، شفاف، با مثال‌های واقعی. هر جا گیر کردید، دستیار هوشمند گوشه‌ی صفحه پاسخ‌گوست."
+        voiceClip="help"
         actions={
           <Badge variant="secondary" className="gap-1">
             <CircleHelp className="size-3.5" aria-hidden="true" />
-            نسخه ۱.۱
+            نسخه ۱.۲
           </Badge>
         }
       />
@@ -336,6 +346,73 @@ export default function HelpPage() {
             <strong className="text-foreground">راهنمای داخلی FocusOS</strong> — تا همیشه بدانید با
             چه صحبت می‌کنید. حریم خصوصی: فقط متن همین گفتگو برای ساخت پاسخ استفاده می‌شود؛
             ایده‌ها، پروژه‌ها و وظایف شما هرگز ارسال نمی‌شوند.
+          </p>
+        </CardContent>
+      </Card>
+
+      {/* AI in every step */}
+      <Card>
+        <CardHeader className="pb-3">
+          <CardTitle className="flex items-center gap-2 text-base">
+            <Sparkles className="size-4 text-primary" aria-hidden="true" />
+            هوش مصنوعی در همه‌ی مراحل — و همه‌چیز قابل ویرایش
+          </CardTitle>
+          <CardDescription>
+            سه دکمه‌ی هوشمند، خالی‌بودن فرم‌ها را تمام می‌کنند؛ خروجی همیشه پیشنهاد است و شما تصمیم نهایی را می‌گیرید.
+          </CardDescription>
+        </CardHeader>
+        <CardContent className="space-y-3 text-sm leading-7 text-muted-foreground">
+          <div className="grid gap-3 lg:grid-cols-3">
+            <div className="rounded-xl border bg-card p-4">
+              <p className="font-medium text-foreground">۱ — تکمیل خودکار فرم ایده</p>
+              <p className="mt-1">
+                در «ثبت ایده جدید» فقط عنوان را بنویسید (مثلاً «فروشگاه آنلاین کیف دست‌دوز») و دکمه‌ی
+                «تکمیل خودکار با هوش مصنوعی» را بزنید؛ توضیح، مسئله، مشتری هدف، مدل درآمد،
+                یادداشت‌ها، دسته‌بندی و برچسب‌ها پر می‌شوند و همه قابل ویرایش‌اند.
+              </p>
+            </div>
+            <div className="rounded-xl border bg-card p-4">
+              <p className="font-medium text-foreground">۲ — پیشنهاد امتیاز</p>
+              <p className="mt-1">
+                در «تحلیل ایده‌ها» دکمه‌ی «پیشنهاد هوش مصنوعی» شش امتیاز را با دلیل هر معیار روی اسلایدرها
+                می‌گذارد؛ هر عدد را تغییر دهید و ذخیره کنید.
+              </p>
+            </div>
+            <div className="rounded-xl border bg-card p-4">
+              <p className="font-medium text-foreground">۳ — پیشنهاد وظایف</p>
+              <p className="mt-1">
+                در «وظایف» دکمه‌ی «پیشنهاد با هوش مصنوعی» پروژه را به ۳ تا ۵ وظیفه‌ی کوچک با زمان تخمینی
+                می‌شکند؛ هر کدام را خواستید «افزودن» می‌کنید.
+              </p>
+            </div>
+          </div>
+          <p>
+            نکته‌ی مهم: خروجی هوش مصنوعی فقط <strong className="text-foreground">پیشنهاد شروع</strong> است —
+            هیچ‌چیز خودکار ذخیره نمی‌شود؛ تا خودتان تأیید نکنید چیزی ثبت نمی‌شود و همه‌ی فیلدها پس از تکمیل هم قابل ویرایش‌اند.
+          </p>
+        </CardContent>
+      </Card>
+
+      {/* Persian voice guide */}
+      <Card>
+        <CardHeader className="pb-3">
+          <CardTitle className="flex items-center gap-2 text-base">
+            <Volume2 className="size-4 text-primary" aria-hidden="true" />
+            راهنمای صوتی فارسی — بشنوید، آسان انجام دهید
+          </CardTitle>
+          <CardDescription>
+            برای کسانی که دوست دارند بشنوند یا چشمشان کمتر خسته شود.
+          </CardDescription>
+        </CardHeader>
+        <CardContent className="space-y-2 text-sm leading-7 text-muted-foreground">
+          <p>
+            بالای هر صفحه دکمه‌ی «راهنمای صوتی» هست؛ بزنید تا توضیح همان بخش را با صدای فارسی حرفه‌ای بشنوید و
+            دوباره بزنید متوقف می‌شود. در فرم ثبت ایده هم یک دکمه‌ی صوتی کوچک کنار توضیح هست که کار با فیلدها
+            و دکمه‌ی تکمیل خودکار را توضیح می‌دهد.
+          </p>
+          <p>
+            صداها از قبل با کیفیت بالا آماده شده‌اند (صدای نورال فارسی) و به‌صورت فایل صوتی در برنامه قرار دارند —
+            روی همه‌ی دستگاه‌ها و مرورگرها پخش می‌شوند و نیازی به نصب هیچ‌چیز نیست.
           </p>
         </CardContent>
       </Card>
