@@ -1,7 +1,7 @@
 "use client";
 
 import * as React from "react";
-import { useTheme } from "next-themes";
+import { useTheme } from "@/components/shared/theme-provider";
 import {
   DatabaseBackup,
   DownloadCloud,
@@ -9,6 +9,7 @@ import {
   Loader2,
   Palette,
   Save,
+  Check,
   Settings2,
   Timer,
   UserRound,
@@ -25,7 +26,6 @@ import {
 } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
 import {
   Select,
   SelectContent,
@@ -46,7 +46,9 @@ import { api } from "@/components/shared/api-client";
 import { useSettings } from "@/components/shared/settings-context";
 import { ConfirmDialog } from "@/components/shared/confirm-dialog";
 import { currencyLabel, formatDateFa, formatFa } from "@/components/shared/format";
-import type { BackupRecord, ThemeValue } from "@/components/shared/api-types";
+import { cn } from "@/lib/utils";
+import { THEME_PRESETS, isThemeValue, type ThemeValue } from "@/lib/theme";
+import type { BackupRecord } from "@/components/shared/api-types";
 
 const TIMEZONES = [
   "Asia/Tehran",
@@ -60,12 +62,6 @@ const TIMEZONES = [
 ] as const;
 
 const CURRENCIES = ["IRR", "USD", "EUR"] as const;
-
-const THEME_OPTIONS: { value: ThemeValue; label: string }[] = [
-  { value: "LIGHT", label: "روشن" },
-  { value: "DARK", label: "تاریک" },
-  { value: "SYSTEM", label: "سیستم" },
-];
 
 async function downloadBlob(res: Response, fallbackName: string) {
   const blob = await res.blob();
@@ -124,7 +120,10 @@ export default function SettingsPage() {
 
   React.useEffect(() => {
     if (settings) {
-      setThemeValue(settings.theme);
+      const normalized = settings.theme.toUpperCase();
+      const valid = isThemeValue(normalized) ? normalized : "SYSTEM";
+      setThemeValue(valid);
+      setTheme(valid); // server value wins — applies immediately + syncs
       setTimezone(settings.timezone);
       setCapacity(String(settings.dailyCapacityMinutes));
       setCurrency(settings.currency);
@@ -168,16 +167,9 @@ export default function SettingsPage() {
     }
   };
 
-  const changeTheme = async (value: string) => {
-    const v = value as ThemeValue;
-    setThemeValue(v);
-    setTheme(v.toLowerCase());
-    try {
-      await api("/api/settings", { method: "PATCH", body: JSON.stringify({ theme: v }) });
-      await refresh();
-    } catch (error) {
-      toast.error(error instanceof Error ? error.message : "خطای شبکه — دوباره تلاش کنید");
-    }
+  const changeTheme = (value: ThemeValue) => {
+    setThemeValue(value);
+    setTheme(value); // provider applies instantly, persists locally + server
   };
 
   const saveTimezone = async () => {
@@ -371,23 +363,58 @@ export default function SettingsPage() {
           <CardDescription>حالت نمایش رابط کاربری.</CardDescription>
         </CardHeader>
         <CardContent>
-          <RadioGroup
-            value={themeValue}
-            onValueChange={(v) => void changeTheme(v)}
-            className="flex flex-wrap gap-6"
+          <div
+            role="radiogroup"
+            aria-label="انتخاب تم رنگی"
+            className="grid grid-cols-2 gap-3 sm:grid-cols-3 xl:grid-cols-5"
           >
-            {THEME_OPTIONS.map((opt) => (
-              <div key={opt.value} className="flex items-center gap-2">
-                <RadioGroupItem value={opt.value} id={`theme-${opt.value}`} />
-                <Label htmlFor={`theme-${opt.value}`} className="cursor-pointer">
-                  {opt.label}
-                  {opt.value === "SYSTEM" && themeValue === "SYSTEM" && resolvedTheme
-                    ? ` (فعلی: ${resolvedTheme === "dark" ? "تاریک" : "روشن"})`
-                    : ""}
-                </Label>
-              </div>
-            ))}
-          </RadioGroup>
+            {THEME_PRESETS.map((preset) => {
+              const active = themeValue === preset.value;
+              return (
+                <button
+                  key={preset.value}
+                  type="button"
+                  role="radio"
+                  aria-checked={active}
+                  onClick={() => changeTheme(preset.value)}
+                  className={cn(
+                    "flex flex-col gap-2 rounded-xl border p-3 text-right transition-all hover:shadow-sm focus-visible:outline-2 focus-visible:outline-ring",
+                    active ? "border-primary ring-2 ring-primary/30" : "hover:border-primary/40"
+                  )}
+                >
+                  <span
+                    className="flex h-16 overflow-hidden rounded-lg border border-black/10"
+                    style={{ backgroundColor: preset.swatch[0] }}
+                    aria-hidden="true"
+                  >
+                    <span className="w-5 shrink-0" style={{ backgroundColor: preset.swatch[1] }} />
+                    <span className="flex flex-1 flex-col justify-center gap-1.5 px-2">
+                      <span className="h-2 w-3/4 rounded-full" style={{ backgroundColor: preset.swatch[1] }} />
+                      <span className="h-2 w-1/2 rounded-full" style={{ backgroundColor: preset.swatch[2] }} />
+                      <span className="h-2 w-2/3 rounded-full bg-black/10" />
+                    </span>
+                  </span>
+                  <span className="flex items-start justify-between gap-1">
+                    <span>
+                      <span className="block text-sm font-medium leading-tight">
+                        {preset.label}
+                        {preset.value === "SYSTEM" && active && resolvedTheme
+                          ? ` (فعلی: ${resolvedTheme === "dark" ? "تاریک" : "روشن"})`
+                          : ""}
+                      </span>
+                      <span className="block text-xs text-muted-foreground">{preset.description}</span>
+                    </span>
+                    {active ? (
+                      <Check className="mt-0.5 size-4 shrink-0 text-primary" aria-hidden="true" />
+                    ) : null}
+                  </span>
+                </button>
+              );
+            })}
+          </div>
+          <p className="mt-3 text-xs text-muted-foreground">
+            تم انتخابی بلافاصله اعمال می‌شود و در حساب شما ذخیره می‌گردد؛ «سیستم» با حالت روشن/تاریک دستگاه هماهنگ می‌ماند.
+          </p>
         </CardContent>
       </Card>
 

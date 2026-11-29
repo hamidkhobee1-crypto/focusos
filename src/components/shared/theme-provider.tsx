@@ -1,0 +1,96 @@
+"use client";
+
+import * as React from "react";
+import {
+  THEME_STORAGE_KEY,
+  htmlClassesFor,
+  isThemeValue,
+  resolveBase,
+  type ThemeValue,
+} from "@/lib/theme";
+
+interface ThemeContextValue {
+  /** Selected theme (not resolved) — e.g. SYSTEM, OCEAN, MIDNIGHT. */
+  theme: ThemeValue;
+  /** Resolved light/dark base, including palette kind and OS preference. */
+  resolvedTheme: "light" | "dark";
+  setTheme: (value: ThemeValue) => void;
+}
+
+const ThemeContext = React.createContext<ThemeContextValue | null>(null);
+
+function prefersDark(): boolean {
+  return typeof window !== "undefined"
+    ? window.matchMedia("(prefers-color-scheme: dark)").matches
+    : false;
+}
+
+function applyTheme(value: ThemeValue): void {
+  const classes = htmlClassesFor(value, prefersDark());
+  document.documentElement.className = classes.join(" ");
+}
+
+export function ThemeProvider({ children }: { children: React.ReactNode }) {
+  // Server render + first client render: SYSTEM (the boot script already set
+  // the real classes on <html> before paint, so there is no visual flash).
+  const [theme, setThemeState] = React.useState<ThemeValue>("SYSTEM");
+  const [resolved, setResolved] = React.useState<"light" | "dark">("light");
+
+  // Adopt the persisted choice once, then keep SYSTEM in sync with the OS.
+  React.useEffect(() => {
+    let stored: ThemeValue = "SYSTEM";
+    try {
+      const raw = window.localStorage.getItem(THEME_STORAGE_KEY);
+      if (isThemeValue(raw)) stored = raw;
+    } catch {
+      // Storage unavailable — SYSTEM default.
+    }
+    setThemeState(stored);
+    setResolved(resolveBase(stored, prefersDark()));
+
+    const media = window.matchMedia("(prefers-color-scheme: dark)");
+    const onSystemChange = () => {
+      setThemeState((current) => {
+        if (current === "SYSTEM") {
+          applyTheme("SYSTEM");
+          setResolved(prefersDark() ? "dark" : "light");
+        }
+        return current;
+      });
+    };
+    media.addEventListener("change", onSystemChange);
+    return () => media.removeEventListener("change", onSystemChange);
+  }, []);
+
+  const setTheme = React.useCallback((value: ThemeValue) => {
+    setThemeState(value);
+    applyTheme(value);
+    setResolved(resolveBase(value, prefersDark()));
+    try {
+      window.localStorage.setItem(THEME_STORAGE_KEY, value);
+    } catch {
+      // Ignore persistence failures.
+    }
+    // Server sync is best-effort: local preference already applies.
+    void fetch("/api/settings", {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ theme: value }),
+    }).catch(() => undefined);
+  }, []);
+
+  const value = React.useMemo<ThemeContextValue>(
+    () => ({ theme, resolvedTheme: resolved, setTheme }),
+    [theme, resolved, setTheme]
+  );
+
+  return <ThemeContext.Provider value={value}>{children}</ThemeContext.Provider>;
+}
+
+export function useTheme(): ThemeContextValue {
+  const ctx = React.useContext(ThemeContext);
+  if (!ctx) {
+    throw new Error("useTheme must be used inside ThemeProvider");
+  }
+  return ctx;
+}

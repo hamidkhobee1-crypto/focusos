@@ -51,7 +51,7 @@ model User {
 model UserSettings {
   id                    String   @id @default(cuid())
   userId                String   @unique
-  theme                 String   @default("system") // LIGHT | DARK | SYSTEM
+  theme                 String   @default("system") // SYSTEM | LIGHT | DARK | OCEAN | FOREST | SUNSET | SEPIA | MIDNIGHT | AURORA
   timezone              String   @default("Asia/Tehran")
   dailyCapacityMinutes  Int      @default(180)
   currency              String   @default("IRR")

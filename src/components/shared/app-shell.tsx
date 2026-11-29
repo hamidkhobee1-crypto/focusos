@@ -3,10 +3,12 @@
 import * as React from "react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
-import { useTheme } from "next-themes";
+import { useTheme } from "@/components/shared/theme-provider";
 import {
   BarChart3,
+  BookOpen,
   CalendarDays,
+  CircleHelp,
   FolderKanban,
   Gauge,
   LayoutDashboard,
@@ -52,6 +54,7 @@ const NAV_ITEMS = [
   { href: "/focus", label: "تمرکز", icon: Timer },
   { href: "/reports", label: "گزارش‌ها", icon: BarChart3 },
   { href: "/settings", label: "تنظیمات", icon: Settings },
+  { href: "/help", label: "راهنما", icon: CircleHelp },
 ] as const;
 
 const SIDEBAR_STORAGE_KEY = "focusos.sidebar";
@@ -142,18 +145,7 @@ function ThemeToggle() {
 
   const toggle = () => {
     const next = resolvedTheme === "dark" ? "LIGHT" : "DARK";
-    setTheme(next.toLowerCase());
-    void (async () => {
-      try {
-        await fetch("/api/settings", {
-          method: "PATCH",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ theme: next }),
-        });
-      } catch {
-        // Preference persists locally; server sync is best-effort.
-      }
-    })();
+    setTheme(next);
   };
 
   return (
@@ -205,6 +197,16 @@ function UserMenu() {
           <span className="truncate">{user?.name ?? ""}</span>
           <span className="truncate text-xs font-normal text-muted-foreground">{user?.email ?? ""}</span>
         </DropdownMenuLabel>
+        <DropdownMenuSeparator />
+        <DropdownMenuItem
+          onSelect={(e) => {
+            e.preventDefault();
+            router.push("/help");
+          }}
+        >
+          <BookOpen className="size-4" aria-hidden="true" />
+          راهنما
+        </DropdownMenuItem>
         <DropdownMenuSeparator />
         <DropdownMenuItem
           variant="destructive"

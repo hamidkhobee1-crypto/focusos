@@ -2,7 +2,9 @@
  * Shared API payload types (client-side mirrors of the final API contract).
  */
 
-export type ThemeValue = "LIGHT" | "DARK" | "SYSTEM";
+import type { ThemeValue } from "@/lib/theme";
+
+export type { ThemeValue };
 
 export interface UserDto {
   id: string;
