@@ -54,8 +54,12 @@ export async function runModelText(
   return null;
 }
 
-const RETRY_NOTE =
-  "خروجی قبلی JSON معتبر نبود. فقط و فقط یک JSON معتبر مطابق ساختار خواسته‌شده بده؛ بدون توضیح اضافه.";
+/**
+ * Assistant-turn prefill for the corrective retry: the model CONTINUES from
+ * "{" instead of writing prose first — the classic guard against burning the
+ * token budget on explanations and cutting the JSON mid-structure.
+ */
+const JSON_PREFILL = "{";
 
 /** Why a structured generation failed — kept small and safe to surface. */
 export type JsonRunFailureKind = "no_binding" | "binding" | "not_json" | "bad_json" | "schema";
@@ -94,23 +98,41 @@ export async function runModelJson<T>(
     const budgets = [1200, 2200];
     for (let attempt = 0; attempt < budgets.length; attempt++) {
       const chain =
-        attempt === 0 ? messages : [...messages, { role: "user" as const, content: RETRY_NOTE }];
+        attempt === 0
+          ? messages
+          : [...messages, { role: "assistant" as const, content: JSON_PREFILL }];
       try {
         const out = (await ai.run(model, {
           messages: chain,
           max_tokens: budgets[attempt],
           temperature: 0.3,
         })) as AiChatOutput;
-        if (typeof out.response !== "string") {
-          last = { kind: "not_json", model, detail: `response type: ${typeof out.response}` };
-          trace.push(`${short}#${attempt + 1}:not_json`);
+        // Defensive extraction: most chat models return {response: string},
+        // but some return an object with a text field — handle both.
+        const resp: unknown = out.response;
+        const text =
+          typeof resp === "string"
+            ? resp
+            : resp !== null && typeof resp === "object" &&
+                typeof (resp as { text?: unknown }).text === "string"
+              ? (resp as { text: string }).text
+              : null;
+        if (text === null) {
+          last = { kind: "not_json", model, detail: `response type: ${typeof resp}` };
+          trace.push(`${short}#${attempt + 1}:not_json:${typeof resp}`);
+          console.error(
+            `[ai] ${model} attempt${attempt + 1}: response not a string`,
+            JSON.stringify(out)?.slice(0, 240) ?? "(unserializable)"
+          );
           continue;
         }
-        const extracted = extractModelJson(out.response);
+        // With the "{" prefill the continuation omits the opening brace.
+        const raw = text.trimStart().startsWith("{") ? text : JSON_PREFILL + text;
+        const extracted = extractModelJson(raw);
         if (!extracted) {
-          last = { kind: "bad_json", model, detail: snippet(out.response) };
-          trace.push(`${short}#${attempt + 1}:bad_json:${snippet(out.response).slice(0, 60)}`);
-          console.error(`[ai] ${model} attempt${attempt + 1}: unparseable reply`, snippet(out.response));
+          last = { kind: "bad_json", model, detail: snippet(raw) };
+          trace.push(`${short}#${attempt + 1}:bad_json:${snippet(raw).slice(0, 60)}`);
+          console.error(`[ai] ${model} attempt${attempt + 1}: unparseable reply`, snippet(raw));
           continue;
         }
         const checked = schema.safeParse(extracted);
