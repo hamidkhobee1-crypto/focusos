@@ -6,6 +6,8 @@ import { ApiError } from "@/lib/api/response";
 import type { JsonRunFailure } from "@/lib/ai/run";
 
 export function aiUnavailableError(failure: JsonRunFailure): ApiError {
+  // TEMPORARY: trace appended to every branch while root-causing in production.
+  const dbg = ` [debug ${failure.trace ?? `${failure.kind} ${failure.model} ${failure.detail ?? ""}`}]`;
   switch (failure.kind) {
     case "no_binding":
       return new ApiError(
@@ -18,8 +20,7 @@ export function aiUnavailableError(failure: JsonRunFailure): ApiError {
       return new ApiError(
         503,
         "AI_UNAVAILABLE",
-        // TEMPORARY diagnostic suffix — remove once the root cause is fixed.
-        `مدل هوش مصنوعی موقتاً در دسترس نیست؛ چند لحظه بعد دوباره امتحان کنید. [debug ${failure.trace ?? `${failure.kind} ${failure.model} ${failure.detail ?? ""}`}]`
+        `مدل هوش مصنوعی موقتاً در دسترس نیست؛ چند لحظه بعد دوباره امتحان کنید.${dbg}`
       );
     case "not_json":
     case "bad_json":
@@ -27,14 +28,14 @@ export function aiUnavailableError(failure: JsonRunFailure): ApiError {
       return new ApiError(
         502,
         "AI_BAD_OUTPUT",
-        "پاسخ مدل قابل استفاده نبود؛ یک بار دیگر تلاش کنید — اگر تکرار شد، فیلدها را دستی پر کنید."
+        `پاسخ مدل قابل استفاده نبود؛ یک بار دیگر تلاش کنید — اگر تکرار شد، فیلدها را دستی پر کنید.${dbg}`
       );
     case "schema":
       console.error(`[ai] schema rejected on ${failure.model}: ${failure.detail ?? ""}`);
       return new ApiError(
         502,
         "AI_BAD_OUTPUT",
-        "ساختار پاسخ مدل درست نبود؛ یک بار دیگر تلاش کنید — اگر تکرار شد، فیلدها را دستی پر کنید."
+        `ساختار پاسخ مدل درست نبود؛ یک بار دیگر تلاش کنید — اگر تکرار شد، فیلدها را دستی پر کنید.${dbg}`
       );
   }
 }
