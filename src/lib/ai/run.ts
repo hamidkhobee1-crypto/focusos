@@ -117,10 +117,12 @@ export async function runModelJson<T>(
         last = {
           kind: "binding",
           model,
-          detail: error instanceof Error ? error.message.slice(0, 160) : String(error).slice(0, 160),
+          detail: error instanceof Error ? error.message.slice(0, 200) : String(error).slice(0, 200),
         };
         console.error(`[ai] ${model} attempt${attempt + 1}: run threw`, last.detail ?? "");
-        break; // model-level failure — move to the next model
+        // Do NOT skip the higher-budget retry: transient 429/5xx and
+        // budget-dependent failures recover on the next attempt.
+        continue;
       }
     }
   }
