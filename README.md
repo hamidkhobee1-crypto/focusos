@@ -35,6 +35,13 @@ FocusOS یک نرم‌افزار تحت وب فارسی و RTL برای مدیر
 - گزارش‌ها: سه شاخص مستقل (اجرا / اعتبارسنجی / مالی) که هرگز به یک درصد واحد ادغام نمی‌شوند؛ کارت مالی فقط با تراکنش واقعی ظاهر می‌شود
 - پشتیبان‌گیری: خروجی JSON با checksum (SHA-256)، خروجی CSV (وظایف/ورودی‌های زمان/ایده‌ها)، بازگردانی فقط-افزودنی با کنترل مالکیت، تاریخچه
 - امنیت: Zod روی همه ورودی‌ها، کنترل مالکیت در همه کوئری‌ها، Rate limit ورود/ثبت‌نام، بررسی Origin روی عملیات تغییردهنده، CSP با nonce، هدرهای امنیتی، Audit Log عملیات حساس
+- هوش مصنوعی (اختیاری، با کلید محدودشده در تنظیمات): تکمیل خودکار ایده از فقط یک عنوان، پیشنهاد امتیاز ۶معیاره با توضیح فارسی، پیشنهاد وظیفه برای پروژه؛ همه خروجی‌ها فقط پیشنهاد قابل ویرایش هستند و در نبود AI، ماژول‌های غیرهوشمند مستقل کار می‌کنند
+- مدیریت مالی: تراکنش‌های واقعی (ریال، عدد صحیح) با تفکیک پنج‌گانه — بالقوه / دریافت‌شده / در انتظار / هزینه / سود خالص (سود فقط از دریافتی واقعی)؛ فیلتر نوع/وضعیت و اتصال به پروژه
+- اعتبارسنجی بازار: آزمایش‌های فرضیه/روش/معیار/هزینه؛ نتیجه (تأییدشده/ردشده/نامشخص) فقط با تصمیم صریح کاربر ثبت می‌شود و پایان آزمایش بدون آن ۴۰۰ می‌خورد
+- مدیریت ریسک: احتمال × اثر (۱–۵)، راهکار کاهش، برنامه اضطراری، وضعیت‌های باز/در پایش/کاهش‌یافته/بسته با ثبت زمان بازبینی
+- تاریخچه تصمیم‌ها: گزینه‌های بررسی‌شده، دلیل، شواهد زمان تصمیم، پیش‌بینی نتیجه؛ ارزیابی بعدی با نتیجه واقعی (بدون آن ۴۰۰ می‌خورد) برای مقایسه پیش‌بینی ↔ واقعیت
+- مرکز اسناد و شواهد: لینک/یادداشت/گزارش/نتیجه آزمایش/رسید، اتصال به پروژه، فیلتر نوع
+- راهنمای صوتی فارسی (TTS عصبی) در صفحات کلیدی + دستیار هوشمند شناور با ۱۲ موضوع دانش‌پایه
 
 ## پیش‌نیازها
 
@@ -133,4 +140,4 @@ FocusOS is a Persian/RTL personal execution system: idea capture → weighted 6-
 - **Tests:** `bun run typecheck && bun run lint && bun run test`
 - **Deploy:** see the Cloudflare section above; secrets only via `wrangler secret put` or GitHub Actions secrets.
 - **Data model:** 26 Prisma models (User, Idea, IdeaScore, Project, Goals/Milestones/Phases/Deliverables, Task+Dependency+Checklist, TimeEntry, FocusSession, DailyPlan(+Items), Evidence, Experiment, Risk, FinancialTransaction, Decision, AIRequest/AIUsage, AuditLog, BackupRecord, Integration, WeeklyReview).
-- **Money:** integers in minor currency units (SQLite has no Decimal) — documented, finance UI ships in V4.
+- **Money:** integers in minor currency units (SQLite has no Decimal) — finance UI is live (`/finance`), strict five-way separation.
