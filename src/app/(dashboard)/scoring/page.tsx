@@ -21,7 +21,12 @@ import { EmptyState } from "@/components/shared/empty-state";
 import { PageHeader } from "@/components/shared/page-header";
 import { ConfirmDialog } from "@/components/shared/confirm-dialog";
 import { ApiClientError, api } from "@/components/shared/api-client";
-import { CRITERIA, scoreTier } from "@/components/shared/scoring-criteria";
+import {
+  BUCKET_LABELS,
+  CRITERIA,
+  INDEPENDENT_LABELS,
+  scoreTier,
+} from "@/components/shared/scoring-criteria";
 import { formatFa } from "@/components/shared/format";
 import type {
   CriterionKey,
@@ -34,11 +39,13 @@ import { cn } from "@/lib/utils";
 
 const ZERO_SCORES: CriterionScores = {
   revenue: 0,
-  feasibility: 0,
-  capital: 0,
+  problemIntensity: 0,
+  technicalFeasibility: 0,
+  lowCapital: 0,
   automation: 0,
   customerReach: 0,
-  speed: 0,
+  testSpeed: 0,
+  competitiveEdge: 0,
 };
 
 interface TextFields {
@@ -76,6 +83,15 @@ const TEXT_FIELD_LABELS: { key: keyof TextFields; label: string }[] = [
   { key: "nextResearchAction", label: "اقدام تحقیقی بعدی" },
   { key: "rationale", label: "استدلال امتیازدهی" },
 ];
+
+const BUCKET_TONES: Record<string, string> = {
+  EXECUTE_FIRST: "bg-primary/15 text-primary border-primary/30",
+  NEEDS_RESEARCH: "bg-muted text-muted-foreground border-border",
+  MERGE_CANDIDATE: "bg-accent/20 text-accent-foreground border-accent/40",
+  FUTURE_FIT: "bg-muted text-muted-foreground border-border",
+  HIGH_RISK: "bg-destructive/10 text-destructive border-destructive/30",
+  ARCHIVED: "bg-muted text-muted-foreground border-border",
+};
 
 function extractActiveTitle(details: unknown): string {
   if (details && typeof details === "object" && "activeProject" in details) {
@@ -149,7 +165,7 @@ export default function ScoringPage() {
     }
   };
 
-  /** AI suggests all 6 scores (+ per-criterion reason); sliders stay fully
+  /** AI suggests all 8 scores (+ per-criterion reason); sliders stay fully
    *  editable and the rationale lands in its text field for review. */
   const suggestScores = async () => {
     if (!selected || suggesting) return;
@@ -162,11 +178,13 @@ export default function ScoringPage() {
       setScores((prev) => ({
         ...prev,
         revenue: res.suggestion.revenue.score,
-        feasibility: res.suggestion.feasibility.score,
-        capital: res.suggestion.capital.score,
+        problemIntensity: res.suggestion.problemIntensity.score,
+        technicalFeasibility: res.suggestion.technicalFeasibility.score,
+        lowCapital: res.suggestion.lowCapital.score,
         automation: res.suggestion.automation.score,
         customerReach: res.suggestion.customerReach.score,
-        speed: res.suggestion.speed.score,
+        testSpeed: res.suggestion.testSpeed.score,
+        competitiveEdge: res.suggestion.competitiveEdge.score,
       }));
       setTexts((prev) => ({ ...prev, rationale: res.suggestion.rationale }));
       setSuggestion(res.suggestion);
@@ -244,12 +262,14 @@ export default function ScoringPage() {
   };
 
   const tier = result ? scoreTier(result.finalScore) : null;
+  const independent = result?.independent;
+  const unknownKeys = result?.unknownCriteria ?? [];
 
   return (
     <div className="space-y-6">
       <PageHeader
-        title="تحلیل ایده‌ها"
-        description="هر ایده را با شش معیار وزن‌دار امتیاز بدهید؛ فقط امتیاز بالا کاندید پروژه می‌شود."
+        title="هوشمندی ایده‌ها"
+        description="هر ایده را با ۸ معیار وزن‌دار امتیاز بدهید؛ سه شاخص مستقل (جاذبه، تناسب، شواهد) هرگز در یک عدد ادغام نمی‌شوند."
         voiceClip="scoring"
         actions={
           <Button variant="outline" onClick={() => void loadIdeas()} disabled={loading} className="h-11">
@@ -264,13 +284,13 @@ export default function ScoringPage() {
         <Card className="lg:order-1">
           <CardHeader className="pb-3">
             <CardTitle className="text-base">لیست ایده‌ها</CardTitle>
-            <CardDescription>مرتب‌شده بر اساس امتیاز نهایی</CardDescription>
+            <CardDescription>مرتب‌شده بر اساس امتیاز نهایی، با برچسب دسته‌بندی هوشمند</CardDescription>
           </CardHeader>
           <CardContent>
             {loading ? (
               <div className="space-y-2">
                 {Array.from({ length: 5 }).map((_, i) => (
-                  <Skeleton key={i} className="h-14 w-full" />
+                  <Skeleton key={i} className="h-16 w-full" />
                 ))}
               </div>
             ) : ideas.length === 0 ? (
@@ -286,18 +306,34 @@ export default function ScoringPage() {
                     <button
                       type="button"
                       onClick={() => void selectIdea(idea)}
-                      className={`flex h-14 w-full items-center justify-between gap-2 rounded-lg border px-3 text-right transition-colors ${
+                      className={`flex w-full flex-col gap-1.5 rounded-lg border p-3 text-right transition-colors ${
                         selected?.id === idea.id
                           ? "border-primary bg-primary/10"
                           : "border-border bg-card hover:bg-accent/10"
                       }`}
                     >
-                      <span className="min-w-0 flex-1 truncate text-sm font-medium">{idea.title}</span>
-                      {idea.score ? (
-                        <Badge variant="secondary">{formatFa(Math.round(idea.score.finalScore * 10) / 10)}</Badge>
-                      ) : (
-                        <Badge variant="outline" className="text-muted-foreground">بدون امتیاز</Badge>
-                      )}
+                      <div className="flex h-6 items-center justify-between gap-2">
+                        <span className="min-w-0 flex-1 truncate text-sm font-medium">{idea.title}</span>
+                        {idea.score ? (
+                          <Badge variant="secondary">{formatFa(Math.round(idea.score.finalScore * 10) / 10)}</Badge>
+                        ) : (
+                          <Badge variant="outline" className="text-muted-foreground">بدون امتیاز</Badge>
+                        )}
+                      </div>
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        {idea.intelligence ? (
+                          <span
+                            className={`rounded-full border px-2 py-0.5 text-[11px] font-medium ${BUCKET_TONES[idea.intelligence.bucket] ?? BUCKET_TONES.NEEDS_RESEARCH}`}
+                          >
+                            {BUCKET_LABELS[idea.intelligence.bucket]}
+                          </span>
+                        ) : null}
+                        {idea.intelligence?.unknownCriteria?.length ? (
+                          <span className="rounded-full border border-dashed px-2 py-0.5 text-[11px] text-muted-foreground">
+                            {formatFa(idea.intelligence.unknownCriteria.length)} معیار نامشخص
+                          </span>
+                        ) : null}
+                      </div>
                     </button>
                   </li>
                 ))}
@@ -313,7 +349,7 @@ export default function ScoringPage() {
               {selected ? `تحلیل: ${selected.title}` : "فرم امتیازدهی"}
             </CardTitle>
             <CardDescription>
-              هر معیار از ۰ تا ۱۰۰ امتیاز دارد؛ امتیاز نهایی از میانگین وزن‌دار محاسبه می‌شود.
+              هر معیار از ۰ تا ۱۰۰ امتیاز دارد؛ امتیاز نهایی از میانگین وزن‌دار ۸ معیار محاسبه می‌شود.
             </CardDescription>
           </CardHeader>
           <CardContent className="space-y-5">
@@ -325,42 +361,60 @@ export default function ScoringPage() {
               />
             ) : scoreLoading ? (
               <div className="space-y-3">
-                {Array.from({ length: 6 }).map((_, i) => (
+                {Array.from({ length: 8 }).map((_, i) => (
                   <Skeleton key={i} className="h-10 w-full" />
                 ))}
               </div>
             ) : (
               <>
+                {selected.intelligence ? (
+                  <div className="rounded-lg border border-primary/25 bg-primary/5 p-3 text-xs leading-6">
+                    <span className="font-semibold text-primary">
+                      دسته‌بندی: {BUCKET_LABELS[selected.intelligence.bucket]}
+                    </span>
+                    {" — "}
+                    {selected.intelligence.reason}
+                  </div>
+                ) : null}
+
                 <div className="space-y-4">
-                  {CRITERIA.map((c) => (
-                    <div key={c.key} className="space-y-1.5">
-                      <div className="flex items-center justify-between gap-2">
-                        <Label htmlFor={`slider-${c.key}`}>
-                          {c.label} <span className="text-muted-foreground">({formatFa(c.weight)}٪)</span>
-                        </Label>
-                        <span className="text-sm font-semibold tabular-nums">{formatFa(scores[c.key])}</span>
+                  {CRITERIA.map((c) => {
+                    const isUnknown = unknownKeys.includes(c.key);
+                    return (
+                      <div key={c.key} className="space-y-1.5">
+                        <div className="flex items-center justify-between gap-2">
+                          <Label htmlFor={`slider-${c.key}`}>
+                            {c.label} <span className="text-muted-foreground">({formatFa(c.weight)}٪)</span>
+                            {isUnknown ? (
+                              <span className="mr-1 rounded-full border border-dashed px-1.5 py-0.5 text-[10px] text-muted-foreground">
+                                نامشخص
+                              </span>
+                            ) : null}
+                          </Label>
+                          <span className="text-sm font-semibold tabular-nums">{formatFa(scores[c.key])}</span>
+                        </div>
+                        <input
+                          id={`slider-${c.key}`}
+                          type="range"
+                          min={0}
+                          max={100}
+                          step={5}
+                          value={scores[c.key]}
+                          onChange={(e) =>
+                            setScores((prev) => ({ ...prev, [c.key]: Number(e.target.value) }))
+                          }
+                          className="h-2 w-full cursor-pointer accent-primary"
+                          aria-label={c.label}
+                        />
+                        {suggestion ? (
+                          <p className="text-xs leading-6 text-primary">
+                            پیشنهاد: {formatFa(suggestion[c.key].score)} — {suggestion[c.key].reason}
+                          </p>
+                        ) : null}
+                        <p className="text-xs text-muted-foreground">{c.hint}</p>
                       </div>
-                      <input
-                        id={`slider-${c.key}`}
-                        type="range"
-                        min={0}
-                        max={100}
-                        step={5}
-                        value={scores[c.key]}
-                        onChange={(e) =>
-                          setScores((prev) => ({ ...prev, [c.key]: Number(e.target.value) }))
-                        }
-                        className="h-2 w-full cursor-pointer accent-primary"
-                        aria-label={c.label}
-                      />
-                      {suggestion ? (
-                        <p className="text-xs leading-6 text-primary">
-                          پیشنهاد: {formatFa(suggestion[c.key].score)} — {suggestion[c.key].reason}
-                        </p>
-                      ) : null}
-                      <p className="text-xs text-muted-foreground">{c.hint}</p>
-                    </div>
-                  ))}
+                    );
+                  })}
                 </div>
 
                 <div className="grid gap-4 sm:grid-cols-2">
@@ -387,7 +441,7 @@ export default function ScoringPage() {
                     onClick={() => void suggestScores()}
                     disabled={suggesting}
                     className="h-11 flex-1 sm:flex-none"
-                    title="شش امتیاز پیشنهادی با دلیل هر معیار"
+                    title="هشت امتیاز پیشنهادی با دلیل هر معیار"
                   >
                     {suggesting ? (
                       <Loader2 className="size-4 animate-spin" aria-hidden="true" />
@@ -418,11 +472,48 @@ export default function ScoringPage() {
                         </p>
                       </div>
                     </div>
+
+                    {unknownKeys.length > 0 ? (
+                      <p className="rounded-lg border border-dashed bg-background px-3 py-2 text-xs leading-6 text-muted-foreground">
+                        {formatFa(unknownKeys.length)} معیار هنوز ارزیابی نشده و در امتیاز نهایی با مقدار خنثی ۵۰ لحاظ شده است:
+                        {" "}
+                        {unknownKeys
+                          .map((k) => CRITERIA.find((c) => c.key === k)?.label ?? k)
+                          .join("، ")}
+                        .
+                      </p>
+                    ) : null}
+
+                    {/* Three independent scores — never merged */}
+                    <div className="grid grid-cols-3 gap-2">
+                      {(
+                        [
+                          ["attractiveness", independent?.attractiveness],
+                          ["profileFit", independent?.profileFit],
+                          ["evidence", independent?.evidence],
+                        ] as const
+                      ).map(([key, value]) => (
+                        <div key={key} className="rounded-lg border bg-background p-2.5 text-center">
+                          <p className="text-[11px] text-muted-foreground">{INDEPENDENT_LABELS[key]}</p>
+                          <p className="mt-1 text-lg font-bold tabular-nums">
+                            {value === undefined ? "—" : formatFa(Math.round(value))}
+                          </p>
+                        </div>
+                      ))}
+                    </div>
+
                     <ul className="space-y-2">
                       {result.breakdown.map((b) => (
                         <li key={b.key} className="space-y-1">
                           <div className="flex items-center justify-between text-xs">
-                            <span className="font-medium">{b.label}</span>
+                            <span className="font-medium">
+                              {b.label}
+                              {b.unknown ? (
+                                <span className="mr-1 rounded-full border border-dashed px-1.5 text-[10px] text-muted-foreground">
+                                  نامشخص
+                                </span>
+                              ) : null}
+                            </span>
                             <span className="text-muted-foreground">
                               {formatFa(b.score)}/۱۰۰ — وزن {formatFa(b.weight)}٪ — سهم {formatFa(Math.round(b.contribution * 10) / 10)}
                             </span>

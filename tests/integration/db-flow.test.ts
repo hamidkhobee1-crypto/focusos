@@ -252,6 +252,6 @@ describe("reports", () => {
     expect(report.warnings.length).toBeGreaterThanOrEqual(0);
     expect(report.finance.hasTransactions).toBe(false);
     // scores are not part of report — scoring engine sanity:
-    expect(computeFinalScore({ revenue: 50, feasibility: 50, capital: 50, automation: 50, customerReach: 50, speed: 50 }).finalScore).toBe(50);
+    expect(computeFinalScore({ revenue: 50, problemIntensity: 50, technicalFeasibility: 50, lowCapital: 50, automation: 50, customerReach: 50, testSpeed: 50, competitiveEdge: 50 }).finalScore).toBe(50);
   });
 });

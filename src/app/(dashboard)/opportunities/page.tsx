@@ -1,0 +1,540 @@
+"use client";
+
+import * as React from "react";
+import { ExternalLink, Plus, Radar, RefreshCw, Trash2 } from "lucide-react";
+import { toast } from "sonner";
+import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import { Card, CardContent } from "@/components/ui/card";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
+import { Skeleton } from "@/components/ui/skeleton";
+import { Textarea } from "@/components/ui/textarea";
+import { ConfirmDialog } from "@/components/shared/confirm-dialog";
+import { EmptyState } from "@/components/shared/empty-state";
+import { PageHeader } from "@/components/shared/page-header";
+import { api } from "@/components/shared/api-client";
+import { formatDateTimeFa } from "@/components/shared/format";
+import type { Idea } from "@/components/shared/api-types";
+
+/* ── Honest-by-design: FocusOS crawls nothing. Every opportunity below was
+   recorded by the user (optionally with the source URL they saw themselves).
+   An empty list is shown as an explicit empty state, never fake data. ── */
+
+interface Opportunity {
+  id: string;
+  title: string;
+  description: string;
+  sourceUrl: string;
+  sourceType: string;
+  credibility: string;
+  pros: string; // JSON string[]
+  cons: string; // JSON string[]
+  suggestedAction: string;
+  relatedIdeaId: string | null;
+  status: string;
+  notes: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+const SOURCE_TYPE_LABELS: Record<string, string> = {
+  MANUAL: "ثبت دستی",
+  WEB: "وب",
+  NEWS: "خبر",
+  REPORT: "گزارش",
+  GITHUB: "گیت‌هاب",
+  PLATFORM: "پلتفرم",
+  PARTNERSHIP: "همکاری",
+  API: "API",
+};
+
+const CREDIBILITY_LABELS: Record<string, string> = {
+  HIGH: "قابلیت اعتماد بالا",
+  MEDIUM: "متوسط",
+  LOW: "کم",
+  UNKNOWN: "نامشخص",
+};
+
+const CREDIBILITY_TONE: Record<string, "default" | "secondary" | "destructive" | "outline"> = {
+  HIGH: "default",
+  MEDIUM: "secondary",
+  LOW: "destructive",
+  UNKNOWN: "outline",
+};
+
+const STATUS_LABELS: Record<string, string> = {
+  NEW: "جدید",
+  REVIEWING: "در بررسی",
+  ACTED: "اقدام شد",
+  DISMISSED: "کنار گذاشته شد",
+};
+
+function parseList(raw: string): string[] {
+  try {
+    const parsed: unknown = JSON.parse(raw);
+    return Array.isArray(parsed) ? parsed.filter((x): x is string => typeof x === "string") : [];
+  } catch {
+    return [];
+  }
+}
+
+interface OpportunityForm {
+  title: string;
+  description: string;
+  sourceUrl: string;
+  sourceType: string;
+  credibility: string;
+  prosInput: string;
+  consInput: string;
+  suggestedAction: string;
+  relatedIdeaId: string;
+  notes: string;
+  status: string;
+}
+
+const emptyForm: OpportunityForm = {
+  title: "",
+  description: "",
+  sourceUrl: "",
+  sourceType: "MANUAL",
+  credibility: "UNKNOWN",
+  prosInput: "",
+  consInput: "",
+  suggestedAction: "",
+  relatedIdeaId: "NONE",
+  notes: "",
+  status: "NEW",
+};
+
+function toForm(o: Opportunity): OpportunityForm {
+  return {
+    title: o.title,
+    description: o.description,
+    sourceUrl: o.sourceUrl,
+    sourceType: o.sourceType,
+    credibility: o.credibility,
+    prosInput: parseList(o.pros).join("، "),
+    consInput: parseList(o.cons).join("، "),
+    suggestedAction: o.suggestedAction,
+    relatedIdeaId: o.relatedIdeaId ?? "NONE",
+    notes: o.notes,
+    status: o.status,
+  };
+}
+
+export default function OpportunitiesPage() {
+  const [items, setItems] = React.useState<Opportunity[]>([]);
+  const [ideas, setIdeas] = React.useState<Idea[]>([]);
+  const [loading, setLoading] = React.useState(true);
+  const [statusFilter, setStatusFilter] = React.useState<string>("ALL");
+  const [formOpen, setFormOpen] = React.useState(false);
+  const [editingId, setEditingId] = React.useState<string | null>(null);
+  const [form, setForm] = React.useState<OpportunityForm>(emptyForm);
+  const [saving, setSaving] = React.useState(false);
+  const [deleteTarget, setDeleteTarget] = React.useState<Opportunity | null>(null);
+
+  const load = React.useCallback(async () => {
+    setLoading(true);
+    try {
+      const params = new URLSearchParams();
+      if (statusFilter !== "ALL") params.set("status", statusFilter);
+      const [opp, ideaRes] = await Promise.all([
+        api<{ opportunities: Opportunity[] }>(
+          `/api/opportunities${params.toString() ? `?${params.toString()}` : ""}`
+        ),
+        api<{ ideas: Idea[] }>("/api/ideas"),
+      ]);
+      setItems(Array.isArray(opp?.opportunities) ? opp.opportunities : []);
+      setIdeas(Array.isArray(ideaRes?.ideas) ? ideaRes.ideas : []);
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "خطای شبکه — دوباره تلاش کنید");
+    } finally {
+      setLoading(false);
+    }
+  }, [statusFilter]);
+
+  React.useEffect(() => {
+    void load();
+  }, [load]);
+
+  const openCreate = () => {
+    setEditingId(null);
+    setForm(emptyForm);
+    setFormOpen(true);
+  };
+
+  const openEdit = (o: Opportunity) => {
+    setEditingId(o.id);
+    setForm(toForm(o));
+    setFormOpen(true);
+  };
+
+  const save = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!form.title.trim()) {
+      toast.error("عنوان فرصت الزامی است.");
+      return;
+    }
+    const splitList = (s: string) =>
+      s
+        .split(/[،,\n]/)
+        .map((x) => x.trim())
+        .filter(Boolean)
+        .slice(0, 10);
+    const base = {
+      title: form.title.trim(),
+      description: form.description,
+      sourceUrl: form.sourceUrl.trim(),
+      sourceType: form.sourceType,
+      credibility: form.credibility,
+      pros: splitList(form.prosInput),
+      cons: splitList(form.consInput),
+      suggestedAction: form.suggestedAction,
+      relatedIdeaId: form.relatedIdeaId === "NONE" ? null : form.relatedIdeaId,
+      notes: form.notes,
+    };
+    setSaving(true);
+    try {
+      if (editingId) {
+        await api(`/api/opportunities/${editingId}`, {
+          method: "PATCH",
+          body: JSON.stringify({ ...base, status: form.status }),
+        });
+        toast.success("فرصت ذخیره شد");
+      } else {
+        await api("/api/opportunities", { method: "POST", body: JSON.stringify(base) });
+        toast.success("فرصت ثبت شد");
+      }
+      setFormOpen(false);
+      await load();
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "خطای شبکه — دوباره تلاش کنید");
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const confirmDelete = async () => {
+    if (!deleteTarget) return;
+    try {
+      await api(`/api/opportunities/${deleteTarget.id}`, { method: "DELETE" });
+      toast.success("فرصت حذف شد");
+      setDeleteTarget(null);
+      await load();
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "خطای شبکه — دوباره تلاش کنید");
+    }
+  };
+
+  const ideaTitle = (id: string | null) =>
+    id ? ideas.find((i) => i.id === id)?.title ?? null : null;
+
+  return (
+    <div className="space-y-6">
+      <PageHeader
+        title="رادار فرصت‌های درآمدی"
+        description="فرصت‌هایی که خودتان می‌بینید را با منبع و سطح اعتماد ثبت کنید؛ سیستم هرگز فرصت یا منبع جعلی نمی‌سازد."
+        actions={
+          <div className="flex gap-2">
+            <Button variant="outline" onClick={() => void load()} disabled={loading} className="h-11">
+              <RefreshCw className="size-4" aria-hidden="true" />
+              به‌روزرسانی
+            </Button>
+            <Button onClick={openCreate} className="h-11">
+              <Plus className="size-4" aria-hidden="true" />
+              فرصت جدید
+            </Button>
+          </div>
+        }
+      />
+
+      <div className="flex flex-col gap-3 sm:flex-row sm:items-center">
+        <Select value={statusFilter} onValueChange={setStatusFilter}>
+          <SelectTrigger className="w-full sm:w-48" aria-label="فیلتر وضعیت">
+            <SelectValue />
+          </SelectTrigger>
+          <SelectContent>
+            <SelectItem value="ALL">همه</SelectItem>
+            {Object.entries(STATUS_LABELS).map(([value, label]) => (
+              <SelectItem key={value} value={value}>
+                {label}
+              </SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
+        <p className="text-xs leading-6 text-muted-foreground">
+          سرویس جست‌وجوی وب در این نسخه فعال نیست؛ فرصت‌ها را دستی ثبت کنید یا از منبعی که خودتان دیده‌اید وارد کنید.
+        </p>
+      </div>
+
+      {loading ? (
+        <div className="space-y-3">
+          {Array.from({ length: 3 }).map((_, i) => (
+            <Skeleton key={i} className="h-28 w-full" />
+          ))}
+        </div>
+      ) : items.length === 0 ? (
+        <EmptyState
+          icon={Radar}
+          title="هنوز فرصتی ثبت نشده است"
+          hint="فرصت‌هایی که در وب، اخبار یا گفت‌وگوها می‌بینید را با منبع و سطح اعتماد ثبت کنید تا در تحلیل ایده‌ها استفاده شوند."
+          action={
+            <Button onClick={openCreate} className="h-11">
+              <Plus className="size-4" aria-hidden="true" />
+              ثبت اولین فرصت
+            </Button>
+          }
+        />
+      ) : (
+        <ul className="space-y-3">
+          {items.map((o) => {
+            const pros = parseList(o.pros);
+            const cons = parseList(o.cons);
+            const linked = ideaTitle(o.relatedIdeaId);
+            return (
+              <li key={o.id}>
+                <Card
+                  className="cursor-pointer py-0 transition-shadow hover:shadow-md"
+                  onClick={() => openEdit(o)}
+                >
+                  <CardContent className="space-y-2.5 p-4">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div className="flex min-w-0 flex-wrap items-center gap-2">
+                        <h2 className="truncate font-semibold">{o.title}</h2>
+                        <Badge variant="outline">{SOURCE_TYPE_LABELS[o.sourceType] ?? o.sourceType}</Badge>
+                        <Badge variant={CREDIBILITY_TONE[o.credibility] ?? "outline"}>
+                          {CREDIBILITY_LABELS[o.credibility] ?? o.credibility}
+                        </Badge>
+                        <Badge variant="secondary">{STATUS_LABELS[o.status] ?? o.status}</Badge>
+                      </div>
+                      <div className="flex shrink-0 gap-1" onClick={(e) => e.stopPropagation()}>
+                        {o.sourceUrl ? (
+                          <a
+                            href={o.sourceUrl}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="inline-flex size-9 items-center justify-center rounded-md hover:bg-accent/10"
+                            aria-label="مشاهده منبع"
+                          >
+                            <ExternalLink className="size-4" aria-hidden="true" />
+                          </a>
+                        ) : null}
+                        <Button
+                          variant="ghost"
+                          size="icon"
+                          className="text-destructive"
+                          onClick={() => setDeleteTarget(o)}
+                          aria-label={`حذف ${o.title}`}
+                        >
+                          <Trash2 className="size-4" aria-hidden="true" />
+                        </Button>
+                      </div>
+                    </div>
+                    {o.description ? (
+                      <p className="line-clamp-2 text-sm text-muted-foreground">{o.description}</p>
+                    ) : null}
+                    <div className="flex flex-wrap gap-x-6 gap-y-1 text-xs">
+                      {pros.length ? <span className="text-primary">امتیازها: {pros.join("، ")}</span> : null}
+                      {cons.length ? <span className="text-destructive">محدودیت‌ها: {cons.join("، ")}</span> : null}
+                    </div>
+                    {o.suggestedAction ? (
+                      <p className="text-xs text-muted-foreground">اقدام پیشنهادی: {o.suggestedAction}</p>
+                    ) : null}
+                    <p className="text-[11px] text-muted-foreground">
+                      {formatDateTimeFa(o.updatedAt, "Asia/Tehran")}
+                      {linked ? ` — مرتبط با ایده: ${linked}` : ""}
+                    </p>
+                  </CardContent>
+                </Card>
+              </li>
+            );
+          })}
+        </ul>
+      )}
+
+      {/* Create / edit dialog */}
+      <Dialog open={formOpen} onOpenChange={setFormOpen}>
+        <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-2xl">
+          <DialogHeader>
+            <DialogTitle>{editingId ? "ویرایش فرصت" : "ثبت فرصت جدید"}</DialogTitle>
+            <DialogDescription>
+              اگر منبع اینترنتی دارید آدرس را بنویسید؛ بدون منبع هم می‌توانید ثبت کنید (سطح اعتماد «نامشخص»).
+            </DialogDescription>
+          </DialogHeader>
+          <form onSubmit={save} className="space-y-4">
+            <div className="space-y-2">
+              <Label htmlFor="opp-title">عنوان</Label>
+              <Input
+                id="opp-title"
+                value={form.title}
+                onChange={(e) => setForm((p) => ({ ...p, title: e.target.value }))}
+                maxLength={200}
+                required
+              />
+            </div>
+            <div className="space-y-2">
+              <Label htmlFor="opp-description">توضیح</Label>
+              <Textarea
+                id="opp-description"
+                value={form.description}
+                onChange={(e) => setForm((p) => ({ ...p, description: e.target.value }))}
+                rows={3}
+              />
+            </div>
+            <div className="grid gap-4 sm:grid-cols-2">
+              <div className="space-y-2">
+                <Label htmlFor="opp-url">آدرس منبع (اختیاری)</Label>
+                <Input
+                  id="opp-url"
+                  value={form.sourceUrl}
+                  onChange={(e) => setForm((p) => ({ ...p, sourceUrl: e.target.value }))}
+                  placeholder="https://"
+                  dir="ltr"
+                  maxLength={2048}
+                />
+              </div>
+              <div className="space-y-2">
+                <Label htmlFor="opp-type">نوع منبع</Label>
+                <Select
+                  value={form.sourceType}
+                  onValueChange={(v) => setForm((p) => ({ ...p, sourceType: v }))}
+                >
+                  <SelectTrigger id="opp-type">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {Object.entries(SOURCE_TYPE_LABELS).map(([value, label]) => (
+                      <SelectItem key={value} value={value}>
+                        {label}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </div>
+              <div className="space-y-2">
+                <Label htmlFor="opp-cred">قابلیت اعتماد</Label>
+                <Select
+                  value={form.credibility}
+                  onValueChange={(v) => setForm((p) => ({ ...p, credibility: v }))}
+                >
+                  <SelectTrigger id="opp-cred">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {Object.entries(CREDIBILITY_LABELS).map(([value, label]) => (
+                      <SelectItem key={value} value={value}>
+                        {label}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </div>
+              {editingId ? (
+                <div className="space-y-2">
+                  <Label htmlFor="opp-status">وضعیت</Label>
+                  <Select value={form.status} onValueChange={(v) => setForm((p) => ({ ...p, status: v }))}>
+                    <SelectTrigger id="opp-status">
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      {Object.entries(STATUS_LABELS).map(([value, label]) => (
+                        <SelectItem key={value} value={value}>
+                          {label}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                </div>
+              ) : null}
+              <div className="space-y-2">
+                <Label htmlFor="opp-idea">مرتبط با ایده (اختیاری)</Label>
+                <Select
+                  value={form.relatedIdeaId}
+                  onValueChange={(v) => setForm((p) => ({ ...p, relatedIdeaId: v }))}
+                >
+                  <SelectTrigger id="opp-idea">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="NONE">بدون اتصال</SelectItem>
+                    {ideas.map((i) => (
+                      <SelectItem key={i.id} value={i.id}>
+                        {i.title}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </div>
+              <div className="space-y-2">
+                <Label htmlFor="opp-pros">امتیازها (با ، جدا کنید)</Label>
+                <Textarea
+                  id="opp-pros"
+                  value={form.prosInput}
+                  onChange={(e) => setForm((p) => ({ ...p, prosInput: e.target.value }))}
+                  rows={2}
+                />
+              </div>
+              <div className="space-y-2">
+                <Label htmlFor="opp-cons">محدودیت‌ها (با ، جدا کنید)</Label>
+                <Textarea
+                  id="opp-cons"
+                  value={form.consInput}
+                  onChange={(e) => setForm((p) => ({ ...p, consInput: e.target.value }))}
+                  rows={2}
+                />
+              </div>
+            </div>
+            <div className="space-y-2">
+              <Label htmlFor="opp-action">اقدام پیشنهادی</Label>
+              <Input
+                id="opp-action"
+                value={form.suggestedAction}
+                onChange={(e) => setForm((p) => ({ ...p, suggestedAction: e.target.value }))}
+                maxLength={1000}
+              />
+            </div>
+            <div className="space-y-2">
+              <Label htmlFor="opp-notes">یادداشت</Label>
+              <Textarea
+                id="opp-notes"
+                value={form.notes}
+                onChange={(e) => setForm((p) => ({ ...p, notes: e.target.value }))}
+                rows={2}
+              />
+            </div>
+            <DialogFooter>
+              <Button type="submit" disabled={saving} className="h-11">
+                ذخیره
+              </Button>
+            </DialogFooter>
+          </form>
+        </DialogContent>
+      </Dialog>
+
+      <ConfirmDialog
+        open={deleteTarget !== null}
+        onOpenChange={(open) => !open && setDeleteTarget(null)}
+        title="حذف فرصت"
+        description={`«${deleteTarget?.title ?? ""}» حذف شود؟ این عمل بازگشت‌پذیر نیست.`}
+        confirmLabel="حذف"
+        onConfirm={confirmDelete}
+      />
+    </div>
+  );
+}

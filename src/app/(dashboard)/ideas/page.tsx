@@ -49,6 +49,7 @@ import { ApiClientError, api } from "@/components/shared/api-client";
 import { useDebouncedValue } from "@/hooks/use-debounced-value";
 import { formatFa } from "@/components/shared/format";
 import type { Idea, ResearchLink, SimilarIdea } from "@/components/shared/api-types";
+import { BUCKET_LABELS } from "@/components/shared/scoring-criteria";
 import { VoiceGuide } from "@/components/shared/voice-guide";
 import { IDEA_CATEGORIES, type IdeaAutofill } from "@/lib/ai/helpers";
 
@@ -92,6 +93,43 @@ interface IdeaFormState {
   tagsInput: string;
   links: ResearchLink[];
 }
+
+/** AI intake proposal — everything here is EXTRACTED until user-confirmed. */
+interface IntakeProposal {
+  title: string;
+  description: string;
+  problem: string;
+  targetCustomer: string;
+  revenueModel: string;
+  capitalNotes: string;
+  difficultyNotes: string;
+  riskNotes: string;
+  category: string;
+  tags: string[];
+  unknowns: string[];
+  questions: string[];
+  confidence: number;
+}
+
+const INTAKE_FIELD_LABELS: { key: keyof Omit<IntakeProposal, "tags" | "unknowns" | "questions" | "confidence">; label: string }[] = [
+  { key: "description", label: "توضیح" },
+  { key: "problem", label: "مسئله" },
+  { key: "targetCustomer", label: "مشتری هدف" },
+  { key: "revenueModel", label: "مدل درآمد" },
+  { key: "capitalNotes", label: "سرمایه لازم" },
+  { key: "difficultyNotes", label: "سخت‌ترین بخش اجرا" },
+  { key: "riskNotes", label: "ریسک‌ها" },
+  { key: "category", label: "دسته‌بندی" },
+];
+
+const UNKNOWN_LABELS: Record<string, string> = {
+  problem: "مسئله",
+  targetCustomer: "مشتری هدف",
+  revenueModel: "مدل درآمد",
+  capital: "سرمایه",
+  risk: "ریسک",
+  difficulty: "دشواری اجرا",
+};
 
 const emptyForm: IdeaFormState = {
   title: "",
@@ -140,6 +178,15 @@ export default function IdeasPage() {
   const [autofilling, setAutofilling] = React.useState(false);
   const [autofilled, setAutofilled] = React.useState<ReadonlySet<string>>(new Set());
 
+  // ── Smart Intake: one sentence → AI proposal → user review → save ──
+  const [intakeOpen, setIntakeOpen] = React.useState(false);
+  const [intakeSentence, setIntakeSentence] = React.useState("");
+  const [intakeLoading, setIntakeLoading] = React.useState(false);
+  const [intake, setIntake] = React.useState<{ proposal: IntakeProposal; similarIdeas: SimilarIdea[] } | null>(null);
+  const [intakeConfirmed, setIntakeConfirmed] = React.useState<ReadonlySet<string>>(new Set());
+  const [intakeAnswers, setIntakeAnswers] = React.useState<Record<string, string>>({});
+  const [intakeSaving, setIntakeSaving] = React.useState(false);
+
   const load = React.useCallback(async () => {
     setLoading(true);
     try {
@@ -181,6 +228,91 @@ export default function IdeasPage() {
     setEditingId(null);
     setForm(emptyForm);
     setFormOpen(true);
+  };
+
+  const openIntake = () => {
+    setIntake(null);
+    setIntakeConfirmed(new Set());
+    setIntakeAnswers({});
+    setIntakeOpen(true);
+  };
+
+  /** Step 1 of Smart Intake: extract a full profile from ONE sentence.
+   *  Nothing is saved — the dialog shows everything for review. */
+  const extractIntake = async () => {
+    const sentence = intakeSentence.trim();
+    if (sentence.length < 10 || intakeLoading) return;
+    setIntakeLoading(true);
+    try {
+      const res = await api<{ proposal: IntakeProposal; similarIdeas: SimilarIdea[]; provenance: string }>(
+        "/api/ideas/intake",
+        { method: "POST", body: JSON.stringify({ sentence }) }
+      );
+      setIntake({ proposal: res.proposal, similarIdeas: res.similarIdeas ?? [] });
+      // Fields marked as unknown by the model start UNCONFIRMED; concrete ones
+      // start confirmed ONLY if the user confirms them explicitly below.
+      setIntakeConfirmed(new Set());
+      toast.info(
+        `استخراج انجام شد (اطمینان مدل: ${formatFa(res.proposal.confidence)}٪) — قبل از ثبت، هر فیلد را مرور و تأیید کنید.`
+      );
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "خطای شبکه — دوباره تلاش کنید");
+    } finally {
+      setIntakeLoading(false);
+    }
+  };
+
+  const toggleIntakeField = (key: string) => {
+    setIntakeConfirmed((prev) => {
+      const next = new Set(prev);
+      if (next.has(key)) next.delete(key);
+      else next.add(key);
+      return next;
+    });
+  };
+
+  /** Step 2: save ONLY after explicit review. Fields stay EXTRACTED in the
+   *  provenance ledger unless the user confirmed/edited them here. */
+  const saveIntake = async () => {
+    if (!intake || intakeSaving) return;
+    const p = intake.proposal;
+    const qa = Object.entries(intakeAnswers)
+      .filter(([, v]) => v.trim())
+      .map(([k, v]) => `پرسش: ${k} — پاسخ شما: ${v.trim()}`);
+    const confirmed = new Set(intakeConfirmed);
+    for (const key of Object.keys(intakeAnswers)) {
+      if (intakeAnswers[key]?.trim()) confirmed.add("description");
+    }
+    setIntakeSaving(true);
+    try {
+      const res = await api<{ idea: Idea; similarIdeas: SimilarIdea[] }>("/api/ideas", {
+        method: "POST",
+        body: JSON.stringify({
+          title: p.title,
+          description: qa.length ? `${p.description}\n${qa.join("\n")}` : p.description,
+          problem: p.problem,
+          targetCustomer: p.targetCustomer,
+          revenueModel: p.revenueModel,
+          capitalNotes: p.capitalNotes,
+          difficultyNotes: p.difficultyNotes,
+          riskNotes: p.riskNotes,
+          category: p.category,
+          tags: p.tags,
+          researchLinks: [],
+          intakeSource: "AI_INTAKE",
+          confirmedFields: Array.from(confirmed),
+        }),
+      });
+      toast.success("ایده با ثبت منبع‌شناسی ذخیره شد — فیلدهای تأییدنشده با برچسب «استخراج‌شده» ثبت شده‌اند.");
+      setIntakeOpen(false);
+      setIntakeSentence("");
+      setSimilarIdeas(res.similarIdeas ?? []);
+      await load();
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "خطای شبکه — دوباره تلاش کنید");
+    } finally {
+      setIntakeSaving(false);
+    }
   };
 
   const openEdit = React.useCallback((idea: Idea) => {
@@ -340,6 +472,10 @@ export default function IdeasPage() {
               <RefreshCw className="size-4" aria-hidden="true" />
               به‌روزرسانی
             </Button>
+            <Button variant="outline" onClick={openIntake} className="h-11">
+              <Sparkles className="size-4 text-primary" aria-hidden="true" />
+              دریافت هوشمند
+            </Button>
             <Button onClick={openCreate} className="h-11">
               <Plus className="size-4" aria-hidden="true" />
               ایده جدید
@@ -489,6 +625,25 @@ export default function IdeasPage() {
                             <Badge variant="secondary">امتیاز: {formatFa(Math.round(idea.score.finalScore * 10) / 10)}</Badge>
                           ) : null}
                           {idea.category ? <Badge variant="outline">{idea.category}</Badge> : null}
+                          {idea.intelligence ? (
+                            <Badge
+                              variant="outline"
+                              className={
+                                idea.intelligence.bucket === "EXECUTE_FIRST"
+                                  ? "border-primary/40 text-primary"
+                                  : idea.intelligence.bucket === "HIGH_RISK"
+                                    ? "border-destructive/40 text-destructive"
+                                    : "text-muted-foreground"
+                              }
+                            >
+                              {BUCKET_LABELS[idea.intelligence.bucket]}
+                            </Badge>
+                          ) : null}
+                          {idea.intelligence && idea.intelligence.unknownCriteria.length > 0 ? (
+                            <Badge variant="outline" className="border-dashed text-muted-foreground">
+                              {formatFa(idea.intelligence.unknownCriteria.length)} معیار نامشخص
+                            </Badge>
+                          ) : null}
                         </div>
                         {idea.description ? (
                           <p className="line-clamp-2 text-sm text-muted-foreground">{idea.description}</p>
@@ -545,6 +700,152 @@ export default function IdeasPage() {
           })}
         </ul>
       )}
+
+      {/* Smart Intake: one sentence → review → save with provenance */}
+      <Dialog open={intakeOpen} onOpenChange={setIntakeOpen}>
+        <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-2xl">
+          <DialogHeader>
+            <DialogTitle>دریافت هوشمند ایده</DialogTitle>
+            <DialogDescription>
+              فقط یک جمله طبیعی بنویسید؛ هوش مصنوعی پروفایل ایده را استخراج می‌کند. هیچ چیزی بدون مرور و تأیید شما ذخیره نمی‌شود.
+            </DialogDescription>
+          </DialogHeader>
+
+          {!intake ? (
+            <div className="space-y-3">
+              <Label htmlFor="intake-sentence">جمله‌ی ایده</Label>
+              <Textarea
+                id="intake-sentence"
+                value={intakeSentence}
+                onChange={(e) => setIntakeSentence(e.target.value)}
+                rows={3}
+                placeholder="مثلاً: می‌خواهم یک وب‌سایت فروش صنایع‌دستی ایرانی راه بیندازم که کمیسیون از فروش می‌گیرد"
+                aria-label="جمله‌ی ایده"
+              />
+              <Button
+                onClick={() => void extractIntake()}
+                disabled={intakeLoading || intakeSentence.trim().length < 10}
+                className="h-11 w-full"
+              >
+                {intakeLoading ? (
+                  <Loader2 className="size-4 animate-spin" aria-hidden="true" />
+                ) : (
+                  <Sparkles className="size-4 text-primary" aria-hidden="true" />
+                )}
+                استخراج پروفایل ایده
+              </Button>
+            </div>
+          ) : (
+            <div className="space-y-4">
+              <div className="flex flex-wrap items-center gap-2">
+                <Badge variant="secondary">اطمینان مدل: {formatFa(intake.proposal.confidence)}٪</Badge>
+                <Badge variant="outline" className="text-muted-foreground">منبع: استخراج‌شده توسط هوش مصنوعی</Badge>
+                <span className="text-xs text-muted-foreground">— تحلیل هوش مصنوعی مدرک بازار نیست</span>
+              </div>
+
+              {intake.similarIdeas.length > 0 ? (
+                <div className="rounded-lg border border-accent/60 bg-accent/10 p-3 text-sm">
+                  <p className="flex items-center gap-2 font-medium">
+                    <TriangleAlert className="size-4 text-accent-foreground" aria-hidden="true" />
+                    ایده‌های مشابه از قبل دارید — شاید ادغام بهتر باشد:
+                  </p>
+                  <ul className="mt-2 space-y-1">
+                    {intake.similarIdeas.map((s) => (
+                      <li key={s.id} className="flex items-center justify-between gap-2">
+                        <span className="truncate">{s.title}</span>
+                        <Badge variant="outline">{formatFa(Math.round((s.similarity <= 1 ? s.similarity : s.similarity / 100) * 100))}٪</Badge>
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              ) : null}
+
+              {intake.proposal.unknowns.length > 0 ? (
+                <div className="rounded-lg border border-dashed bg-muted/40 p-3 text-sm">
+                  <p className="font-medium">از جمله‌ی شما معلوم نشد:</p>
+                  <p className="mt-1 text-muted-foreground">
+                    {intake.proposal.unknowns.map((u) => UNKNOWN_LABELS[u] ?? u).join("، ")}
+                  </p>
+                </div>
+              ) : null}
+
+              <div className="space-y-2">
+                {INTAKE_FIELD_LABELS.map((f) => {
+                  const confirmed = intakeConfirmed.has(f.key);
+                  return (
+                    <div key={f.key} className="rounded-lg border p-3">
+                      <div className="flex items-center justify-between gap-2">
+                        <Label className="text-sm font-semibold">{f.label}</Label>
+                        <label className="flex cursor-pointer items-center gap-1.5 text-xs text-muted-foreground">
+                          <input
+                            type="checkbox"
+                            checked={confirmed}
+                            onChange={() => toggleIntakeField(f.key)}
+                            className="size-4 accent-primary"
+                            aria-label={`تأیید فیلد ${f.label}`}
+                          />
+                          {confirmed ? "تأیید کردم" : "تأیید"}
+                        </label>
+                      </div>
+                      <p className="mt-1.5 text-sm leading-7 text-foreground/90">{intake.proposal[f.key]}</p>
+                    </div>
+                  );
+                })}
+                <div className="rounded-lg border p-3">
+                  <div className="flex items-center justify-between gap-2">
+                    <Label className="text-sm font-semibold">برچسب‌ها</Label>
+                    <label className="flex cursor-pointer items-center gap-1.5 text-xs text-muted-foreground">
+                      <input
+                        type="checkbox"
+                        checked={intakeConfirmed.has("tags")}
+                        onChange={() => toggleIntakeField("tags")}
+                        className="size-4 accent-primary"
+                        aria-label="تأیید برچسب‌ها"
+                      />
+                      {intakeConfirmed.has("tags") ? "تأیید کردم" : "تأیید"}
+                    </label>
+                  </div>
+                  <div className="mt-2 flex flex-wrap gap-1.5">
+                    {intake.proposal.tags.map((t) => (
+                      <Badge key={t} variant="outline">{t}</Badge>
+                    ))}
+                  </div>
+                </div>
+              </div>
+
+              {intake.proposal.questions.length > 0 ? (
+                <div className="space-y-3 rounded-lg border bg-muted/30 p-3">
+                  <p className="text-sm font-medium">فقط سؤال‌هایی که جوابشان تحلیل را عوض می‌کند:</p>
+                  {intake.proposal.questions.map((q) => (
+                    <div key={q} className="space-y-1.5">
+                      <Label className="text-xs">{q}</Label>
+                      <Textarea
+                        value={intakeAnswers[q] ?? ""}
+                        onChange={(e) => setIntakeAnswers((prev) => ({ ...prev, [q]: e.target.value }))}
+                        rows={2}
+                        placeholder="اگر جواب می‌دانید بنویسید؛ خالی هم می‌توانید ثبت کنید"
+                      />
+                    </div>
+                  ))}
+                </div>
+              ) : null}
+
+              <p className="text-xs leading-6 text-muted-foreground">
+                فیلدهایی که تأیید نکنید با برچسب «استخراج‌شده» ثبت می‌شوند تا بعداً مشخص باشد چه چیزی تأیید شما را ندارد.
+              </p>
+              <div className="flex gap-2">
+                <Button onClick={() => void saveIntake()} disabled={intakeSaving} className="h-11 flex-1">
+                  {intakeSaving ? <Loader2 className="size-4 animate-spin" aria-hidden="true" /> : <Plus className="size-4" aria-hidden="true" />}
+                  ثبت در صندوق ایده‌ها
+                </Button>
+                <Button variant="outline" onClick={() => setIntake(null)} className="h-11">
+                  جمله‌ی دیگر
+                </Button>
+              </div>
+            </div>
+          )}
+        </DialogContent>
+      </Dialog>
 
       {/* Create / edit dialog */}
       <Dialog open={formOpen} onOpenChange={setFormOpen}>

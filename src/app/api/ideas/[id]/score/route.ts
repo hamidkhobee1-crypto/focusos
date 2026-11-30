@@ -1,14 +1,24 @@
-// GET/PUT /api/ideas/[id]/score — read or upsert the manual weighted idea score.
+// GET/PUT /api/ideas/[id]/score — read or upsert the weighted idea score (v2).
+//
+// v2: 8 weighted criteria + three INDEPENDENT scores (attractiveness /
+// profile-fit / evidence). The evidence score is computed SERVER-SIDE from the
+// user's own recorded data (research links, experiments, evidence items,
+// user-confirmed fields) — never from AI opinions. Missing criteria (legacy
+// payloads) default to neutral 50 and are reported in unknownCriteria.
 
 import { ApiError, jsonOk, withApi } from "@/lib/api/response";
 import { clientIp } from "@/lib/api/origin";
 import { ideaScoreSchema } from "@/lib/validation/schemas";
 import { writeAudit } from "@/lib/audit";
-import { computeFinalScore } from "@/modules/scoring/engine";
+import {
+  computeFinalScore,
+  computeIndependentScores,
+  type CriterionKey,
+} from "@/modules/scoring/engine";
 import { db } from "@/lib/db";
 
 export const GET = withApi<{ id: string }>({ auth: true }, async ({ params, user }) => {
-  if (!user) throw new ApiError(401, "UNAUTHORIZED", "برای این عملیات باید وارد سیستم شوید.");
+  if (!user) throw new ApiError(401, "UNAUTHORIZED", "برای این عملیات باید وارد شوید.");
   const { id } = params;
   const owned = await db.idea.findFirst({ where: { id, userId: user.id }, select: { id: true } });
   if (!owned) throw new ApiError(404, "IDEA_NOT_FOUND", "ایده یافت نشد.");
@@ -16,27 +26,111 @@ export const GET = withApi<{ id: string }>({ auth: true }, async ({ params, user
   return jsonOk({ score: score ?? null });
 });
 
+function parseJsonArray(raw: string): string[] {
+  try {
+    const parsed: unknown = JSON.parse(raw);
+    return Array.isArray(parsed) ? parsed.filter((x): x is string => typeof x === "string") : [];
+  } catch {
+    return [];
+  }
+}
+
 export const PUT = withApi<{ id: string }>({ auth: true }, async ({ req, params, user }) => {
-  if (!user) throw new ApiError(401, "UNAUTHORIZED", "برای این عملیات باید وارد سیستم شوید.");
+  if (!user) throw new ApiError(401, "UNAUTHORIZED", "برای این عملیات باید وارد شوید.");
   const { id } = params;
   const body = ideaScoreSchema.parse(await req.json());
-  const owned = await db.idea.findFirst({ where: { id, userId: user.id }, select: { id: true } });
-  if (!owned) throw new ApiError(404, "IDEA_NOT_FOUND", "ایده یافت نشد.");
-  const { finalScore, breakdown } = computeFinalScore({
-    revenue: body.revenue,
-    feasibility: body.feasibility,
-    capital: body.capital,
-    automation: body.automation,
-    customerReach: body.customerReach,
-    speed: body.speed,
+  const idea = await db.idea.findFirst({
+    where: { id, userId: user.id },
+    select: { id: true, researchLinks: true, fieldSources: true },
   });
+  if (!idea) throw new ApiError(404, "IDEA_NOT_FOUND", "ایده یافت نشد.");
+
+  // Evidence context — strictly the user's own recorded material.
+  const researchLinkCount = parseJsonArray(idea.researchLinks).length;
+  const fieldSources = (() => {
+    try {
+      const parsed: unknown = JSON.parse(idea.fieldSources || "{}");
+      if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
+        return parsed as Record<string, string>;
+      }
+    } catch {
+      /* default {} */
+    }
+    return {} as Record<string, string>;
+  })();
+  const confirmedFieldCount = Object.values(fieldSources).filter((v) => v === "USER_CONFIRMED" || v === "USER_EDITED").length;
+
+  const projects = await db.project.findMany({
+    where: { ideaId: id, userId: user.id },
+    select: { id: true },
+  });
+  const projectIds = projects.map((p) => p.id);
+  const [experiments, evidenceCount] = await Promise.all([
+    projectIds.length
+      ? db.experiment.findMany({
+          where: { userId: user.id, projectId: { in: projectIds } },
+          select: { result: true, status: true },
+        })
+      : Promise.resolve([] as Array<{ result: string; status: string }>),
+    projectIds.length
+      ? db.evidence.count({ where: { userId: user.id, projectId: { in: projectIds } } })
+      : Promise.resolve(0),
+  ]);
+  const settled = experiments.find((e) => e.status === "DONE" && e.result);
+  const experimentResult = settled
+    ? (settled.result === "CONFIRMED" ? "VALIDATED" : settled.result === "REJECTED" ? "REJECTED" : "UNDETERMINED")
+    : "NONE";
+
+  const unknownCriteria = body.unknownCriteria.filter((k): k is CriterionKey =>
+    (["revenue", "problemIntensity", "technicalFeasibility", "lowCapital", "automation", "customerReach", "testSpeed", "competitiveEdge"] as const).includes(k as CriterionKey)
+  );
+  const { finalScore, breakdown } = computeFinalScore(
+    {
+      revenue: body.revenue,
+      problemIntensity: body.problemIntensity,
+      technicalFeasibility: body.technicalFeasibility,
+      lowCapital: body.lowCapital,
+      automation: body.automation,
+      customerReach: body.customerReach,
+      testSpeed: body.testSpeed,
+      competitiveEdge: body.competitiveEdge,
+    },
+    unknownCriteria
+  );
+  const independent = computeIndependentScores(
+    {
+      revenue: body.revenue,
+      problemIntensity: body.problemIntensity,
+      technicalFeasibility: body.technicalFeasibility,
+      lowCapital: body.lowCapital,
+      automation: body.automation,
+      customerReach: body.customerReach,
+      testSpeed: body.testSpeed,
+      competitiveEdge: body.competitiveEdge,
+    },
+    {
+      researchLinkCount,
+      experimentResult,
+      evidenceCount,
+      confirmedFieldCount,
+      source: "MANUAL",
+    },
+    unknownCriteria
+  );
+
   const data = {
     revenue: body.revenue,
-    feasibility: body.feasibility,
-    capital: body.capital,
+    problemIntensity: body.problemIntensity,
+    technicalFeasibility: body.technicalFeasibility,
+    lowCapital: body.lowCapital,
     automation: body.automation,
     customerReach: body.customerReach,
-    speed: body.speed,
+    testSpeed: body.testSpeed,
+    competitiveEdge: body.competitiveEdge,
+    unknownCriteria: JSON.stringify(unknownCriteria),
+    attractivenessScore: independent.attractiveness,
+    profileFitScore: independent.profileFit,
+    evidenceScore: independent.evidence,
     strengths: body.strengths,
     weaknesses: body.weaknesses,
     costEstimate: body.costEstimate,
@@ -59,8 +153,8 @@ export const PUT = withApi<{ id: string }>({ auth: true }, async ({ req, params,
     action: "idea.score_updated",
     entity: "IdeaScore",
     entityId: score.id,
-    meta: { finalScore },
+    meta: { finalScore, unknownCriteria },
     ip: clientIp(req),
   });
-  return jsonOk({ score, breakdown, finalScore });
+  return jsonOk({ score, breakdown, finalScore, independent, unknownCriteria });
 });

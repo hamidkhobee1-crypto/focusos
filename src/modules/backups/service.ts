@@ -38,6 +38,7 @@ const DIRECT_COLLECTIONS = [
   "financialTransactions",
   "decisions",
   "weeklyReviews",
+  "opportunities",
 ] as const;
 
 const INDIRECT_COLLECTIONS = ["taskDependencies", "dailyPlanItems"] as const;
@@ -62,6 +63,7 @@ const DELEGATES: Record<string, string> = {
   financialTransactions: "financialTransaction",
   decisions: "decision",
   weeklyReviews: "weeklyReview",
+  opportunities: "opportunity",
 };
 
 type Delegate = {
@@ -195,7 +197,7 @@ function isRow(value: unknown): value is Record<string, unknown> {
 const DATE_FIELDS = new Set([
   "createdAt", "updatedAt", "dueDate", "startDate", "completedAt", "startedAt",
   "endedAt", "reviewDeadline", "activatedAt", "evaluateAt", "reviewedAt",
-  "targetDate", "occurredAt",
+  "targetDate", "occurredAt", "intakeConfirmedAt", "profileCompletedAt",
 ]);
 
 /** JSON turns Date fields into ISO strings — Prisma createMany needs Date objects. */

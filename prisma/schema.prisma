@@ -41,6 +41,7 @@ model User {
   backups               BackupRecord[]
   integrations          Integration[]
   weeklyReviews         WeeklyReview[]
+  opportunities         Opportunity[]
   projectGoals          ProjectGoal[]
   projectMilestones     ProjectMilestone[]
   projectPhases         ProjectPhase[]
@@ -57,6 +58,19 @@ model UserSettings {
   currency              String   @default("IRR")
   aiProvider            String?  // e.g. "openai" | "anthropic" | null = disabled (V5)
   aiMonthlyRequestCap   Int      @default(0) // 0 = AI disabled
+  // ── Personal Operating Profile (feeds idea analysis & recommendations) ──
+  // Empty/0/UNKNOWN = honest "not provided yet", never fabricated.
+  skills                String   @default("[]") // JSON string[]
+  weeklyFreeHours       Int      @default(0) // 0 = unknown
+  budgetCap             Int      @default(0) // minor currency units, 0 = unknown
+  devices               String   @default("")
+  experienceLevel       String   @default("UNKNOWN") // BEGINNER | INTERMEDIATE | EXPERIENCED | EXPERT | UNKNOWN
+  projectPreferences    String   @default("")
+  automationLevel       String   @default("UNKNOWN") // LOW | MEDIUM | HIGH | UNKNOWN
+  constraints           String   @default("") // time & technical constraints
+  shortTermGoals        String   @default("")
+  longTermGoals         String   @default("")
+  profileCompletedAt    DateTime? // set when the user explicitly saves the profile
   createdAt             DateTime @default(now())
   updatedAt             DateTime @updatedAt
 
@@ -80,6 +94,10 @@ model Idea {
   category             String   @default("")
   tags                 String   @default("[]") // JSON: string[]
   status               String   @default("BACKLOG") // BACKLOG | ARCHIVED
+  // Provenance of the saved fields — AI extraction ≠ user confirmation.
+  intakeSource         String   @default("MANUAL") // MANUAL | AI_INTAKE
+  fieldSources         String   @default("{}") // JSON: {field: EXTRACTED|USER_CONFIRMED|USER_EDITED|UNKNOWN}
+  intakeConfirmedAt    DateTime?
   createdAt            DateTime @default(now())
   updatedAt            DateTime @updatedAt
 
@@ -95,12 +113,22 @@ model IdeaScore {
   id                 String   @id @default(cuid())
   ideaId             String   @unique
   userId             String
+  // ── 8 weighted criteria (v2, sum of weights = 100) ──
   revenue            Int // 0..100
-  feasibility        Int
-  capital            Int // higher = less capital needed
+  problemIntensity   Int
+  technicalFeasibility Int
+  lowCapital         Int // higher = less capital needed
   automation         Int
   customerReach      Int // higher = easier to reach customers
-  speed              Int // higher = faster time-to-result
+  testSpeed          Int // higher = faster to test
+  competitiveEdge    Int
+  // Criteria that could not be assessed (migrated rows / missing data) —
+  // listed here instead of silently pretending they were scored.
+  unknownCriteria    String   @default("[]") // JSON: CriterionKey[]
+  // ── Three independent scores (computed server-side, never merged) ──
+  attractivenessScore Float    @default(0)
+  profileFitScore     Float    @default(0)
+  evidenceScore       Float    @default(0)
   finalScore         Float
   strengths          String   @default("")
   weaknesses         String   @default("")
@@ -111,7 +139,7 @@ model IdeaScore {
   risks              String   @default("")
   nextResearchAction String   @default("")
   rationale          String   @default("")
-  source             String   @default("MANUAL") // MANUAL | AI (AI is advisory only, never evidence)
+  source             String   @default("MANUAL") // MANUAL | AI_SUGGESTED_EDITED | MIGRATED (AI is advisory only, never evidence)
   createdAt          DateTime @default(now())
   updatedAt          DateTime @updatedAt
 
@@ -434,6 +462,7 @@ model FinancialTransaction {
   evidenceId  String?
   type        String // INCOME | EXPENSE
   status      String   @default("COMPLETED") // PENDING | COMPLETED
+  kind        String   @default("ACTUAL") // ACTUAL | ESTIMATED | POTENTIAL — strict six-way separation
   amount      Int // minor currency units (integer)
   currency    String   @default("IRR")
   category    String   @default("")
@@ -543,6 +572,28 @@ model Integration {
   user User @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@index([userId])
+}
+
+model Opportunity {
+  id              String   @id @default(cuid())
+  userId          String
+  title           String
+  description     String   @default("")
+  sourceUrl       String   @default("") // empty for manual entries — never fabricated
+  sourceType      String   @default("MANUAL") // MANUAL | WEB | NEWS | REPORT | GITHUB | PLATFORM | PARTNERSHIP | API
+  credibility     String   @default("UNKNOWN") // HIGH | MEDIUM | LOW | UNKNOWN
+  pros            String   @default("[]") // JSON string[]
+  cons            String   @default("[]") // JSON string[]
+  suggestedAction String   @default("")
+  relatedIdeaId   String?
+  status          String   @default("NEW") // NEW | REVIEWING | ACTED | DISMISSED
+  notes           String   @default("")
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, status])
 }
 
 model WeeklyReview {

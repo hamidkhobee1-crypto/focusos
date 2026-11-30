@@ -27,6 +27,18 @@ export const PATCH = withApi({ auth: true }, async ({ req, user }) => {
     ...(body.timezone !== undefined ? { timezone: body.timezone } : {}),
     ...(body.dailyCapacityMinutes !== undefined ? { dailyCapacityMinutes: body.dailyCapacityMinutes } : {}),
     ...(body.currency !== undefined ? { currency: body.currency } : {}),
+    // ── Personal Operating Profile ──
+    ...(body.skills !== undefined ? { skills: JSON.stringify(body.skills) } : {}),
+    ...(body.weeklyFreeHours !== undefined ? { weeklyFreeHours: body.weeklyFreeHours } : {}),
+    ...(body.budgetCap !== undefined ? { budgetCap: body.budgetCap } : {}),
+    ...(body.devices !== undefined ? { devices: body.devices } : {}),
+    ...(body.experienceLevel !== undefined ? { experienceLevel: body.experienceLevel } : {}),
+    ...(body.projectPreferences !== undefined ? { projectPreferences: body.projectPreferences } : {}),
+    ...(body.automationLevel !== undefined ? { automationLevel: body.automationLevel } : {}),
+    ...(body.constraints !== undefined ? { constraints: body.constraints } : {}),
+    ...(body.shortTermGoals !== undefined ? { shortTermGoals: body.shortTermGoals } : {}),
+    ...(body.longTermGoals !== undefined ? { longTermGoals: body.longTermGoals } : {}),
+    ...(body.markProfileComplete ? { profileCompletedAt: new Date() } : {}),
   };
   const settings = await db.userSettings.upsert({
     where: { userId: user.id },
@@ -35,7 +47,7 @@ export const PATCH = withApi({ auth: true }, async ({ req, user }) => {
   });
   await writeAudit({
     userId: user.id,
-    action: "settings.updated",
+    action: body.markProfileComplete ? "profile.saved" : "settings.updated",
     entity: "UserSettings",
     entityId: settings.id,
     ip: clientIp(req),

@@ -17,6 +17,18 @@ export interface SettingsDto {
   timezone: string;
   dailyCapacityMinutes: number;
   currency: string;
+  // Personal Operating Profile (0/empty/UNKNOWN = not provided yet)
+  skills?: string; // JSON string[]
+  weeklyFreeHours?: number;
+  budgetCap?: number;
+  devices?: string;
+  experienceLevel?: string;
+  projectPreferences?: string;
+  automationLevel?: string;
+  constraints?: string;
+  shortTermGoals?: string;
+  longTermGoals?: string;
+  profileCompletedAt?: string | null;
 }
 
 export interface MeDto {
@@ -50,9 +62,26 @@ export interface Idea {
   category: string;
   tags: string | string[];
   status: "BACKLOG" | "ARCHIVED";
+  intakeSource?: "MANUAL" | "AI_INTAKE";
+  fieldSources?: string;
   createdAt: string;
   updatedAt: string;
   score?: IdeaScoreBrief | null;
+  intelligence?: IdeaIntelligence;
+}
+
+export type IdeaBucket =
+  | "EXECUTE_FIRST"
+  | "NEEDS_RESEARCH"
+  | "MERGE_CANDIDATE"
+  | "FUTURE_FIT"
+  | "HIGH_RISK"
+  | "ARCHIVED";
+
+export interface IdeaIntelligence {
+  bucket: IdeaBucket;
+  reason: string;
+  unknownCriteria: string[];
 }
 
 export interface SimilarIdea {
@@ -69,19 +98,23 @@ export interface CreateIdeaResponse {
 
 export type CriterionKey =
   | "revenue"
-  | "feasibility"
-  | "capital"
+  | "problemIntensity"
+  | "technicalFeasibility"
+  | "lowCapital"
   | "automation"
   | "customerReach"
-  | "speed";
+  | "testSpeed"
+  | "competitiveEdge";
 
 export interface CriterionScores {
   revenue: number;
-  feasibility: number;
-  capital: number;
+  problemIntensity: number;
+  technicalFeasibility: number;
+  lowCapital: number;
   automation: number;
   customerReach: number;
-  speed: number;
+  testSpeed: number;
+  competitiveEdge: number;
 }
 
 export interface ScoreBreakdownItem {
@@ -90,12 +123,21 @@ export interface ScoreBreakdownItem {
   score: number;
   weight: number;
   contribution: number;
+  unknown?: boolean;
+}
+
+export interface IndependentScores {
+  attractiveness: number;
+  profileFit: number;
+  evidence: number;
 }
 
 export interface IdeaScoreResponse {
   score: CriterionScores;
   breakdown: ScoreBreakdownItem[];
   finalScore: number;
+  independent?: IndependentScores;
+  unknownCriteria?: string[];
   strengths?: string;
   weaknesses?: string;
   costEstimate?: string;
@@ -357,6 +399,7 @@ export interface FinanceTx {
   evidenceId: string | null;
   type: "INCOME" | "EXPENSE";
   status: "PENDING" | "COMPLETED";
+  kind?: "ACTUAL" | "ESTIMATED" | "POTENTIAL";
   amount: number;
   currency: string;
   category: string;
@@ -367,6 +410,7 @@ export interface FinanceTx {
 
 export interface FinanceSummary {
   potentialRevenue: number;
+  estimatedRevenue: number;
   receivedRevenue: number;
   pendingReceivables: number;
   actualExpenses: number;

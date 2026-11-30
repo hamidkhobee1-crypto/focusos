@@ -58,32 +58,100 @@ export const ideaCreateSchema = z.object({
   category: z.string().max(60).default(""),
   tags: z.array(z.string().trim().max(40)).max(20).default([]),
   researchLinks: z.array(researchLink).max(20).default([]),
+  // Provenance — AI extraction ≠ user confirmation. Fields listed here were
+  // shown to the user and explicitly confirmed/edited after AI extraction.
+  confirmedFields: z.array(z.string().trim().max(40)).max(30).default([]),
+  intakeSource: z.enum(["MANUAL", "AI_INTAKE"]).default("MANUAL"),
 });
 
 export const ideaUpdateSchema = ideaCreateSchema.partial().extend({
   status: ideaStatus.optional(),
 });
 
-export const scoreCriteriaSchema = z.object({
-  revenue: z.number().int().min(0).max(100),
-  feasibility: z.number().int().min(0).max(100),
-  capital: z.number().int().min(0).max(100),
-  automation: z.number().int().min(0).max(100),
-  customerReach: z.number().int().min(0).max(100),
-  speed: z.number().int().min(0).max(100),
+// ---------- scoring v2: 8 criteria ----------
+const scoreInt = z.number().int().min(0).max(100);
+
+/**
+ * Accepts both the v2 keys and the legacy v1 keys (feasibility/capital/speed)
+ * so old clients and old payloads keep working. Missing criteria are defaulted
+ * to neutral 50 AND reported in unknownCriteria — never presented as a real
+ * assessment. The server, not the client, decides the unknown list.
+ */
+const scoreCriteriaBaseObject = z.object({
+  revenue: scoreInt,
+  problemIntensity: scoreInt.optional(),
+  technicalFeasibility: scoreInt.optional(),
+  lowCapital: scoreInt.optional(),
+  automation: scoreInt,
+  customerReach: scoreInt,
+  testSpeed: scoreInt.optional(),
+  competitiveEdge: scoreInt.optional(),
+  // legacy v1 aliases
+  feasibility: scoreInt.optional(),
+  capital: scoreInt.optional(),
+  speed: scoreInt.optional(),
 });
 
-export const ideaScoreSchema = scoreCriteriaSchema.extend({
-  strengths: z.string().max(2000).default(""),
-  weaknesses: z.string().max(2000).default(""),
-  costEstimate: z.string().max(500).default(""),
-  timeEstimate: z.string().max(500).default(""),
-  assumptions: z.string().max(2000).default(""),
-  missingInfo: z.string().max(2000).default(""),
-  risks: z.string().max(2000).default(""),
-  nextResearchAction: z.string().max(1000).default(""),
-  rationale: z.string().max(2000).default(""),
-});
+const normalizeCriteria = (v: z.infer<typeof scoreCriteriaBaseObject>) => {
+  const unknownCriteria: string[] = [];
+  const pick = (v2: number | undefined, legacy: number | undefined, key: string): number => {
+    if (v2 !== undefined) return v2;
+    if (legacy !== undefined) return legacy;
+    unknownCriteria.push(key);
+    return 50;
+  };
+  return {
+    revenue: v.revenue,
+    problemIntensity: pick(v.problemIntensity, undefined, "problemIntensity"),
+    technicalFeasibility: pick(v.technicalFeasibility, v.feasibility, "technicalFeasibility"),
+    lowCapital: pick(v.lowCapital, v.capital, "lowCapital"),
+    automation: v.automation,
+    customerReach: v.customerReach,
+    testSpeed: pick(v.testSpeed, v.speed, "testSpeed"),
+    competitiveEdge: pick(v.competitiveEdge, undefined, "competitiveEdge"),
+    unknownCriteria,
+  };
+};
+
+export const scoreCriteriaInputSchema = scoreCriteriaBaseObject.transform(normalizeCriteria);
+
+export type ScoreCriteriaV2 = z.infer<typeof scoreCriteriaInputSchema>;
+
+export const scoreCriteriaSchema = scoreCriteriaInputSchema.transform((v) => ({
+  revenue: v.revenue,
+  problemIntensity: v.problemIntensity,
+  technicalFeasibility: v.technicalFeasibility,
+  lowCapital: v.lowCapital,
+  automation: v.automation,
+  customerReach: v.customerReach,
+  testSpeed: v.testSpeed,
+  competitiveEdge: v.competitiveEdge,
+}));
+
+export const ideaScoreSchema = scoreCriteriaBaseObject
+  .extend({
+    strengths: z.string().max(2000).default(""),
+    weaknesses: z.string().max(2000).default(""),
+    costEstimate: z.string().max(500).default(""),
+    timeEstimate: z.string().max(500).default(""),
+    assumptions: z.string().max(2000).default(""),
+    missingInfo: z.string().max(2000).default(""),
+    risks: z.string().max(2000).default(""),
+    nextResearchAction: z.string().max(1000).default(""),
+    rationale: z.string().max(2000).default(""),
+  })
+  .transform((v) => ({
+    ...normalizeCriteria(v),
+    strengths: v.strengths,
+    weaknesses: v.weaknesses,
+    costEstimate: v.costEstimate,
+    timeEstimate: v.timeEstimate,
+    assumptions: v.assumptions,
+    missingInfo: v.missingInfo,
+    risks: v.risks,
+    nextResearchAction: v.nextResearchAction,
+    rationale: v.rationale,
+  }));
 
 // ---------- projects ----------
 export const projectRole = z.enum(["MAIN", "RESEARCH"]);
@@ -300,6 +368,19 @@ export const settingsUpdateSchema = z.object({
     .optional(),
   dailyCapacityMinutes: z.number().int().min(15).max(720).optional(),
   currency: z.string().trim().min(2).max(8).optional(),
+  // ── Personal Operating Profile ──
+  skills: z.array(z.string().trim().min(1).max(60)).max(30).optional(),
+  weeklyFreeHours: z.number().int().min(0).max(100).optional(),
+  budgetCap: z.number().int().min(0).max(1_000_000_000_000).optional(),
+  devices: z.string().max(500).optional(),
+  experienceLevel: z.enum(["BEGINNER", "INTERMEDIATE", "EXPERIENCED", "EXPERT", "UNKNOWN"]).optional(),
+  projectPreferences: z.string().max(2000).optional(),
+  automationLevel: z.enum(["LOW", "MEDIUM", "HIGH", "UNKNOWN"]).optional(),
+  constraints: z.string().max(2000).optional(),
+  shortTermGoals: z.string().max(2000).optional(),
+  longTermGoals: z.string().max(2000).optional(),
+  // Set to true only by the profile-save action → stamps profileCompletedAt.
+  markProfileComplete: z.boolean().optional(),
 });
 
 // ---------- decisions ----------
@@ -331,6 +412,7 @@ export const financeTxCreateSchema = z.object({
   evidenceId: idString.optional().nullable(),
   type: financeTxType,
   status: financeTxStatus.default("COMPLETED"),
+  kind: z.enum(["ACTUAL", "ESTIMATED", "POTENTIAL"]).default("ACTUAL"),
   amount: z
     .number()
     .int("مبلغ باید عدد صحیح باشد")
@@ -350,6 +432,7 @@ export const financeTxUpdateSchema = z.object({
   evidenceId: idString.nullable().optional(),
   type: financeTxType.optional(),
   status: financeTxStatus.optional(),
+  kind: z.enum(["ACTUAL", "ESTIMATED", "POTENTIAL"]).optional(),
   amount: z
     .number()
     .int("مبلغ باید عدد صحیح باشد")
@@ -359,6 +442,47 @@ export const financeTxUpdateSchema = z.object({
   category: z.string().trim().max(60).optional(),
   description: z.string().max(2000).optional(),
   occurredAt: requiredDate.optional(),
+});
+
+// ---------- opportunities (رادار فرصت‌های درآمدی) ----------
+export const opportunitySourceType = z.enum([
+  "MANUAL",
+  "WEB",
+  "NEWS",
+  "REPORT",
+  "GITHUB",
+  "PLATFORM",
+  "PARTNERSHIP",
+  "API",
+]);
+export const opportunityCredibility = z.enum(["HIGH", "MEDIUM", "LOW", "UNKNOWN"]);
+export const opportunityStatus = z.enum(["NEW", "REVIEWING", "ACTED", "DISMISSED"]);
+
+export const opportunityCreateSchema = z.object({
+  title: z.string().trim().min(2, "عنوان فرصت الزامی است").max(200),
+  description: z.string().max(4000).default(""),
+  sourceUrl: z.string().trim().max(2048).default(""),
+  sourceType: opportunitySourceType.default("MANUAL"),
+  credibility: opportunityCredibility.default("UNKNOWN"),
+  pros: z.array(z.string().trim().min(1).max(300)).max(10).default([]),
+  cons: z.array(z.string().trim().min(1).max(300)).max(10).default([]),
+  suggestedAction: z.string().max(1000).default(""),
+  relatedIdeaId: idString.optional().nullable(),
+  notes: z.string().max(4000).default(""),
+});
+
+export const opportunityUpdateSchema = z.object({
+  title: z.string().trim().min(2).max(200).optional(),
+  description: z.string().max(4000).optional(),
+  sourceUrl: z.string().trim().max(2048).optional(),
+  sourceType: opportunitySourceType.optional(),
+  credibility: opportunityCredibility.optional(),
+  pros: z.array(z.string().trim().min(1).max(300)).max(10).optional(),
+  cons: z.array(z.string().trim().min(1).max(300)).max(10).optional(),
+  suggestedAction: z.string().max(1000).optional(),
+  relatedIdeaId: idString.nullable().optional(),
+  status: opportunityStatus.optional(),
+  notes: z.string().max(4000).optional(),
 });
 
 // ---------- risks ----------
@@ -441,3 +565,4 @@ export type TaskCreateInput = z.infer<typeof taskCreateSchema>;
 export type FinanceTxInput = z.infer<typeof financeTxCreateSchema>;
 export type RiskInput = z.infer<typeof riskCreateSchema>;
 export type ExperimentInput = z.infer<typeof experimentCreateSchema>;
+export type OpportunityInput = z.infer<typeof opportunityCreateSchema>;

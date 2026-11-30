@@ -196,11 +196,13 @@ const scoreItem = z.object({
 
 export const scoreSuggestionSchema = z.object({
   revenue: scoreItem,
-  feasibility: scoreItem,
-  capital: scoreItem,
+  problemIntensity: scoreItem,
+  technicalFeasibility: scoreItem,
+  lowCapital: scoreItem,
   automation: scoreItem,
   customerReach: scoreItem,
-  speed: scoreItem,
+  testSpeed: scoreItem,
+  competitiveEdge: scoreItem,
   rationale: z.string().min(10).max(800),
 });
 
@@ -208,11 +210,13 @@ export type ScoreSuggestion = z.infer<typeof scoreSuggestionSchema>;
 
 const SCORE_KEYS = [
   "revenue",
-  "feasibility",
-  "capital",
+  "problemIntensity",
+  "technicalFeasibility",
+  "lowCapital",
   "automation",
   "customerReach",
-  "speed",
+  "testSpeed",
+  "competitiveEdge",
 ] as const;
 
 export type CriterionKeyAi = (typeof SCORE_KEYS)[number];
@@ -226,23 +230,26 @@ export function normalizeScoreSuggestion(raw: ScoreSuggestion): ScoreSuggestion 
   return out;
 }
 
-const SCORE_SYSTEM = `تو مشاور امتیازدهی ایده در FocusOS هستی. برای ایده‌ی داده‌شده، روی ۶ معیار امتیاز پیشنهادی می‌دهی. امتیازها شفاف‌اند و کاربر نهایی آن‌ها را می‌بیند و می‌تواند تغییر دهد.
+const SCORE_SYSTEM = `تو مشاور امتیازدهی ایده در FocusOS هستی. برای ایده‌ی داده‌شده، روی ۸ معیار امتیاز پیشنهادی می‌دهی. امتیازها شفاف‌اند و کاربر نهایی آن‌ها را می‌بیند و می‌تواند تغییر دهد.
 
 معیارها (۰ = ضعیف تا ۱۰۰ = عالی؛ در همه، «بالاتر = شرایط بهتر»):
-- revenue (درآمد): احتمال و اندازه‌ی درآمد واقعی.
-- feasibility (اجرای فنی): واقع‌بینانه بودن اجرا با مهارت‌های معمول.
-- capital (سرمایه‌ی کم): سرمایه‌ی کمتر = امتیاز بالاتر.
+- revenue (پتانسیل درآمد): احتمال و اندازه‌ی درآمد واقعی.
+- problemIntensity (شدت مسئله): دردی که حل می‌کند چقدر مزاحم و پرهزینه است.
+- technicalFeasibility (اجرای فنی): واقع‌بینانه بودن اجرا با مهارت‌های معمول.
+- lowCapital (سرمایه‌ی کم): سرمایه‌ی کمتر = امتیاز بالاتر.
 - automation (خودکارسازی): سهم کار قابل خودکارسازی.
-- customerReach (جذب مشتری): آسانی رسیدن به اولین مشتری.
-- speed (سرعت): زودتر رسیدن به اولین نتیجه‌ی قابل سنجش.
+- customerReach (دسترسی به مشتری): آسانی رسیدن به اولین مشتری.
+- testSpeed (سرعت آزمون): زودتر توانستن ایده را در دنیای واقعی آزمود.
+- competitiveEdge (مزیت رقابتی): چرا کاربر به‌جای گزینه‌های موجود این را انتخاب کند.
 
 قواعد:
 - خروجی فقط JSON معتبر، بدون \`\`\` و بدون متن اضافه، دقیقاً این ساختار:
-{"revenue":{"score":75,"reason":"..."},"feasibility":{"score":80,"reason":"..."},"capital":{"score":85,"reason":"..."},"automation":{"score":45,"reason":"..."},"customerReach":{"score":60,"reason":"..."},"speed":{"score":70,"reason":"..."},"rationale":"..."}
+{"revenue":{"score":75,"reason":"..."},"problemIntensity":{"score":70,"reason":"..."},"technicalFeasibility":{"score":80,"reason":"..."},"lowCapital":{"score":85,"reason":"..."},"automation":{"score":45,"reason":"..."},"customerReach":{"score":60,"reason":"..."},"testSpeed":{"score":70,"reason":"..."},"competitiveEdge":{"score":40,"reason":"..."},"rationale":"..."}
 - score عددی مضرب ۵ بین ۰ تا ۱۰۰.
 - reason یک جمله‌ی فارسی کوتاه و مشخص (حداکثر ~۱۵ کلمه) که چرا این عدد.
 - rationale دو تا سه جمله فارسی: جمع‌بندی + اگر اطلاعاتی کم است، صریح بگو قبل از تصمیم چه چیزی را تحقیق کند.
-- واقع‌بینانه و محافظه‌کارانه امتیاز بده؛ اگر ایده اطلاعات کمی دارد، امتیازها را پایین‌تر بده و در rationale بنویس چه چیزی معلوم نیست.`;
+- واقع‌بینانه و محافظه‌کارانه امتیاز بده؛ اگر ایده اطلاعات کمی دارد، امتیازها را پایین‌تر بده و در rationale بنویس چه چیزی معلوم نیست.
+- تحلیل تو مدرک بازار نیست؛ فقط پیشنهاد قابل ویرایش است.`;
 
 export interface ScoreSuggestionIdeaInput {
   title: string;
@@ -328,5 +335,73 @@ export function buildTaskSuggestionMessages(
   return [
     { role: "system", content: TASK_SYSTEM },
     { role: "user", content: lines.join("\n") },
+  ];
+}
+
+/* --------------------------- smart idea intake --------------------------- */
+
+/**
+ * Smart Intake: the user writes ONE natural sentence; the model extracts the
+ * idea profile. Everything it returns is an unconfirmed suggestion — the UI
+ * must show it for review before anything is saved. Fields the sentence does
+ * not support go to `unknowns`, and `questions` contains ONLY the questions
+ * whose answer would change the analysis (never a fixed questionnaire).
+ */
+export const ideaIntakeSchema = z.object({
+  title: z.string().min(3).max(200),
+  description: z.string().min(10).max(600),
+  problem: z.string().min(5).max(600),
+  targetCustomer: z.string().min(3).max(400),
+  revenueModel: z.string().min(3).max(400),
+  capitalNotes: z.string().min(2).max(300),
+  difficultyNotes: z.string().min(2).max(300),
+  riskNotes: z.string().min(2).max(300),
+  category: z.string().min(2).max(60),
+  tags: z.array(z.string().min(2).max(30)).min(1).max(8),
+  /** Fields that could NOT be extracted from the sentence — honest gaps. */
+  unknowns: z.array(z.enum(["problem", "targetCustomer", "revenueModel", "capital", "risk", "difficulty"])).max(6),
+  /** Only the questions whose answers materially change the analysis. */
+  questions: z.array(z.string().min(5).max(200)).max(3),
+  /** Self-reported extraction confidence 0..100 (advisory, shown to user). */
+  confidence: z.preprocess(coerceNumber, z.number()),
+});
+
+export type IdeaIntake = z.infer<typeof ideaIntakeSchema>;
+
+/**
+ * Make intake output safe: map unknown categories onto the curated list and
+ * clamp confidence into 0..100.
+ */
+export function normalizeIdeaIntake(raw: IdeaIntake): IdeaIntake {
+  const inList = (IDEA_CATEGORIES as readonly string[]).includes(raw.category);
+  const tags = [...raw.tags];
+  if (tags.length === 0) tags.push("ایده نو", "کسب‌وکار");
+  else if (tags.length === 1) tags.push("ایده نو");
+  return {
+    ...raw,
+    category: inList ? raw.category : "سایر",
+    tags: tags.slice(0, 6),
+    confidence: Math.min(100, Math.max(0, Math.round(raw.confidence))),
+  };
+}
+
+const INTAKE_SYSTEM = `تو موتور پذیرش هوشمند ایده در FocusOS هستی. کاربر فقط یک جمله‌ی فارسی طبیعی می‌نویسد؛ تو از همان جمله پروفایل ایده را استخراج می‌کنی.
+
+قواعد:
+- خروجی فقط JSON معتبر، بدون \`\`\` و متن اضافه، دقیقاً این ساختار:
+{"title":"...","description":"...","problem":"...","targetCustomer":"...","revenueModel":"...","capitalNotes":"...","difficultyNotes":"...","riskNotes":"...","category":"...","tags":["..."],"unknowns":["..."],"questions":["..."],"confidence":60}
+- title کوتاه و قابل تشخیص (حداکثر ~۸ کلمه)؛ اگر کاربر خودش عنوان گفته همان را به‌کار ببر.
+- همه‌ی متن‌ها فارسی، مشخص و عملی؛ فقط چیزهایی که از جمله‌ی کاربر قابل استنباط است را بنویس، نه حدس‌های نمایشی.
+- unknowns: فیلدهایی که از جمله معلوم نشدند؛ فقط می‌توانی از این‌ها را بگذاری: "problem","targetCustomer","revenueModel","capital","risk","difficulty".
+- questions: حداکثر ۲ پرسش کوتاه فارسی — فقط پرسش‌هایی که جوابشان تحلیل را عوض می‌کند (مثلاً مدل درآمد مشخص نیست). اگر همه‌چیز روشن است، آرایه خالی باشد.
+- confidence: عدد ۰ تا ۱۰۰ برای اطمینان خودت از استخراج.
+- category باید دقیقاً یکی از این‌ها باشد: ${IDEA_CATEGORIES.join("، ")}.
+- tags: ۲ تا ۵ برچسب کوتاه فارسی بدون «#».
+- چیزی که معلوم نیست را با حدسِ بلندپروازانه پر نکن؛ بنویس معلوم نیست.`;
+
+export function buildIdeaIntakeMessages(sentence: string): LlmMessage[] {
+  return [
+    { role: "system", content: INTAKE_SYSTEM },
+    { role: "user", content: `جمله‌ی کاربر: «${sentence.trim()}»\nپروفایل ایده را در JSON استخراج کن.` },
   ];
 }

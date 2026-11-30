@@ -17,6 +17,7 @@ const listQuerySchema = z.object({
   projectId: idString.optional(),
   type: z.enum(["INCOME", "EXPENSE"]).optional(),
   status: z.enum(["PENDING", "COMPLETED"]).optional(),
+  kind: z.enum(["ACTUAL", "ESTIMATED", "POTENTIAL"]).optional(),
 });
 
 export const GET = withApi({ auth: true }, async ({ req, user }) => {
@@ -28,19 +29,19 @@ export const GET = withApi({ auth: true }, async ({ req, user }) => {
     ...(query.projectId ? { projectId: query.projectId } : {}),
     ...(query.type ? { type: query.type } : {}),
     ...(query.status ? { status: query.status } : {}),
+    ...(query.kind ? { kind: query.kind } : {}),
   };
 
   // Summary is computed over ALL matching transactions, not the first page.
-  // Prisma types `type`/`status` as string, but the DB columns only ever hold
-  // the validated enum values written through financeTxCreateSchema.
   const all = await db.financialTransaction.findMany({
     where,
-    select: { type: true, status: true, amount: true },
+    select: { type: true, status: true, kind: true, amount: true },
   });
   const summary = summarizeFinance(
     all.map((t) => ({
       type: t.type as "INCOME" | "EXPENSE",
       status: t.status as "PENDING" | "COMPLETED",
+      kind: t.kind as "ACTUAL" | "ESTIMATED" | "POTENTIAL",
       amount: t.amount,
     }))
   );
@@ -80,6 +81,7 @@ export const POST = withApi({ auth: true }, async ({ req, user }) => {
       evidenceId: body.evidenceId ?? null,
       type: body.type,
       status: body.status,
+      kind: body.kind,
       amount: body.amount,
       category: body.category,
       description: body.description,

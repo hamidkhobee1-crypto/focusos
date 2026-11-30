@@ -117,12 +117,13 @@ export async function buildReport(userId: string, tzOverride?: string) {
 
   const txs = await db.financialTransaction.findMany({
     where: { userId },
-    select: { type: true, status: true, amount: true },
+    select: { type: true, status: true, kind: true, amount: true },
   });
   const finance = summarizeFinance(
     txs.map((t) => ({
       type: t.type as "INCOME" | "EXPENSE",
       status: t.status as "PENDING" | "COMPLETED",
+      kind: t.kind as "ACTUAL" | "ESTIMATED" | "POTENTIAL",
       amount: t.amount,
     }))
   );

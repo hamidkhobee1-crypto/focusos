@@ -43,6 +43,7 @@ export const PATCH = withApi<{ id: string }>({ auth: true }, async ({ req, param
       ...(body.evidenceId !== undefined ? { evidenceId: body.evidenceId ?? null } : {}),
       ...(body.type !== undefined ? { type: body.type } : {}),
       ...(body.status !== undefined ? { status: body.status } : {}),
+      ...(body.kind !== undefined ? { kind: body.kind } : {}),
       ...(body.amount !== undefined ? { amount: body.amount } : {}),
       ...(body.category !== undefined ? { category: body.category } : {}),
       ...(body.description !== undefined ? { description: body.description } : {}),

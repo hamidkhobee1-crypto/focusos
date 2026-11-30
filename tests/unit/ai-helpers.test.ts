@@ -202,22 +202,24 @@ describe("buildIdeaAutofillMessages", () => {
 
 const validScoreSuggestion = {
   revenue: { score: 75, reason: "حاشیه سود فروش مستقیم بالاست." },
-  feasibility: { score: 80, reason: "مهارت لازم قابل یادگیری است." },
-  capital: { score: 85, reason: "سرمایه اولیه کم است." },
+  problemIntensity: { score: 70, reason: "درد فروش دشوار صنایع‌دستی واقعی است." },
+  technicalFeasibility: { score: 80, reason: "مهارت لازم قابل یادگیری است." },
+  lowCapital: { score: 85, reason: "سرمایه اولیه کم است." },
   automation: { score: 45, reason: "سفارشی‌سازی دستی زیادی دارد." },
   customerReach: { score: 60, reason: "اینستاگرام کانال اصلی جذب است." },
-  speed: { score: 70, reason: "در دو ماه اولین فروش ممکن است." },
+  testSpeed: { score: 70, reason: "در دو ماه اولین فروش ممکن است." },
+  competitiveEdge: { score: 40, reason: "تمایز اصلی داستان صنایع‌دستی است." },
   rationale: "جمع‌بندی: ایده امتیاز قابل قبولی دارد؛ قبل از تصمیم قیمت رقبا را تحقیق کنید.",
 };
 
 describe("scoreSuggestionSchema + normalizeScoreSuggestion", () => {
-  it("accepts a valid 6-criteria suggestion", () => {
+  it("accepts a valid 8-criteria suggestion", () => {
     expect(() => scoreSuggestionSchema.parse(validScoreSuggestion)).not.toThrow();
   });
 
   it("rejects a missing criterion or too-short reason", () => {
     const missing = { ...validScoreSuggestion } as Record<string, unknown>;
-    delete missing.speed;
+    delete missing.competitiveEdge;
     expect(scoreSuggestionSchema.safeParse(missing).success).toBe(false);
     expect(
       scoreSuggestionSchema.safeParse({
@@ -236,7 +238,7 @@ describe("scoreSuggestionSchema + normalizeScoreSuggestion", () => {
     expect(normalized.revenue.reason).toBe("دلیل آزمایشی");
   });
 
-  it("names exactly the six weighted criteria keys", () => {
+  it("names exactly the eight weighted criteria keys", () => {
     const { content } = buildScoreSuggestionMessages({
       title: "t",
       description: "",
@@ -248,7 +250,16 @@ describe("scoreSuggestionSchema + normalizeScoreSuggestion", () => {
       riskNotes: "",
       category: "",
     })[0];
-    for (const key of ["revenue", "feasibility", "capital", "automation", "customerReach", "speed"]) {
+    for (const key of [
+      "revenue",
+      "problemIntensity",
+      "technicalFeasibility",
+      "lowCapital",
+      "automation",
+      "customerReach",
+      "testSpeed",
+      "competitiveEdge",
+    ]) {
       expect(content).toContain(key);
     }
   });

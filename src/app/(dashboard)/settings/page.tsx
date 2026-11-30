@@ -4,6 +4,7 @@ import * as React from "react";
 import { useTheme } from "@/components/shared/theme-provider";
 import { VoiceGuide } from "@/components/shared/voice-guide";
 import {
+  ClipboardList,
   DatabaseBackup,
   DownloadCloud,
   KeyRound,
@@ -107,6 +108,19 @@ export default function SettingsPage() {
   const [confirmPassword, setConfirmPassword] = React.useState("");
   const [pwBusy, setPwBusy] = React.useState(false);
 
+  // ── Personal Operating Profile ──
+  const [skillsInput, setSkillsInput] = React.useState("");
+  const [weeklyFreeHours, setWeeklyFreeHours] = React.useState("");
+  const [budgetCap, setBudgetCap] = React.useState("");
+  const [devices, setDevices] = React.useState("");
+  const [experienceLevel, setExperienceLevel] = React.useState("UNKNOWN");
+  const [projectPreferences, setProjectPreferences] = React.useState("");
+  const [automationLevel, setAutomationLevel] = React.useState("UNKNOWN");
+  const [constraints, setConstraints] = React.useState("");
+  const [shortTermGoals, setShortTermGoals] = React.useState("");
+  const [longTermGoals, setLongTermGoals] = React.useState("");
+  const [profileBusy, setProfileBusy] = React.useState(false);
+
   const [csvEntity, setCsvEntity] = React.useState("tasks");
   const [downloadBusy, setDownloadBusy] = React.useState(false);
   const [restoreParsed, setRestoreParsed] = React.useState<unknown>(null);
@@ -130,6 +144,22 @@ export default function SettingsPage() {
       setTimezone(settings.timezone);
       setCapacity(String(settings.dailyCapacityMinutes));
       setCurrency(settings.currency);
+      // Personal Operating Profile
+      try {
+        const parsed: unknown = JSON.parse(settings.skills ?? "[]");
+        setSkillsInput(Array.isArray(parsed) ? parsed.filter((s): s is string => typeof s === "string").join("، ") : "");
+      } catch {
+        setSkillsInput("");
+      }
+      setWeeklyFreeHours(settings.weeklyFreeHours ? String(settings.weeklyFreeHours) : "");
+      setBudgetCap(settings.budgetCap ? String(settings.budgetCap) : "");
+      setDevices(settings.devices ?? "");
+      setExperienceLevel(settings.experienceLevel ?? "UNKNOWN");
+      setProjectPreferences(settings.projectPreferences ?? "");
+      setAutomationLevel(settings.automationLevel ?? "UNKNOWN");
+      setConstraints(settings.constraints ?? "");
+      setShortTermGoals(settings.shortTermGoals ?? "");
+      setLongTermGoals(settings.longTermGoals ?? "");
     }
   }, [settings]);
 
@@ -167,6 +197,49 @@ export default function SettingsPage() {
       toast.error(error instanceof Error ? error.message : "خطای شبکه — دوباره تلاش کنید");
     } finally {
       setNameBusy(false);
+    }
+  };
+
+  const saveProfile = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const hours = weeklyFreeHours.trim() ? Number(weeklyFreeHours) : 0;
+    const budget = budgetCap.trim() ? Number(budgetCap) : 0;
+    if (!Number.isInteger(hours) || hours < 0 || hours > 100) {
+      toast.error("ساعات آزاد هفتگی باید عددی صحیح بین ۰ تا ۱۰۰ باشد.");
+      return;
+    }
+    if (!Number.isInteger(budget) || budget < 0) {
+      toast.error("سقف سرمایه باید عددی صحیح و نامنفی باشد.");
+      return;
+    }
+    setProfileBusy(true);
+    try {
+      await api<unknown>("/api/settings", {
+        method: "PATCH",
+        body: JSON.stringify({
+          skills: skillsInput
+            .split(/[،,]/)
+            .map((s) => s.trim())
+            .filter(Boolean)
+            .slice(0, 30),
+          weeklyFreeHours: hours,
+          budgetCap: budget,
+          devices,
+          experienceLevel,
+          projectPreferences,
+          automationLevel,
+          constraints,
+          shortTermGoals,
+          longTermGoals,
+          markProfileComplete: true,
+        }),
+      });
+      toast.success("پروفایل عملیاتی ذخیره شد — تحلیل ایده‌ها از این پس از آن استفاده می‌کند.");
+      await refresh();
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "خطای شبکه — دوباره تلاش کنید");
+    } finally {
+      setProfileBusy(false);
     }
   };
 
@@ -354,6 +427,130 @@ export default function SettingsPage() {
             <Button type="submit" disabled={nameBusy} className="h-11">
               {nameBusy ? <Loader2 className="size-4 animate-spin" aria-hidden="true" /> : <Save className="size-4" aria-hidden="true" />}
               ذخیره
+            </Button>
+          </form>
+        </CardContent>
+      </Card>
+
+      {/* Personal Operating Profile — feeds idea intelligence */}
+      <Card>
+        <CardHeader className="pb-3">
+          <CardTitle className="flex items-center gap-2 text-base">
+            <ClipboardList className="size-4" aria-hidden="true" />
+            پروفایل عملیاتی شخصی
+          </CardTitle>
+          <CardDescription>
+            مهارت‌ها، زمان، سرمایه و محدودیت‌های واقعی شما — مبنای تحلیل ایده‌ها و پیشنهادها. خالی = نامشخص، هرگز جعلی پر نمی‌شود.
+          </CardDescription>
+        </CardHeader>
+        <CardContent>
+          <form onSubmit={saveProfile} className="space-y-4">
+            <div className="grid gap-4 sm:grid-cols-2">
+              <div className="space-y-2">
+                <Label htmlFor="profile-skills">مهارت‌ها (با ، جدا کنید)</Label>
+                <Input
+                  id="profile-skills"
+                  value={skillsInput}
+                  onChange={(e) => setSkillsInput(e.target.value)}
+                  placeholder="مثلاً: برنامه‌نویسی، طراحی، فروش تلفنی"
+                />
+              </div>
+              <div className="space-y-2">
+                <Label htmlFor="profile-hours">ساعات آزاد در هفته (عدد)</Label>
+                <Input
+                  id="profile-hours"
+                  value={weeklyFreeHours}
+                  onChange={(e) => setWeeklyFreeHours(e.target.value)}
+                  inputMode="numeric"
+                  placeholder="مثلاً: ۱۲"
+                />
+              </div>
+              <div className="space-y-2">
+                <Label htmlFor="profile-budget">سقف سرمایه (واحد خرد ارز، مثل ریال)</Label>
+                <Input
+                  id="profile-budget"
+                  value={budgetCap}
+                  onChange={(e) => setBudgetCap(e.target.value)}
+                  inputMode="numeric"
+                  placeholder="مثلاً: ۵۰۰۰۰۰۰"
+                />
+              </div>
+              <div className="space-y-2">
+                <Label htmlFor="profile-experience">سطح تجربه</Label>
+                <Select value={experienceLevel} onValueChange={setExperienceLevel}>
+                  <SelectTrigger id="profile-experience">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="UNKNOWN">نامشخص</SelectItem>
+                    <SelectItem value="BEGINNER">مبتدی</SelectItem>
+                    <SelectItem value="INTERMEDIATE">متوسط</SelectItem>
+                    <SelectItem value="EXPERIENCED">باتجربه</SelectItem>
+                    <SelectItem value="EXPERT">متخصص</SelectItem>
+                  </SelectContent>
+                </Select>
+              </div>
+              <div className="space-y-2">
+                <Label htmlFor="profile-automation">سطح خودکارسازی مطلوب</Label>
+                <Select value={automationLevel} onValueChange={setAutomationLevel}>
+                  <SelectTrigger id="profile-automation">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="UNKNOWN">نامشخص</SelectItem>
+                    <SelectItem value="LOW">کم</SelectItem>
+                    <SelectItem value="MEDIUM">متوسط</SelectItem>
+                    <SelectItem value="HIGH">زیاد</SelectItem>
+                  </SelectContent>
+                </Select>
+              </div>
+              <div className="space-y-2">
+                <Label htmlFor="profile-devices">دستگاه‌ها و ابزارها</Label>
+                <Input
+                  id="profile-devices"
+                  value={devices}
+                  onChange={(e) => setDevices(e.target.value)}
+                  placeholder="مثلاً: لپ‌تاپ، دوربین، کارگاه کوچک"
+                />
+              </div>
+              <div className="space-y-2">
+                <Label htmlFor="profile-prefs">ترجیح نوع پروژه</Label>
+                <Input
+                  id="profile-prefs"
+                  value={projectPreferences}
+                  onChange={(e) => setProjectPreferences(e.target.value)}
+                  placeholder="مثلاً: آنلاین، کم‌رفت‌وآمد، قابل خودکارسازی"
+                />
+              </div>
+              <div className="space-y-2">
+                <Label htmlFor="profile-constraints">محدودیت‌های زمانی و فنی</Label>
+                <Input
+                  id="profile-constraints"
+                  value={constraints}
+                  onChange={(e) => setConstraints(e.target.value)}
+                  placeholder="مثلاً: شاغل تمام‌وقت، اینترنت محدود"
+                />
+              </div>
+              <div className="space-y-2">
+                <Label htmlFor="profile-short">اهداف کوتاه‌مدت (۳ ماه)</Label>
+                <Input
+                  id="profile-short"
+                  value={shortTermGoals}
+                  onChange={(e) => setShortTermGoals(e.target.value)}
+                />
+              </div>
+              <div className="space-y-2">
+                <Label htmlFor="profile-long">اهداف بلندمدت (۱ سال+)</Label>
+                <Input
+                  id="profile-long"
+                  value={longTermGoals}
+                  onChange={(e) => setLongTermGoals(e.target.value)}
+                />
+              </div>
+            </div>
+            <Button type="submit" disabled={profileBusy} className="h-11">
+              {profileBusy ? <Loader2 className="size-4 animate-spin" aria-hidden="true" /> : <Save className="size-4" aria-hidden="true" />}
+              ذخیره پروفایل عملیاتی
             </Button>
           </form>
         </CardContent>

@@ -67,7 +67,7 @@ async function main() {
   res = await user.req("GET", "/api/auth/me");
   ok("me returns settings", res.json?.data?.user?.email === email && res.json?.data?.settings?.timezone === "Asia/Tehran");
 
-  // 2) idea + scoring (engine math verified)
+  // 2) idea + scoring v2 (legacy-alias payload must stay backward compatible)
   res = await user.req("POST", "/api/ideas", {
     title: "پلتفرم آموزش آنلاین برنامه‌نویسی",
     description: "دوره‌های پروژه‌محور",
@@ -80,8 +80,42 @@ async function main() {
     revenue: 80, feasibility: 60, capital: 70, automation: 40, customerReach: 50, speed: 60,
     rationale: "بازار آموزش فعال است",
   });
-  // expected: (80*25 + 60*20 + 70*15 + 40*15 + 50*10 + 60*15)/100 = (2000+1200+1050+600+500+900)/100 = 62.5
-  ok("score computed 62.5", res.json?.data?.finalScore === 62.5, `got ${res.json?.data?.finalScore}`);
+  // legacy aliases map to v2: problemIntensity/competitiveEdge = neutral 50 (unknown)
+  // (80*20 + 50*15 + 60*15 + 70*15 + 40*10 + 50*10 + 60*10 + 50*5)/100
+  // = (1600+750+900+1050+400+500+600+250)/100 = 60.5
+  ok("score computed 60.5 (v2, legacy aliases)", res.json?.data?.finalScore === 60.5, `got ${res.json?.data?.finalScore}`);
+  ok("independent scores present", typeof res.json?.data?.independent?.attractiveness === "number" && typeof res.json?.data?.independent?.profileFit === "number" && typeof res.json?.data?.independent?.evidence === "number");
+  ok("never-assessed criteria flagged", Array.isArray(res.json?.data?.unknownCriteria) && res.json.data.unknownCriteria.includes("problemIntensity") && res.json.data.unknownCriteria.includes("competitiveEdge"));
+  res = await user.req("GET", "/api/ideas");
+  const withIntel = res.json?.data?.ideas?.find((i) => i.id === ideaId);
+  ok("list carries intelligence bucket", !!withIntel?.intelligence?.bucket && typeof withIntel.intelligence.reason === "string");
+
+  // 2b) opportunities CRUD (honest manual radar)
+  res = await user.req("POST", "/api/opportunities", {
+    title: "همکاری با آموزشگاه‌های حضوری",
+    sourceType: "PARTNERSHIP",
+    credibility: "MEDIUM",
+    pros: ["دسترسی به کلاس آماده"],
+    cons: ["وابسته به طرف دوم"],
+  });
+  ok("opportunity created", res.status === 200, `got ${res.status}`);
+  const oppId = res.json?.data?.opportunity?.id;
+  res = await user.req("PATCH", `/api/opportunities/${oppId}`, { status: "REVIEWING" });
+  ok("opportunity status updated", res.json?.data?.opportunity?.status === "REVIEWING");
+  res = await other.req("GET", `/api/opportunities/${oppId}`).catch(() => ({ status: 404 }));
+  ok("opportunities ownership enforced", res.status === 404 || res.status === 405 || res.status === 401);
+  res = await user.req("DELETE", `/api/opportunities/${oppId}`);
+  ok("opportunity deleted", res.status === 200);
+
+  // 2c) finance six-way separation (estimated never leaks into net profit)
+  res = await user.req("POST", "/api/finance", {
+    type: "INCOME", status: "PENDING", kind: "ESTIMATED", amount: 400000,
+    category: "پیش‌فروش", occurredAt: new Date().toISOString(),
+  });
+  ok("estimated income recorded", res.status === 200, `got ${res.status}`);
+  res = await user.req("GET", "/api/finance");
+  const fin = res.json?.data?.summary;
+  ok("estimated tracked separately", fin?.estimatedRevenue === 400000 && fin?.receivedRevenue === 0 && fin?.netProfit === 0, JSON.stringify(fin));
 
   // 3) gatekeeper: project A activates, B requires explicit switch
   res = await user.req("POST", "/api/projects", { title: "پروژه آموزش", role: "MAIN", ideaId });
@@ -137,10 +171,10 @@ async function main() {
   res = await user.req("PATCH", `/api/planner/items/${planItem.id}`, { done: true });
   ok("plan item toggled", res.json?.data?.item?.done === true);
 
-  // 7) report — three independent indicators
+  // 7) report — three independent indicators (estimated tx recorded in 2c, never merged into net)
   res = await user.req("GET", "/api/reports/summary");
   const report = res.json.data;
-  ok("report real aggregates", report.execution.doneTasks >= 1 && report.time.focusMinutesWeek >= 1 && report.finance.hasTransactions === false);
+  ok("report real aggregates", report.execution.doneTasks >= 1 && report.time.focusMinutesWeek >= 1 && report.finance.hasTransactions === true);
   ok("no merged success index", report.execution.progressPercent !== undefined && !("overallPercent" in report));
 
   // 8) backup export + idempotent restore

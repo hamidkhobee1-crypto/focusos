@@ -2,7 +2,7 @@
 
 import * as React from "react";
 import Link from "next/link";
-import { ArrowDownLeft, ArrowUpRight, Clock, Plus, RefreshCw, Wallet } from "lucide-react";
+import { ArrowDownLeft, ArrowUpRight, Clock, Plus, RefreshCw, TrendingUp, Wallet } from "lucide-react";
 import { toast } from "sonner";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -65,6 +65,7 @@ export default function FinancePage() {
   const [form, setForm] = React.useState({
     type: "INCOME",
     status: "COMPLETED",
+    kind: "ACTUAL",
     amount: "",
     category: "",
     description: "",
@@ -132,6 +133,7 @@ export default function FinancePage() {
         body: JSON.stringify({
           type: form.type,
           status: form.status,
+          kind: form.kind,
           amount,
           category: form.category,
           description: form.description,
@@ -179,9 +181,10 @@ export default function FinancePage() {
         }
       />
 
-      {/* Strict separation — five independent figures, never merged */}
-      <div className="grid grid-cols-2 gap-3 lg:grid-cols-5">
+      {/* Strict separation — six independent figures, never merged */}
+      <div className="grid grid-cols-2 gap-3 lg:grid-cols-3 xl:grid-cols-6">
         <StatCard label="درآمد بالقوه" value={s ? money(s.potentialRevenue) : "—"} icon={ArrowUpRight} />
+        <StatCard label="درآمد برآوردی" value={s ? money(s.estimatedRevenue) : "—"} icon={TrendingUp} />
         <StatCard label="دریافت‌شده" value={s ? money(s.receivedRevenue) : "—"} icon={Wallet} tone="primary" />
         <StatCard label="در انتظار دریافت" value={s ? money(s.pendingReceivables) : "—"} icon={Clock} />
         <StatCard label="هزینه واقعی" value={s ? money(s.actualExpenses) : "—"} icon={ArrowDownLeft} />
@@ -263,6 +266,11 @@ export default function FinancePage() {
                         <Badge variant={tx.type === "INCOME" ? "default" : "destructive"}>
                           {tx.type === "INCOME" ? "درآمد" : "هزینه"}
                         </Badge>
+                        {tx.kind && tx.kind !== "ACTUAL" ? (
+                          <Badge variant="outline" className="text-muted-foreground">
+                            {tx.kind === "ESTIMATED" ? "برآوردی" : "بالقوه"}
+                          </Badge>
+                        ) : null}
                       </TableCell>
                       <TableCell className="text-xs">{tx.category || "—"}</TableCell>
                       <TableCell className="max-w-52 truncate text-xs">{tx.description || "—"}</TableCell>
@@ -338,6 +346,22 @@ export default function FinancePage() {
                   </SelectContent>
                 </Select>
               </div>
+            </div>
+            <div className="space-y-2">
+              <Label htmlFor="tx-kind">نوع رقم (جداسازی شش‌گانه)</Label>
+              <Select value={form.kind} onValueChange={(v) => setForm((f) => ({ ...f, kind: v }))}>
+                <SelectTrigger id="tx-kind" aria-label="نوع رقم">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="ACTUAL">واقعی — پول یا هزینه‌ی قطعی</SelectItem>
+                  <SelectItem value="ESTIMATED">برآوردی — پیش‌بینی قابل دفاع</SelectItem>
+                  <SelectItem value="POTENTIAL">بالقوه — رؤیای بازار</SelectItem>
+                </SelectContent>
+              </Select>
+              <p className="text-xs text-muted-foreground">
+                سود خالص فقط از درآمدهای «واقعیِ تسویه‌شده» منهای هزینه‌ی واقعی محاسبه می‌شود؛ برآوردی و بالقوه هرگز داخل سود نمی‌روند.
+              </p>
             </div>
             <div className="grid grid-cols-2 gap-3">
               <div className="space-y-2">
