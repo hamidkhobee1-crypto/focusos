@@ -6,6 +6,7 @@ import { z } from "zod";
 import { ApiError, jsonOk, withApi } from "@/lib/api/response";
 import { clientIp } from "@/lib/api/origin";
 import { ideaCreateSchema, ideaStatus } from "@/lib/validation/schemas";
+import { composeFieldSources, serializeFieldSources } from "@/lib/provenance";
 import { writeAudit } from "@/lib/audit";
 import { findSimilarIdeas } from "@/modules/ideas/service";
 import { classifyBucket } from "@/modules/scoring/engine";
@@ -75,26 +76,14 @@ export const POST = withApi({ auth: true }, async ({ req, user }) => {
   const body = ideaCreateSchema.parse(await req.json());
   const ip = clientIp(req);
 
-  // Provenance ledger: confirmed/edited fields → USER_CONFIRMED / USER_EDITED;
-  // AI-intake fields the user did not touch stay EXTRACTED (AI ≠ confirmation).
-  const fieldSources: Record<string, string> = {};
-  const AI_FIELDS = [
-    "description",
-    "problem",
-    "targetCustomer",
-    "revenueModel",
-    "capitalNotes",
-    "difficultyNotes",
-    "riskNotes",
-    "category",
-    "tags",
-  ] as const;
-  if (body.intakeSource === "AI_INTAKE") {
-    for (const f of AI_FIELDS) {
-      if (body.confirmedFields.includes(f)) fieldSources[f] = "USER_CONFIRMED";
-      else fieldSources[f] = "EXTRACTED";
-    }
-  }
+  // Provenance ledger (7-tag vocabulary): base EXTRACTED for AI-intake fields,
+  // USER_CONFIRMED for confirmed ones; explicit fieldFlags (RESEARCHED with
+  // sourceUrl / UNKNOWN / REJECTED / INFERRED / ESTIMATED) override everything.
+  const ledger = composeFieldSources({
+    intakeSource: body.intakeSource,
+    confirmedFields: body.confirmedFields,
+    fieldFlags: body.fieldFlags,
+  });
 
   const idea = await db.idea.create({
     data: {
@@ -111,7 +100,7 @@ export const POST = withApi({ auth: true }, async ({ req, user }) => {
       tags: JSON.stringify(body.tags),
       researchLinks: JSON.stringify(body.researchLinks),
       intakeSource: body.intakeSource,
-      fieldSources: JSON.stringify(fieldSources),
+      fieldSources: serializeFieldSources(ledger),
       ...(body.intakeSource === "AI_INTAKE" ? { intakeConfirmedAt: new Date() } : {}),
     },
   });
@@ -121,7 +110,7 @@ export const POST = withApi({ auth: true }, async ({ req, user }) => {
     action: "idea.created",
     entity: "Idea",
     entityId: idea.id,
-    meta: { intakeSource: body.intakeSource },
+    meta: { intakeSource: body.intakeSource, taggedFields: Object.keys(ledger).length },
     ip,
   });
   return jsonOk({ idea, similarIdeas });

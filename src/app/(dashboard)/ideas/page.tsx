@@ -131,6 +131,17 @@ const UNKNOWN_LABELS: Record<string, string> = {
   difficulty: "دشواری اجرا",
 };
 
+/** Provenance tags the reviewer can assign per field beyond the confirm
+ *  toggle — the 7-tag vocabulary (default = follow the confirm checkbox). */
+const INTAKE_TAG_OPTIONS = [
+  { value: "DEFAULT", label: "پیش‌فرض" },
+  { value: "UNKNOWN", label: "نامشخص" },
+  { value: "REJECTED", label: "ردشده" },
+  { value: "RESEARCHED", label: "تحقیق‌شده" },
+  { value: "INFERRED", label: "استنباطی" },
+  { value: "ESTIMATED", label: "برآوردی" },
+] as const;
+
 const emptyForm: IdeaFormState = {
   title: "",
   description: "",
@@ -185,6 +196,10 @@ export default function IdeasPage() {
   const [intake, setIntake] = React.useState<{ proposal: IntakeProposal; similarIdeas: SimilarIdea[] } | null>(null);
   const [intakeConfirmed, setIntakeConfirmed] = React.useState<ReadonlySet<string>>(new Set());
   const [intakeAnswers, setIntakeAnswers] = React.useState<Record<string, string>>({});
+  // Per-field provenance override from the review UI (DEFAULT = follow confirm
+  // checkbox); RESEARCHED carries a mandatory source URL.
+  const [intakeFieldTags, setIntakeFieldTags] = React.useState<Record<string, string>>({});
+  const [intakeSourceUrls, setIntakeSourceUrls] = React.useState<Record<string, string>>({});
   const [intakeSaving, setIntakeSaving] = React.useState(false);
 
   const load = React.useCallback(async () => {
@@ -234,6 +249,8 @@ export default function IdeasPage() {
     setIntake(null);
     setIntakeConfirmed(new Set());
     setIntakeAnswers({});
+    setIntakeFieldTags({});
+    setIntakeSourceUrls({});
     setIntakeOpen(true);
   };
 
@@ -252,6 +269,8 @@ export default function IdeasPage() {
       // Fields marked as unknown by the model start UNCONFIRMED; concrete ones
       // start confirmed ONLY if the user confirms them explicitly below.
       setIntakeConfirmed(new Set());
+      setIntakeFieldTags({});
+      setIntakeSourceUrls({});
       toast.info(
         `استخراج انجام شد (اطمینان مدل: ${formatFa(res.proposal.confidence)}٪) — قبل از ثبت، هر فیلد را مرور و تأیید کنید.`
       );
@@ -272,7 +291,8 @@ export default function IdeasPage() {
   };
 
   /** Step 2: save ONLY after explicit review. Fields stay EXTRACTED in the
-   *  provenance ledger unless the user confirmed/edited them here. */
+   *  provenance ledger unless the user confirmed/tagged them here (7-tag
+   *  vocabulary — RESEARCHED requires a source URL, never fabricated). */
   const saveIntake = async () => {
     if (!intake || intakeSaving) return;
     const p = intake.proposal;
@@ -282,6 +302,20 @@ export default function IdeasPage() {
     const confirmed = new Set(intakeConfirmed);
     for (const key of Object.keys(intakeAnswers)) {
       if (intakeAnswers[key]?.trim()) confirmed.add("description");
+    }
+    const fieldFlags: Record<string, { tag: string; sourceUrl?: string }> = {};
+    for (const [field, tag] of Object.entries(intakeFieldTags)) {
+      if (tag === "DEFAULT") continue;
+      if (tag === "RESEARCHED") {
+        const url = (intakeSourceUrls[field] ?? "").trim();
+        if (!url) {
+          toast.error(`برای برچسب «تحقیق‌شده» روی فیلد انتخابی، لینک منبع لازم است.`);
+          return;
+        }
+        fieldFlags[field] = { tag, sourceUrl: url };
+      } else {
+        fieldFlags[field] = { tag };
+      }
     }
     setIntakeSaving(true);
     try {
@@ -301,9 +335,17 @@ export default function IdeasPage() {
           researchLinks: [],
           intakeSource: "AI_INTAKE",
           confirmedFields: Array.from(confirmed),
+          fieldFlags,
         }),
       });
-      toast.success("ایده با ثبت منبع‌شناسی ذخیره شد — فیلدهای تأییدنشده با برچسب «استخراج‌شده» ثبت شده‌اند.");
+      const tagged = Object.entries(fieldFlags)
+        .map(([f, v]) => `${f}: ${INTAKE_TAG_OPTIONS.find((o) => o.value === v.tag)?.label ?? v.tag}`)
+        .join("، ");
+      toast.success(
+        tagged
+          ? `ایده ذخیره شد — برچسب‌های منبع ثبت‌شده: ${tagged}. بقیهٔ فیلدهای هوش مصنوعی «استخراج‌شده (تأییدنشده)» هستند.`
+          : "ایده با ثبت منبع‌شناسی ذخیره شد — فیلدهای تأییدنشده با برچسب «استخراج‌شده» ثبت شده‌اند."
+      );
       setIntakeOpen(false);
       setIntakeSentence("");
       setSimilarIdeas(res.similarIdeas ?? []);
@@ -772,6 +814,7 @@ export default function IdeasPage() {
               <div className="space-y-2">
                 {INTAKE_FIELD_LABELS.map((f) => {
                   const confirmed = intakeConfirmed.has(f.key);
+                  const tag = intakeFieldTags[f.key] ?? "DEFAULT";
                   return (
                     <div key={f.key} className="rounded-lg border p-3">
                       <div className="flex items-center justify-between gap-2">
@@ -788,6 +831,35 @@ export default function IdeasPage() {
                         </label>
                       </div>
                       <p className="mt-1.5 text-sm leading-7 text-foreground/90">{intake.proposal[f.key]}</p>
+                      <div className="mt-2 flex flex-wrap items-center gap-2">
+                        <label className="text-xs text-muted-foreground" htmlFor={`tag-${f.key}`}>
+                          برچسب منبع:
+                        </label>
+                        <select
+                          id={`tag-${f.key}`}
+                          value={tag}
+                          onChange={(e) => setIntakeFieldTags((prev) => ({ ...prev, [f.key]: e.target.value }))}
+                          className="h-8 rounded-md border bg-background px-2 text-xs"
+                          aria-label={`برچسب منبع فیلد ${f.label}`}
+                        >
+                          {INTAKE_TAG_OPTIONS.map((o) => (
+                            <option key={o.value} value={o.value}>
+                              {o.label}
+                            </option>
+                          ))}
+                        </select>
+                        {tag === "RESEARCHED" ? (
+                          <input
+                            type="url"
+                            value={intakeSourceUrls[f.key] ?? ""}
+                            onChange={(e) => setIntakeSourceUrls((prev) => ({ ...prev, [f.key]: e.target.value }))}
+                            placeholder="لینک منبع (الزامی)"
+                            className="h-8 flex-1 rounded-md border bg-background px-2 text-xs"
+                            dir="ltr"
+                            aria-label={`لینک منبع فیلد ${f.label}`}
+                          />
+                        ) : null}
+                      </div>
                     </div>
                   );
                 })}
@@ -809,6 +881,35 @@ export default function IdeasPage() {
                     {intake.proposal.tags.map((t) => (
                       <Badge key={t} variant="outline">{t}</Badge>
                     ))}
+                  </div>
+                  <div className="mt-2 flex flex-wrap items-center gap-2">
+                    <label className="text-xs text-muted-foreground" htmlFor="tag-tags">
+                      برچسب منبع:
+                    </label>
+                    <select
+                      id="tag-tags"
+                      value={intakeFieldTags["tags"] ?? "DEFAULT"}
+                      onChange={(e) => setIntakeFieldTags((prev) => ({ ...prev, tags: e.target.value }))}
+                      className="h-8 rounded-md border bg-background px-2 text-xs"
+                      aria-label="برچسب منبع برچسب‌ها"
+                    >
+                      {INTAKE_TAG_OPTIONS.map((o) => (
+                        <option key={o.value} value={o.value}>
+                          {o.label}
+                        </option>
+                      ))}
+                    </select>
+                    {(intakeFieldTags["tags"] ?? "DEFAULT") === "RESEARCHED" ? (
+                      <input
+                        type="url"
+                        value={intakeSourceUrls["tags"] ?? ""}
+                        onChange={(e) => setIntakeSourceUrls((prev) => ({ ...prev, tags: e.target.value }))}
+                        placeholder="لینک منبع (الزامی)"
+                        className="h-8 flex-1 rounded-md border bg-background px-2 text-xs"
+                        dir="ltr"
+                        aria-label="لینک منبع برچسب‌ها"
+                      />
+                    ) : null}
                   </div>
                 </div>
               </div>

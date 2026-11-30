@@ -9,6 +9,7 @@
 import { ApiError, jsonOk, withApi } from "@/lib/api/response";
 import { clientIp } from "@/lib/api/origin";
 import { ideaScoreSchema } from "@/lib/validation/schemas";
+import { countConfirmedFields, parseFieldSources } from "@/lib/provenance";
 import { writeAudit } from "@/lib/audit";
 import {
   computeFinalScore,
@@ -47,18 +48,8 @@ export const PUT = withApi<{ id: string }>({ auth: true }, async ({ req, params,
 
   // Evidence context — strictly the user's own recorded material.
   const researchLinkCount = parseJsonArray(idea.researchLinks).length;
-  const fieldSources = (() => {
-    try {
-      const parsed: unknown = JSON.parse(idea.fieldSources || "{}");
-      if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
-        return parsed as Record<string, string>;
-      }
-    } catch {
-      /* default {} */
-    }
-    return {} as Record<string, string>;
-  })();
-  const confirmedFieldCount = Object.values(fieldSources).filter((v) => v === "USER_CONFIRMED" || v === "USER_EDITED").length;
+  // Shared provenance reader (v2 object shape + v1 legacy string shape).
+  const confirmedFieldCount = countConfirmedFields(parseFieldSources(idea.fieldSources));
 
   const projects = await db.project.findMany({
     where: { ideaId: id, userId: user.id },

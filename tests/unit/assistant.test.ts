@@ -113,10 +113,11 @@ describe("fallbackAnswer (local Persian knowledge base)", () => {
 });
 
 describe("buildLlmMessages", () => {
-  it("always starts with the Persian system prompt", () => {
+  it("always starts with the hardened Persian system prompt", () => {
     const out = buildLlmMessages([{ role: "user", content: "سلام" }]);
     expect(out[0]!.role).toBe("system");
-    expect(out[0]!.content).toBe(ASSISTANT_SYSTEM_PROMPT);
+    expect(out[0]!.content).toContain(ASSISTANT_SYSTEM_PROMPT);
+    expect(out[0]!.content).toContain("هشدار امنیتی");
     expect(out[1]).toEqual({ role: "user", content: "سلام" });
   });
 
@@ -144,7 +145,8 @@ describe("buildLlmMessages", () => {
 
   it("system prompt pins the key product facts", () => {
     expect(ASSISTANT_SYSTEM_PROMPT).toContain("۱۸۰ دقیقه");
-    expect(ASSISTANT_SYSTEM_PROMPT).toContain("۲۵٪");
+    expect(ASSISTANT_SYSTEM_PROMPT).toContain("۲۰٪");
+    expect(ASSISTANT_SYSTEM_PROMPT).toContain("۸ معیار");
     expect(ASSISTANT_SYSTEM_PROMPT).toContain("PBKDF2");
     expect(ASSISTANT_SYSTEM_PROMPT).toContain("۱۷ تا ۷۰");
   });

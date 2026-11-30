@@ -115,6 +115,37 @@ export async function buildReport(userId: string, tzOverride?: string) {
   const archivedIdeas = await db.idea.count({ where: { userId, status: "ARCHIVED" } });
   const scoredIdeas = await db.ideaScore.count({ where: { userId } });
 
+  // Decision memory & learning — honest counts + the latest evaluated decisions
+  // so prediction ↔ reality comparisons stay visible. No accuracy percentage is
+  // fabricated: judging whether a prediction "came true" is the user's call.
+  const [openDecisions, evaluatedDecisions] = await Promise.all([
+    db.decision.count({ where: { userId, status: "OPEN" } }),
+    db.decision.findMany({
+      where: { userId, status: "EVALUATED" },
+      orderBy: { updatedAt: "desc" },
+      take: 3,
+      select: {
+        id: true,
+        title: true,
+        kind: true,
+        expectedOutcome: true,
+        actualOutcome: true,
+        evaluateAt: true,
+      },
+    }),
+  ]);
+  const decisionMemory = {
+    openCount: openDecisions,
+    latestEvaluated: evaluatedDecisions.map((d) => ({
+      id: d.id,
+      title: d.title,
+      kind: d.kind,
+      expectedOutcome: d.expectedOutcome,
+      actualOutcome: d.actualOutcome,
+      evaluateAt: d.evaluateAt ? d.evaluateAt.toISOString() : null,
+    })),
+  };
+
   const txs = await db.financialTransaction.findMany({
     where: { userId },
     select: { type: true, status: true, kind: true, amount: true },
@@ -138,6 +169,7 @@ export async function buildReport(userId: string, tzOverride?: string) {
     generatedAt: now.toISOString(),
     timezone: tz,
     today,
+    weekStart,
     execution: execution ?? {
       primaryProject: null,
       openTasks,
@@ -162,6 +194,7 @@ export async function buildReport(userId: string, tzOverride?: string) {
       hasTransactions: txs.length > 0,
     },
     ideas: { backlog: ideasCount, archived: archivedIdeas, scored: scoredIdeas },
+    decisionMemory,
     warnings,
   };
 }

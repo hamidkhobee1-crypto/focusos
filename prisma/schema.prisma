@@ -96,7 +96,12 @@ model Idea {
   status               String   @default("BACKLOG") // BACKLOG | ARCHIVED
   // Provenance of the saved fields — AI extraction ≠ user confirmation.
   intakeSource         String   @default("MANUAL") // MANUAL | AI_INTAKE
-  fieldSources         String   @default("{}") // JSON: {field: EXTRACTED|USER_CONFIRMED|USER_EDITED|UNKNOWN}
+  // 7-tag provenance ledger (see src/lib/provenance.ts):
+  // v2 shape {field:{tag,confidence?,sourceUrl?,reviewedAt?,version}} with tags
+  // EXTRACTED|RESEARCHED|INFERRED|ESTIMATED|USER_CONFIRMED|UNKNOWN|REJECTED.
+  // Legacy v1 rows ({field:"EXTRACTED"|"USER_CONFIRMED"|"USER_EDITED"|"UNKNOWN"})
+  // are read through the same parser and never rewritten until the user acts.
+  fieldSources         String   @default("{}")
   intakeConfirmedAt    DateTime?
   createdAt            DateTime @default(now())
   updatedAt            DateTime @updatedAt

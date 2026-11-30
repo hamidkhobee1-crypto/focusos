@@ -12,6 +12,12 @@ import { getCloudflareContext } from "@opennextjs/cloudflare";
 import type { ZodType } from "zod";
 import { ASSISTANT_MODELS, buildLlmMessages, sanitizeReply, type AssistantChatMessage } from "@/lib/assistant";
 import { extractModelJson, type LlmMessage } from "@/lib/ai/helpers";
+import {
+  httpProviderChat,
+  resolveHttpProvider,
+  type HttpProviderConfig,
+  type ProviderMessage,
+} from "@/lib/ai/provider";
 
 /** Minimal shape of the Workers AI binding we rely on. */
 interface AiBinding {
@@ -32,23 +38,59 @@ async function getAi(): Promise<AiBinding | null> {
   }
 }
 
+/** Worker env for the optional OpenAI-compatible provider (secrets only). */
+function getEnv(): Record<string, string | undefined> | null {
+  try {
+    const ctx = getCloudflareContext();
+    return ctx.env as unknown as Record<string, string | undefined>;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Optional second leg: the secret-configured OpenAI-compatible provider.
+ * Returns null when not configured — the caller then reports the primary
+ * situation honestly instead of pretending a provider exists.
+ */
+async function secondaryProvider(): Promise<HttpProviderConfig | null> {
+  return resolveHttpProvider(getEnv());
+}
+
+function toProviderMessages(messages: LlmMessage[]): ProviderMessage[] {
+  return messages.map((m) => ({ role: m.role, content: m.content }));
+}
+
 export async function runModelText(
   history: AssistantChatMessage[]
 ): Promise<{ reply: string; model: string } | null> {
   const ai = await getAi();
-  if (!ai) return null;
   const input = {
     messages: buildLlmMessages(history),
     max_tokens: 600,
     temperature: 0.4,
   };
-  for (const model of ASSISTANT_MODELS) {
-    try {
-      const out = (await ai.run(model, input)) as AiChatOutput;
-      const reply = typeof out.response === "string" ? sanitizeReply(out.response) : "";
-      if (reply) return { reply, model };
-    } catch {
-      continue;
+  if (ai) {
+    for (const model of ASSISTANT_MODELS) {
+      try {
+        const out = (await ai.run(model, input)) as AiChatOutput;
+        const reply = typeof out.response === "string" ? sanitizeReply(out.response) : "";
+        if (reply) return { reply, model };
+      } catch {
+        continue;
+      }
+    }
+  }
+  // Second leg: secret-configured OpenAI-compatible provider (if any).
+  const provider = await secondaryProvider();
+  if (provider) {
+    const result = await httpProviderChat(provider, input.messages, {
+      maxTokens: input.max_tokens,
+      temperature: input.temperature,
+    });
+    if ("text" in result) {
+      const reply = sanitizeReply(result.text);
+      if (reply) return { reply, model: result.model };
     }
   }
   return null;
@@ -87,11 +129,15 @@ export async function runModelJson<T>(
   schema: ZodType<T>
 ): Promise<JsonRunResult<T>> {
   const ai = await getAi();
-  if (!ai) return { failure: { kind: "no_binding", model: "-" } };
+  const provider = await secondaryProvider();
+  // Nothing configured at all → honest "no_binding" (same contract as before
+  // the provider adapter existed). Callers answer 503 with a clear message.
+  if (!ai && !provider) return { failure: { kind: "no_binding", model: "-" } };
 
   let last: JsonRunFailure = { kind: "binding", model: "-" };
   const trace: string[] = [];
-  for (const model of ASSISTANT_MODELS) {
+  if (ai) {
+    for (const model of ASSISTANT_MODELS) {
     const short = model.replace("@cf/meta/", "");
     // Two attempts per model. max_tokens climbs on the retry: Persian prose
     // tokenizes heavily and a mid-JSON cut is the most common silent failure.
@@ -144,6 +190,35 @@ export async function runModelJson<T>(
         // budget-dependent failures recover on the next attempt.
         continue;
       }
+    }
+    }
+  }
+  // Second leg: the secret-configured OpenAI-compatible provider (if any).
+  // The raw reply goes through the same defensive JSON reader + Zod gate —
+  // provider brand changes nothing about validation honesty.
+  if (provider) {
+    trace.push(`${provider.model}:provider:attempt`);
+    const result = await httpProviderChat(provider, toProviderMessages(messages), {
+      maxTokens: 2200,
+      temperature: 0.3,
+    });
+    if ("text" in result) {
+      const raw = result.text.trimStart().startsWith("{") ? result.text : JSON_PREFILL + result.text;
+      const candidate = extractModelJson(raw);
+      if (candidate !== null) {
+        const checked = schema.safeParse(candidate);
+        if (checked.success) return { data: checked.data, model: result.model };
+        const issue = checked.error.issues[0];
+        const where = issue?.path?.length ? issue.path.join(".") : "(root)";
+        last = { kind: "schema", model: result.model, detail: `${where}: ${issue?.message ?? "invalid"}` };
+        trace.push(`${provider.model}:schema:${where}`);
+      } else {
+        last = { kind: "bad_json", model: result.model, detail: snippet(result.text).slice(0, 110) };
+        trace.push(`${provider.model}:unparseable`);
+      }
+    } else {
+      last = { kind: "binding", model: provider.model, detail: result.failure.detail };
+      trace.push(`${provider.model}:${result.failure.kind}:${result.failure.detail ?? ""}`);
     }
   }
   return { failure: { ...last, trace: trace.join(" | ") } };

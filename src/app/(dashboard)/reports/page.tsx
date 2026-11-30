@@ -4,8 +4,10 @@ import * as React from "react";
 import Link from "next/link";
 import {
   BarChart3,
+  CalendarCheck,
   CalendarClock,
   FolderKanban,
+  GitBranch,
   Lightbulb,
   ListChecks,
   RefreshCw,
@@ -14,6 +16,9 @@ import {
 } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { Textarea } from "@/components/ui/textarea";
 import {
   Card,
   CardContent,
@@ -30,12 +35,41 @@ import { StatCard } from "@/components/shared/stat-card";
 import { api } from "@/components/shared/api-client";
 import { useSettings } from "@/components/shared/settings-context";
 import { currencyLabel, formatDayStringFa, formatFa, formatMinutes } from "@/components/shared/format";
-import type { Report } from "@/components/shared/api-types";
+import type { Report, WeeklyReview } from "@/components/shared/api-types";
+
+const EMPTY_WEEK_FORM = {
+  builtWhat: "",
+  evidenceSummary: "",
+  hypothesesConfirmed: "",
+  hypothesesRejected: "",
+  timeSpentMinutes: "",
+  costNotes: "",
+  blockers: "",
+  nextKeyAction: "",
+};
 
 export default function ReportsPage() {
   const { settings } = useSettings();
   const [report, setReport] = React.useState<Report | null>(null);
   const [loading, setLoading] = React.useState(true);
+  // Weekly review — one record per week, upserted on save.
+  const [reviews, setReviews] = React.useState<WeeklyReview[]>([]);
+  const [weekStart, setWeekStart] = React.useState<string>("");
+  const [weekForm, setWeekForm] = React.useState({ ...EMPTY_WEEK_FORM });
+  const [weekLoading, setWeekLoading] = React.useState(true);
+  const [weekSaving, setWeekSaving] = React.useState(false);
+
+  const loadReviews = React.useCallback(async () => {
+    setWeekLoading(true);
+    try {
+      const data = await api<{ reviews: WeeklyReview[] }>('/api/weekly-review?limit=12');
+      setReviews(Array.isArray(data?.reviews) ? data.reviews : []);
+    } catch {
+      setReviews([]); // the section degrades honestly, the report stays usable
+    } finally {
+      setWeekLoading(false);
+    }
+  }, []);
 
   const load = React.useCallback(async () => {
     setLoading(true);
@@ -51,7 +85,70 @@ export default function ReportsPage() {
 
   React.useEffect(() => {
     void load();
-  }, [load]);
+    void loadReviews();
+  }, [load, loadReviews]);
+
+  // When the report arrives, seed the review form with the current week:
+  // an existing record is pre-filled (editing), an empty week starts blank.
+  React.useEffect(() => {
+    if (!report?.weekStart) return;
+    setWeekStart(report.weekStart);
+    setWeekLoading(true);
+    void (async () => {
+      try {
+        const data = await api<{ reviews: WeeklyReview[] }>(
+          `/api/weekly-review?limit=12`
+        );
+        const list = Array.isArray(data?.reviews) ? data.reviews : [];
+        setReviews(list);
+        const current = list.find((r) => r.weekStart === report.weekStart);
+        if (current) {
+          setWeekForm({
+            builtWhat: current.builtWhat,
+            evidenceSummary: current.evidenceSummary,
+            hypothesesConfirmed: current.hypothesesConfirmed,
+            hypothesesRejected: current.hypothesesRejected,
+            timeSpentMinutes: current.timeSpentMinutes > 0 ? String(current.timeSpentMinutes) : "",
+            costNotes: current.costNotes,
+            blockers: current.blockers,
+            nextKeyAction: current.nextKeyAction,
+          });
+        } else {
+          setWeekForm({ ...EMPTY_WEEK_FORM });
+        }
+      } finally {
+        setWeekLoading(false);
+      }
+    })();
+  }, [report?.weekStart]);
+
+  const saveWeeklyReview = async () => {
+    if (!weekStart || weekSaving) return;
+    setWeekSaving(true);
+    try {
+      const minutes = weekForm.timeSpentMinutes.trim();
+      await api<{ review: WeeklyReview }>("/api/weekly-review", {
+        method: "POST",
+        body: JSON.stringify({
+          weekStart,
+          builtWhat: weekForm.builtWhat,
+          evidenceSummary: weekForm.evidenceSummary,
+          hypothesesConfirmed: weekForm.hypothesesConfirmed,
+          hypothesesRejected: weekForm.hypothesesRejected,
+          timeSpentMinutes: minutes ? Number(minutes) : 0,
+          costNotes: weekForm.costNotes,
+          blockers: weekForm.blockers,
+          nextKeyAction: weekForm.nextKeyAction,
+        }),
+      });
+      toast.success("مرور هفته ذخیره شد — حافظه‌ی تصمیم‌های شما کامل‌تر شد.");
+      await loadReviews();
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "خطای شبکه — دوباره تلاش کنید");
+    } finally {
+      setWeekSaving(false);
+    }
+  };
 
   if (loading && !report) {
     return (
@@ -267,6 +364,155 @@ export default function ReportsPage() {
             <StatCard label="در صندوق" value={formatFa(report.ideas.backlog)} icon={FolderKanban} />
             <StatCard label="آرشیو" value={formatFa(report.ideas.archived)} tone="muted" />
             <StatCard label="امتیازگرفته" value={formatFa(report.ideas.scored)} tone="accent" />
+          </CardContent>
+        </Card>
+      </div>
+
+      <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
+        {/* Decision memory & learning — prediction vs. reality, honest counts */}
+        <Card>
+          <CardHeader className="pb-3">
+            <CardTitle className="flex items-center gap-2 text-base">
+              <GitBranch className="size-4" aria-hidden="true" />
+              حافظه‌ی تصمیم‌ها
+            </CardTitle>
+            <CardDescription>
+              {report.decisionMemory && report.decisionMemory.openCount > 0
+                ? `${formatFa(report.decisionMemory.openCount)} تصمیم باز — بعد از ارزیابی، پیش‌بینی ↔ واقعیت را مقایسه کنید.`
+                : "تصمیم بازی وجود ندارد؛ هر تصمیم مهم را در «تاریخچه تصمیم‌ها» ثبت کنید."}
+            </CardDescription>
+          </CardHeader>
+          <CardContent>
+            {report.decisionMemory && report.decisionMemory.latestEvaluated.length > 0 ? (
+              <ul className="space-y-3">
+                {report.decisionMemory.latestEvaluated.map((d) => (
+                  <li key={d.id} className="rounded-lg border p-3 text-sm">
+                    <p className="font-medium">{d.title}</p>
+                    <p className="mt-1 text-muted-foreground">
+                      پیش‌بینی: {d.expectedOutcome || "ثبت نشده"}
+                    </p>
+                    <p className="text-muted-foreground">
+                      واقعیت: {d.actualOutcome || "ثبت نشده"}
+                    </p>
+                  </li>
+                ))}
+              </ul>
+            ) : (
+              <p className="text-sm text-muted-foreground">
+                هنوز تصمیمی ارزیابی نشده است؛ پیش‌بینی‌های ارزیابی‌شده این‌جا برای یادگیری نمایش داده می‌شوند.
+              </p>
+            )}
+          </CardContent>
+        </Card>
+
+        {/* Weekly review — one honest record per week */}
+        <Card>
+          <CardHeader className="pb-3">
+            <CardTitle className="flex items-center gap-2 text-base">
+              <CalendarCheck className="size-4" aria-hidden="true" />
+              مرور هفتگی
+            </CardTitle>
+            <CardDescription>
+              {weekStart
+                ? `هفته‌ی ${formatDayStringFa(weekStart, settings?.timezone ?? report.timezone ?? "Asia/Tehran")} — ${weekLoading ? "در حال بارگذاری…" : "بازنویسی همین هفته، هفته‌های دیگر را تغییر نمی‌دهد."}`
+                : "در حال آماده‌سازی…"}
+            </CardDescription>
+          </CardHeader>
+          <CardContent className="space-y-3">
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+              <div className="space-y-1.5">
+                <Label htmlFor="wr-built">این هفته چه ساختم؟</Label>
+                <Textarea
+                  id="wr-built"
+                  rows={2}
+                  value={weekForm.builtWhat}
+                  onChange={(e) => setWeekForm((p) => ({ ...p, builtWhat: e.target.value }))}
+                />
+              </div>
+              <div className="space-y-1.5">
+                <Label htmlFor="wr-evidence">جمع‌بندی شواهد</Label>
+                <Textarea
+                  id="wr-evidence"
+                  rows={2}
+                  value={weekForm.evidenceSummary}
+                  onChange={(e) => setWeekForm((p) => ({ ...p, evidenceSummary: e.target.value }))}
+                />
+              </div>
+              <div className="space-y-1.5">
+                <Label htmlFor="wr-conf">فرضیه‌های تأییدشده</Label>
+                <Textarea
+                  id="wr-conf"
+                  rows={2}
+                  value={weekForm.hypothesesConfirmed}
+                  onChange={(e) => setWeekForm((p) => ({ ...p, hypothesesConfirmed: e.target.value }))}
+                />
+              </div>
+              <div className="space-y-1.5">
+                <Label htmlFor="wr-rej">فرضیه‌های ردشده</Label>
+                <Textarea
+                  id="wr-rej"
+                  rows={2}
+                  value={weekForm.hypothesesRejected}
+                  onChange={(e) => setWeekForm((p) => ({ ...p, hypothesesRejected: e.target.value }))}
+                />
+              </div>
+              <div className="space-y-1.5">
+                <Label htmlFor="wr-minutes">زمان واقعی این هفته (دقیقه)</Label>
+                <Input
+                  id="wr-minutes"
+                  type="number"
+                  min={0}
+                  max={10080}
+                  inputMode="numeric"
+                  value={weekForm.timeSpentMinutes}
+                  onChange={(e) => setWeekForm((p) => ({ ...p, timeSpentMinutes: e.target.value }))}
+                />
+              </div>
+              <div className="space-y-1.5">
+                <Label htmlFor="wr-cost">یادداشت هزینه</Label>
+                <Input
+                  id="wr-cost"
+                  value={weekForm.costNotes}
+                  onChange={(e) => setWeekForm((p) => ({ ...p, costNotes: e.target.value }))}
+                />
+              </div>
+              <div className="space-y-1.5">
+                <Label htmlFor="wr-blockers">بازدارنده‌ها</Label>
+                <Textarea
+                  id="wr-blockers"
+                  rows={2}
+                  value={weekForm.blockers}
+                  onChange={(e) => setWeekForm((p) => ({ ...p, blockers: e.target.value }))}
+                />
+              </div>
+              <div className="space-y-1.5">
+                <Label htmlFor="wr-next">کلیدواژه‌ی اقدام بعدی</Label>
+                <Input
+                  id="wr-next"
+                  value={weekForm.nextKeyAction}
+                  onChange={(e) => setWeekForm((p) => ({ ...p, nextKeyAction: e.target.value }))}
+                />
+              </div>
+            </div>
+            <Button onClick={() => void saveWeeklyReview()} disabled={weekSaving || !weekStart} className="h-11">
+              {weekSaving ? "در حال ذخیره…" : "ذخیره مرور هفته"}
+            </Button>
+            {reviews.length > 1 ? (
+              <div className="space-y-2 border-t pt-3">
+                <p className="text-xs text-muted-foreground">مرورهای قبلی:</p>
+                <ul className="max-h-40 space-y-2 overflow-y-auto">
+                  {reviews
+                    .filter((r) => r.weekStart !== weekStart)
+                    .slice(0, 6)
+                    .map((r) => (
+                      <li key={r.id} className="rounded-md border p-2 text-xs">
+                        <span className="font-medium">{formatDayStringFa(r.weekStart, settings?.timezone ?? report.timezone ?? "Asia/Tehran")}</span>
+                        {r.builtWhat ? <span className="text-muted-foreground"> — {r.builtWhat.slice(0, 80)}</span> : null}
+                      </li>
+                    ))}
+                </ul>
+              </div>
+            ) : null}
           </CardContent>
         </Card>
       </div>

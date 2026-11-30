@@ -5,6 +5,7 @@
  */
 
 import { z } from "zod";
+import { fieldFlagSchema, type FieldFlag } from "@/lib/provenance";
 
 // ---------- shared primitives ----------
 export const idString = z.string().min(1).max(64);
@@ -61,12 +62,37 @@ export const ideaCreateSchema = z.object({
   // Provenance — AI extraction ≠ user confirmation. Fields listed here were
   // shown to the user and explicitly confirmed/edited after AI extraction.
   confirmedFields: z.array(z.string().trim().max(40)).max(30).default([]),
+  // Explicit per-field provenance tags from the review UI (7-tag vocabulary:
+  // EXTRACTED/RESEARCHED/INFERRED/ESTIMATED/USER_CONFIRMED/UNKNOWN/REJECTED).
+  fieldFlags: z.record(z.string().max(40), fieldFlagSchema).default({}),
   intakeSource: z.enum(["MANUAL", "AI_INTAKE"]).default("MANUAL"),
 });
 
-export const ideaUpdateSchema = ideaCreateSchema.partial().extend({
-  status: ideaStatus.optional(),
+export type IdeaFieldFlags = Record<string, FieldFlag>;
+
+export const ideaUpdateSchema = ideaCreateSchema
+  .partial()
+  .omit({ intakeSource: true })
+  .extend({
+    status: ideaStatus.optional(),
+    // confirmedFields must arrive together with fieldFlags on update —
+    // an update without provenance intent keeps the existing ledger.
+    confirmedFields: z.array(z.string().trim().max(40)).max(30).optional(),
+  });
+
+// ---------- weekly review (decision memory & learning) ----------
+export const weeklyReviewSchema = z.object({
+  weekStart: dayString,
+  builtWhat: z.string().max(2000).default(""),
+  evidenceSummary: z.string().max(2000).default(""),
+  hypothesesConfirmed: z.string().max(1000).default(""),
+  hypothesesRejected: z.string().max(1000).default(""),
+  timeSpentMinutes: z.number().int().min(0).max(10080).default(0),
+  costNotes: z.string().max(500).default(""),
+  blockers: z.string().max(1000).default(""),
+  nextKeyAction: z.string().max(500).default(""),
 });
+export type WeeklyReviewInput = z.infer<typeof weeklyReviewSchema>;
 
 // ---------- scoring v2: 8 criteria ----------
 const scoreInt = z.number().int().min(0).max(100);

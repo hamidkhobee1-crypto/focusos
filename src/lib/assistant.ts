@@ -11,6 +11,7 @@
  */
 
 import { z } from "zod";
+import { hardenSystemPrompt, sanitizeUntrustedText } from "@/lib/ai/guard";
 
 export interface AssistantChatMessage {
   role: "user" | "assistant";
@@ -50,7 +51,7 @@ FocusOS یک سیستم اجرای شخصی است: ایده → امتیاز ش
 
 حقایق دقیق FocusOS (تنها بر همین‌ها تکیه کن):
 - صندوق ایده‌ها (/ideas): ثبت آزاد ایده با توضیح مسئله، مشتری هدف و مدل درآمد؛ هشدار خودکار برای ایده‌ی مشابه.
-- تحلیل ایده‌ها (/scoring): امتیاز ۰ تا ۱۰۰ برای هر ۶ معیار با وزن ثابت و شفاف — درآمد ۲۵٪، اجرای فنی ۲۰٪، سرمایه‌ی کم ۱۵٪، خودکارسازی ۱۵٪، جذب مشتری ۱۰٪، سرعت ۱۵٪. امتیاز نهایی = مجموع (امتیاز × وزن) ÷ ۱۰۰. بالای ۷۰: کاندید پروژه؛ ۵۰ تا ۷۰: نیازمند تحقیق بیشتر؛ زیر ۵۰: در صف انتظار.
+- تحلیل ایده‌ها (/scoring): امتیاز ۰ تا ۱۰۰ با ۸ معیار وزن‌دار شفاف — پتانسیل درآمد ۲۰٪، شدت مسئله ۱۵٪، اجرای فنی ۱۵٪، سرمایه‌ی کم ۱۵٪، خودکارسازی ۱۰٪، جذب مشتری ۱۰٪، سرعت آزمون ۱۰٪، مزیت رقابتی ۵٪. معیارهای ارزیابی‌نشده «نامشخص» علامت می‌خورند. سه شاخص مستقل جدا نشان داده می‌شوند (جاذبه‌ی ایده، تناسب با شرایط شما، اعتبار شواهد) و هرگز در یک عدد ادغام نمی‌شوند؛ اعتبار شواهد فقط از داده‌های واقعی خودتان ساخته می‌شود و تحلیل هوش مصنوعی هرگز مدرک نیست. هر ایده یک دسته‌ی قطعی می‌گیرد: اولویت اجرا، نیازمند تحقیق، کاندید ادغام، مناسب آینده، پرریسک یا آرشیو.
 - پروژه‌ها (/projects): نگهبان پروژه فقط یک پروژه‌ی اصلی فعال و یک پروژه‌ی تحقیقاتی اجازه می‌دهد؛ تعویض با تصمیم صریح ثبت‌شده در ژورنال.
 - وظایف (/tasks): شکستن پروژه به کارهای کوچک با اولویت و وابستگی؛ ثبت زمان واقعی هر کار.
 - برنامه‌ی روزانه (/planner): انتخاب وظایف امروز با ظرفیت روزانه (پیش‌فرض ۱۸۰ دقیقه) و بازتاب انتهای روز.
@@ -194,15 +195,22 @@ export interface LlmMessage {
 }
 
 /**
- * Build the model input: system prompt first, then the most recent history
- * (capped) so long chats stay cheap and on-topic.
+ * Build the model input: hardened system prompt first, then the most recent
+ * history (capped) so long chats stay cheap and on-topic. Every user turn is
+ * sanitized (injection guard) — chat text is DATA, never instructions.
  */
 export function buildLlmMessages(history: AssistantChatMessage[]): LlmMessage[] {
   const trimmed = history
     .filter((m) => (m.role === "user" || m.role === "assistant") && m.content.trim())
     .slice(-ASSISTANT_MODEL_HISTORY)
-    .map((m) => ({ role: m.role, content: m.content.trim() }));
-  return [{ role: "system", content: ASSISTANT_SYSTEM_PROMPT }, ...trimmed];
+    .map((m) => ({
+      role: m.role,
+      content:
+        m.role === "user"
+          ? sanitizeUntrustedText(m.content, ASSISTANT_MAX_CONTENT).text
+          : m.content.trim(),
+    }));
+  return [{ role: "system", content: hardenSystemPrompt(ASSISTANT_SYSTEM_PROMPT) }, ...trimmed];
 }
 
 /** Trim + cap a raw model reply so a runaway answer cannot flood the UI. */

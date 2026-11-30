@@ -12,6 +12,7 @@
  */
 
 import { z, type ZodType } from "zod";
+import { hardenSystemPrompt, sanitizeUntrustedText } from "@/lib/ai/guard";
 
 export interface LlmMessage {
   role: "system" | "user" | "assistant";
@@ -176,13 +177,16 @@ export function buildIdeaAutofillMessages(
   title: string,
   description: string
 ): LlmMessage[] {
+  // User text is DATA: sanitize before it touches the prompt (injection guard).
+  const safeTitle = sanitizeUntrustedText(title, 200).text;
+  const safeDesc = sanitizeUntrustedText(description, 1000).text;
   const user = [
-    `عنوان ایده: «${title}»`,
-    description.trim() ? `توضیح کاربر: ${description.trim()}` : "کاربر توضیحی نداده است.",
+    `عنوان ایده: «${safeTitle}»`,
+    safeDesc.trim() ? `توضیح کاربر: ${safeDesc.trim()}` : "کاربر توضیحی نداده است.",
     "فیلدها را در JSON پر کن.",
   ].join("\n");
   return [
-    { role: "system", content: AUTOFILL_SYSTEM },
+    { role: "system", content: hardenSystemPrompt(AUTOFILL_SYSTEM) },
     { role: "user", content: user },
   ];
 }
@@ -266,19 +270,20 @@ export interface ScoreSuggestionIdeaInput {
 export function buildScoreSuggestionMessages(
   idea: ScoreSuggestionIdeaInput
 ): LlmMessage[] {
+  const clean = (v: string, max = 2000) => sanitizeUntrustedText(v, max).text;
   const lines = [
-    `عنوان: ${idea.title}`,
-    `دسته‌بندی: ${idea.category || "نامشخص"}`,
-    idea.description ? `توضیح: ${idea.description}` : "",
-    idea.problem ? `مسئله: ${idea.problem}` : "",
-    idea.targetCustomer ? `مشتری هدف: ${idea.targetCustomer}` : "",
-    idea.revenueModel ? `مدل درآمد: ${idea.revenueModel}` : "",
-    idea.capitalNotes ? `سرمایه: ${idea.capitalNotes}` : "",
-    idea.difficultyNotes ? `دشواری: ${idea.difficultyNotes}` : "",
-    idea.riskNotes ? `ریسک: ${idea.riskNotes}` : "",
+    `عنوان: ${clean(idea.title, 200)}`,
+    `دسته‌بندی: ${idea.category ? clean(idea.category, 60) : "نامشخص"}`,
+    idea.description ? `توضیح: ${clean(idea.description)}` : "",
+    idea.problem ? `مسئله: ${clean(idea.problem)}` : "",
+    idea.targetCustomer ? `مشتری هدف: ${clean(idea.targetCustomer, 400)}` : "",
+    idea.revenueModel ? `مدل درآمد: ${clean(idea.revenueModel, 400)}` : "",
+    idea.capitalNotes ? `سرمایه: ${clean(idea.capitalNotes, 300)}` : "",
+    idea.difficultyNotes ? `دشواری: ${clean(idea.difficultyNotes, 300)}` : "",
+    idea.riskNotes ? `ریسک: ${clean(idea.riskNotes)}` : "",
   ].filter(Boolean);
   return [
-    { role: "system", content: SCORE_SYSTEM },
+    { role: "system", content: hardenSystemPrompt(SCORE_SYSTEM) },
     { role: "user", content: `${lines.join("\n")}\nامتیاز پیشنهادی را در JSON بده.` },
   ];
 }
@@ -323,17 +328,18 @@ export interface TaskSuggestionProjectInput {
 export function buildTaskSuggestionMessages(
   project: TaskSuggestionProjectInput
 ): LlmMessage[] {
+  const clean = (v: string, max = 2000) => sanitizeUntrustedText(v, max).text;
   const lines = [
-    `پروژه: ${project.title}`,
-    project.description ? `توضیح: ${project.description}` : "",
-    project.targetMetric ? `شاخص هدف: ${project.targetMetric}` : "",
+    `پروژه: ${clean(project.title, 200)}`,
+    project.description ? `توضیح: ${clean(project.description)}` : "",
+    project.targetMetric ? `شاخص هدف: ${clean(project.targetMetric, 300)}` : "",
     project.existingTasks.length > 0
-      ? `وظایف موجود (تکرار نکن): ${project.existingTasks.join(" | ")}`
+      ? `وظایف موجود (تکرار نکن): ${project.existingTasks.map((t) => clean(t, 200)).join(" | ")}`
       : "هنوز وظیفه‌ای ندارد.",
     "وظایف پیشنهادی را در JSON بده.",
   ].filter(Boolean);
   return [
-    { role: "system", content: TASK_SYSTEM },
+    { role: "system", content: hardenSystemPrompt(TASK_SYSTEM) },
     { role: "user", content: lines.join("\n") },
   ];
 }
@@ -400,8 +406,10 @@ const INTAKE_SYSTEM = `تو موتور پذیرش هوشمند ایده در Foc
 - چیزی که معلوم نیست را با حدسِ بلندپروازانه پر نکن؛ بنویس معلوم نیست.`;
 
 export function buildIdeaIntakeMessages(sentence: string): LlmMessage[] {
+  // The sentence is pure DATA — sanitize before interpolation (injection guard).
+  const safeSentence = sanitizeUntrustedText(sentence, 500).text;
   return [
-    { role: "system", content: INTAKE_SYSTEM },
-    { role: "user", content: `جمله‌ی کاربر: «${sentence.trim()}»\nپروفایل ایده را در JSON استخراج کن.` },
+    { role: "system", content: hardenSystemPrompt(INTAKE_SYSTEM) },
+    { role: "user", content: `جمله‌ی کاربر: «${safeSentence}»\nپروفایل ایده را در JSON استخراج کن.` },
   ];
 }

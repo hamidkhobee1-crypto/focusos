@@ -3,6 +3,7 @@
 import { ApiError, jsonOk, withApi } from "@/lib/api/response";
 import { clientIp } from "@/lib/api/origin";
 import { ideaUpdateSchema } from "@/lib/validation/schemas";
+import { applyProvenanceDelta, parseFieldSources, serializeFieldSources } from "@/lib/provenance";
 import { writeAudit } from "@/lib/audit";
 import { deleteIdea } from "@/modules/ideas/service";
 import { db } from "@/lib/db";
@@ -19,8 +20,27 @@ export const PATCH = withApi<{ id: string }>({ auth: true }, async ({ req, param
   if (!user) throw new ApiError(401, "UNAUTHORIZED", "برای این عملیات باید وارد سیستم شوید.");
   const { id } = params;
   const body = ideaUpdateSchema.parse(await req.json());
-  const owned = await db.idea.findFirst({ where: { id, userId: user.id }, select: { id: true } });
+  const owned = await db.idea.findFirst({
+    where: { id, userId: user.id },
+    select: { id: true, intakeSource: true, fieldSources: true },
+  });
   if (!owned) throw new ApiError(404, "IDEA_NOT_FOUND", "ایده یافت نشد.");
+
+  // Provenance delta: the previous ledger is the base; explicit user actions
+  // (confirmedFields / fieldFlags) override the fields they touch and bump
+  // the change version. Untouched fields are never reverted. No provenance
+  // intent in the payload → the existing ledger is preserved as-is.
+  const previous = parseFieldSources(owned.fieldSources);
+  const hasProvenanceIntent =
+    body.confirmedFields !== undefined ||
+    (body.fieldFlags !== undefined && Object.keys(body.fieldFlags).length > 0);
+  const ledger = hasProvenanceIntent
+    ? applyProvenanceDelta(previous, {
+        confirmedFields: body.confirmedFields,
+        fieldFlags: body.fieldFlags,
+      })
+    : previous;
+
   const idea = await db.idea.update({
     where: { id },
     data: {
@@ -36,6 +56,7 @@ export const PATCH = withApi<{ id: string }>({ auth: true }, async ({ req, param
       ...(body.tags !== undefined ? { tags: JSON.stringify(body.tags) } : {}),
       ...(body.researchLinks !== undefined ? { researchLinks: JSON.stringify(body.researchLinks) } : {}),
       ...(body.status !== undefined ? { status: body.status } : {}),
+      ...(hasProvenanceIntent ? { fieldSources: serializeFieldSources(ledger) } : {}),
     },
   });
   await writeAudit({

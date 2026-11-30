@@ -349,10 +349,20 @@ export interface ReportMilestone {
   overdue: boolean;
 }
 
+export interface ReportDecisionMemoryItem {
+  id: string;
+  title: string;
+  kind: string;
+  expectedOutcome: string;
+  actualOutcome: string;
+  evaluateAt: string | null;
+}
+
 export interface Report {
   generatedAt: string;
   timezone: string;
   today: string;
+  weekStart?: string;
   execution: {
     primaryProject: { id: string; title: string; status: string } | null;
     openTasks: number;
@@ -377,7 +387,28 @@ export interface Report {
     hasTransactions: boolean;
   };
   ideas: { backlog: number; archived: number; scored: number };
+  decisionMemory?: {
+    openCount: number;
+    latestEvaluated: ReportDecisionMemoryItem[];
+  };
   warnings: string[];
+}
+
+/* --------------------------- Weekly review --------------------------- */
+
+export interface WeeklyReview {
+  id: string;
+  weekStart: string;
+  builtWhat: string;
+  evidenceSummary: string;
+  hypothesesConfirmed: string;
+  hypothesesRejected: string;
+  timeSpentMinutes: number;
+  costNotes: string;
+  blockers: string;
+  nextKeyAction: string;
+  createdAt: string;
+  updatedAt: string;
 }
 
 /* ------------------------------ Backups ------------------------------ */
