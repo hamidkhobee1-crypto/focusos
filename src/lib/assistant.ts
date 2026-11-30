@@ -27,10 +27,12 @@ export const ASSISTANT_MODEL_HISTORY = 6;
 /**
  * Workers AI model chain — better Persian first, smaller fallback second.
  * Both are chat-style: input {messages}, output {response}.
+ * The -fast variants stay active per Cloudflare's deprecation changelog
+ * (2026-05-08): the plain 8b model died on 2026-05-30 (HTTP 410 / code 5028).
  */
 export const ASSISTANT_MODELS = [
   "@cf/meta/llama-3.3-70b-instruct-fp8-fast",
-  "@cf/meta/llama-3.1-8b-instruct",
+  "@cf/meta/llama-3.1-8b-instruct-fast",
 ] as const;
 
 export const ASSISTANT_SYSTEM_PROMPT = `تو «دستیار FocusOS» هستی؛ راهنمای داخل برنامه‌ی FocusOS برای کاربرانی از ۱۷ تا ۷۰ سال.

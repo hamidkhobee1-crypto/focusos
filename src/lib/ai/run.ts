@@ -66,6 +66,8 @@ export interface JsonRunFailure {
   model: string;
   /** Short, non-sensitive evidence: zod issue or head/tail of the raw reply. */
   detail?: string;
+  /** Compact per-attempt evidence for the whole run (model:kind:detail). */
+  trace?: string;
 }
 
 export type JsonRunResult<T> = { data: T; model: string } | { failure: JsonRunFailure };
@@ -84,7 +86,9 @@ export async function runModelJson<T>(
   if (!ai) return { failure: { kind: "no_binding", model: "-" } };
 
   let last: JsonRunFailure = { kind: "binding", model: "-" };
+  const trace: string[] = [];
   for (const model of ASSISTANT_MODELS) {
+    const short = model.replace("@cf/meta/", "");
     // Two attempts per model. max_tokens climbs on the retry: Persian prose
     // tokenizes heavily and a mid-JSON cut is the most common silent failure.
     const budgets = [1200, 2200];
@@ -99,11 +103,13 @@ export async function runModelJson<T>(
         })) as AiChatOutput;
         if (typeof out.response !== "string") {
           last = { kind: "not_json", model, detail: `response type: ${typeof out.response}` };
+          trace.push(`${short}#${attempt + 1}:not_json`);
           continue;
         }
         const extracted = extractModelJson(out.response);
         if (!extracted) {
           last = { kind: "bad_json", model, detail: snippet(out.response) };
+          trace.push(`${short}#${attempt + 1}:bad_json:${snippet(out.response).slice(0, 60)}`);
           console.error(`[ai] ${model} attempt${attempt + 1}: unparseable reply`, snippet(out.response));
           continue;
         }
@@ -112,19 +118,18 @@ export async function runModelJson<T>(
         const issue = checked.error.issues[0];
         const where = issue?.path?.length ? issue.path.join(".") : "(root)";
         last = { kind: "schema", model, detail: `${where}: ${issue?.message ?? "invalid"}` };
+        trace.push(`${short}#${attempt + 1}:schema:${where}`);
         console.error(`[ai] ${model} attempt${attempt + 1}: schema rejected at ${where}`);
       } catch (error) {
-        last = {
-          kind: "binding",
-          model,
-          detail: error instanceof Error ? error.message.slice(0, 200) : String(error).slice(0, 200),
-        };
-        console.error(`[ai] ${model} attempt${attempt + 1}: run threw`, last.detail ?? "");
+        const detail = error instanceof Error ? error.message.slice(0, 200) : String(error).slice(0, 200);
+        last = { kind: "binding", model, detail };
+        trace.push(`${short}#${attempt + 1}:throw:${detail.slice(0, 80)}`);
+        console.error(`[ai] ${model} attempt${attempt + 1}: run threw`, detail);
         // Do NOT skip the higher-budget retry: transient 429/5xx and
         // budget-dependent failures recover on the next attempt.
         continue;
       }
     }
   }
-  return { failure: last };
+  return { failure: { ...last, trace: trace.join(" | ") } };
 }

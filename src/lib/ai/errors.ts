@@ -19,7 +19,7 @@ export function aiUnavailableError(failure: JsonRunFailure): ApiError {
         503,
         "AI_UNAVAILABLE",
         // TEMPORARY diagnostic suffix — remove once the root cause is fixed.
-        `مدل هوش مصنوعی موقتاً در دسترس نیست؛ چند لحظه بعد دوباره امتحان کنید. [debug ${failure.kind} ${failure.model} ${failure.detail ?? ""}]`
+        `مدل هوش مصنوعی موقتاً در دسترس نیست؛ چند لحظه بعد دوباره امتحان کنید. [debug ${failure.trace ?? `${failure.kind} ${failure.model} ${failure.detail ?? ""}`}]`
       );
     case "not_json":
     case "bad_json":
