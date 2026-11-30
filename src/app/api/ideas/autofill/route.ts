@@ -9,6 +9,7 @@ import {
   normalizeAutofill,
 } from "@/lib/ai/helpers";
 import { runModelJson } from "@/lib/ai/run";
+import { aiUnavailableError } from "@/lib/ai/errors";
 import { ApiError, jsonOk, withApi } from "@/lib/api/response";
 
 export const POST = withApi(
@@ -21,13 +22,7 @@ export const POST = withApi(
       buildIdeaAutofillMessages(input.title, input.description ?? ""),
       ideaAutofillSchema
     );
-    if (!result) {
-      throw new ApiError(
-        503,
-        "AI_UNAVAILABLE",
-        "مدل هوش مصنوعی موقتاً در دسترس نیست؛ چند لحظه بعد دوباره امتحان کنید یا فیلدها را دستی پر کنید."
-      );
-    }
+    if ("failure" in result) throw aiUnavailableError(result.failure);
 
     return jsonOk({ fields: normalizeAutofill(result.data), source: result.model });
   }

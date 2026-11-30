@@ -36,25 +36,81 @@ export const IDEA_CATEGORIES = [
 /* ----------------------------- JSON parsing ----------------------------- */
 
 /**
- * Extract the first JSON object from a raw model reply and validate it.
- * Handles ```json fences, surrounding prose, and trailing garbage.
+ * Parse the first JSON object out of a raw model reply.
+ * Tolerates: ```json fences (closed or unclosed), surrounding Persian prose,
+ * trailing garbage, and trailing commas left by truncated generations.
  * Returns null (never throws) so callers can fall back honestly.
  */
-export function parseModelJson<T>(raw: string, schema: ZodType<T>): T | null {
+export function extractModelJson(raw: string): Record<string, unknown> | null {
   if (!raw) return null;
   let text = raw.trim();
-  const fence = text.match(/```(?:json)?\s*([\s\S]*?)```/i);
-  if (fence?.[1]) text = fence[1].trim();
+  const closedFence = text.match(/```(?:json)?\s*([\s\S]*?)```/i);
+  if (closedFence?.[1]) {
+    text = closedFence[1].trim();
+  } else {
+    // Unclosed fence — the reply was cut mid-output by a token budget.
+    const openFence = text.match(/^```(?:json)?\s*/i);
+    if (openFence) text = text.slice(openFence[0].length).trim();
+  }
   const start = text.indexOf("{");
   const end = text.lastIndexOf("}");
   if (start === -1 || end <= start) return null;
-  try {
-    const parsed: unknown = JSON.parse(text.slice(start, end + 1));
-    const result = schema.safeParse(parsed);
-    return result.success ? result.data : null;
-  } catch {
-    return null;
+  const slice = text.slice(start, end + 1);
+  const candidates = [slice, slice.replace(/,\s*([}\]])/g, "$1")];
+  for (const candidate of candidates) {
+    try {
+      const parsed: unknown = JSON.parse(candidate);
+      if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
+        return parsed as Record<string, unknown>;
+      }
+    } catch {
+      // try the repaired variant
+    }
   }
+  return null;
+}
+
+/**
+ * Extract the first JSON object from a raw model reply and validate it
+ * against a Zod schema. Returns null (never throws) so callers can fall back.
+ */
+export function parseModelJson<T>(raw: string, schema: ZodType<T>): T | null {
+  const parsed = extractModelJson(raw);
+  if (!parsed) return null;
+  const result = schema.safeParse(parsed);
+  return result.success ? result.data : null;
+}
+
+/**
+ * Normalize Persian (۰-۹) and Arabic (٠-٩) digits to ASCII so numeric model
+ * output written in Persian digits still passes Zod number schemas.
+ */
+export function normalizeDigits(value: unknown): unknown {
+  if (typeof value !== "string") return value;
+  const fa = "۰۱۲۳۴۵۶۷۸۹";
+  const ar = "٠١٢٣٤٥٦٧٨٩";
+  if (!/[\u06F0-\u06F9\u0660-\u0669]/.test(value)) return value;
+  let out = "";
+  for (const ch of value) {
+    const fi = fa.indexOf(ch);
+    const ai = ar.indexOf(ch);
+    out += fi >= 0 ? String(fi) : ai >= 0 ? String(ai) : ch;
+  }
+  return out;
+}
+
+/** Preprocess that accepts numbers, Persian-digit strings or plain digit strings. */
+export function coerceNumber(value: unknown): unknown {
+  const normalized = normalizeDigits(value);
+  if (typeof normalized === "number") return normalized;
+  if (typeof normalized === "string") {
+    const digits = normalized.replace(/[^\d.\-]/g, "").trim();
+    // No digits at all → it is not a number; hand the value through unchanged.
+    if (!digits || digits === "-" || digits === ".") return normalized;
+    const n = Number(digits);
+    return Number.isFinite(n) ? n : normalized;
+  }
+  return normalized;
 }
 
 /** Snap any number to the slider grid: integer multiple of 5 inside 0..100. */
@@ -82,15 +138,22 @@ export const ideaAutofillSchema = z.object({
   difficultyNotes: z.string().min(3).max(300),
   riskNotes: z.string().min(3).max(300),
   category: z.string().min(2).max(60),
-  tags: z.array(z.string().min(2).max(30)).min(2).max(6),
+  // min(1): the model occasionally emits one label; normalizeAutofill pads to >= 2.
+  tags: z.array(z.string().min(2).max(30)).min(1).max(8),
 });
 
 export type IdeaAutofill = z.infer<typeof ideaAutofillSchema>;
 
-/** Map an unknown LLM category onto the curated list ("سایر" as the catch-all). */
+/**
+ * Make an LLM autofill safe for the form: map unknown categories onto the
+ * curated list ("سایر" as the catch-all) and guarantee at least two tags.
+ */
 export function normalizeAutofill(raw: IdeaAutofill): IdeaAutofill {
   const inList = (IDEA_CATEGORIES as readonly string[]).includes(raw.category);
-  return { ...raw, category: inList ? raw.category : "سایر" };
+  const tags = [...raw.tags];
+  if (tags.length === 0) tags.push("ایده نو", "کسب‌وکار");
+  else if (tags.length === 1) tags.push("ایده نو");
+  return { ...raw, category: inList ? raw.category : "سایر", tags: tags.slice(0, 6) };
 }
 
 const AUTOFILL_SYSTEM = `تو دستیار تکمیل فرم ایده در برنامه‌ی FocusOS هستی. با یک عنوان ایده (و گاهی یک توضیح کوتاه از کاربر)، همه‌ی فیلدهای خواسته‌شده را به فارسی ساده پر می‌کنی.
@@ -127,7 +190,7 @@ export function buildIdeaAutofillMessages(
 /* --------------------------- score suggestion --------------------------- */
 
 const scoreItem = z.object({
-  score: z.number(),
+  score: z.preprocess(coerceNumber, z.number()),
   reason: z.string().min(4).max(220),
 });
 
@@ -220,7 +283,7 @@ export const taskSuggestionSchema = z.object({
     .array(
       z.object({
         title: z.string().min(4).max(80),
-        estimatedMinutes: z.number().transform((n) => Math.round(n)),
+        estimatedMinutes: z.preprocess(coerceNumber, z.number()).transform((n) => Math.round(n)),
         priority: z.enum(["LOW", "MEDIUM", "HIGH", "CRITICAL"]),
       })
     )

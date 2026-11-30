@@ -2,14 +2,16 @@
  * Shared Workers AI runner for all AI features.
  * - runModelText: chat-style reply for the floating assistant.
  * - runModelJson: strict-JSON structured replies, validated by Zod, with one
- *   corrective retry per model before moving down the chain.
- * Model chain + honest null on total failure (callers answer with 503).
+ *   corrective retry per model before moving down the chain. Every failure
+ *   mode is classified (binding/http/bad_json/schema) so the caller can
+ *   answer honestly and the deployed worker stays debuggable.
+ * Model chain + explicit failure report on total failure (callers answer 503).
  */
 
 import { getCloudflareContext } from "@opennextjs/cloudflare";
 import type { ZodType } from "zod";
 import { ASSISTANT_MODELS, buildLlmMessages, sanitizeReply, type AssistantChatMessage } from "@/lib/assistant";
-import { parseModelJson, type LlmMessage } from "@/lib/ai/helpers";
+import { extractModelJson, type LlmMessage } from "@/lib/ai/helpers";
 
 /** Minimal shape of the Workers AI binding we rely on. */
 interface AiBinding {
@@ -52,32 +54,75 @@ export async function runModelText(
   return null;
 }
 
-const RETRY_NOTE = "خروجی قبلی JSON معتبر نبود. فقط و فقط یک JSON معتبر مطابق ساختار خواسته‌شده بده.";
+const RETRY_NOTE =
+  "خروجی قبلی JSON معتبر نبود. فقط و فقط یک JSON معتبر مطابق ساختار خواسته‌شده بده؛ بدون توضیح اضافه.";
+
+/** Why a structured generation failed — kept small and safe to surface. */
+export type JsonRunFailureKind = "no_binding" | "binding" | "not_json" | "bad_json" | "schema";
+
+export interface JsonRunFailure {
+  kind: JsonRunFailureKind;
+  /** Last model tried, or the failing stage when no model was reached. */
+  model: string;
+  /** Short, non-sensitive evidence: zod issue or head/tail of the raw reply. */
+  detail?: string;
+}
+
+export type JsonRunResult<T> = { data: T; model: string } | { failure: JsonRunFailure };
+
+function snippet(raw: string): string {
+  const flat = raw.replace(/\s+/g, " ").trim();
+  if (flat.length <= 140) return flat;
+  return `${flat.slice(0, 70)} …[${flat.length} chars]… ${flat.slice(-70)}`;
+}
 
 export async function runModelJson<T>(
   messages: LlmMessage[],
   schema: ZodType<T>
-): Promise<{ data: T; model: string } | null> {
+): Promise<JsonRunResult<T>> {
   const ai = await getAi();
-  if (!ai) return null;
+  if (!ai) return { failure: { kind: "no_binding", model: "-" } };
+
+  let last: JsonRunFailure = { kind: "binding", model: "-" };
   for (const model of ASSISTANT_MODELS) {
-    // Two attempts per model: the second one feeds back the JSON reminder.
-    for (let attempt = 0; attempt < 2; attempt++) {
+    // Two attempts per model. max_tokens climbs on the retry: Persian prose
+    // tokenizes heavily and a mid-JSON cut is the most common silent failure.
+    const budgets = [1200, 2200];
+    for (let attempt = 0; attempt < budgets.length; attempt++) {
+      const chain =
+        attempt === 0 ? messages : [...messages, { role: "user" as const, content: RETRY_NOTE }];
       try {
-        const chain = attempt === 0 ? messages : [...messages, { role: "assistant" as const, content: "…", }, { role: "user" as const, content: RETRY_NOTE }];
         const out = (await ai.run(model, {
           messages: chain,
-          max_tokens: 1200,
+          max_tokens: budgets[attempt],
           temperature: 0.3,
         })) as AiChatOutput;
-        if (typeof out.response === "string") {
-          const data = parseModelJson(out.response, schema);
-          if (data) return { data, model };
+        if (typeof out.response !== "string") {
+          last = { kind: "not_json", model, detail: `response type: ${typeof out.response}` };
+          continue;
         }
-      } catch {
-        break; // binding/model-level failure — move to the next model
+        const extracted = extractModelJson(out.response);
+        if (!extracted) {
+          last = { kind: "bad_json", model, detail: snippet(out.response) };
+          console.error(`[ai] ${model} attempt${attempt + 1}: unparseable reply`, snippet(out.response));
+          continue;
+        }
+        const checked = schema.safeParse(extracted);
+        if (checked.success) return { data: checked.data, model };
+        const issue = checked.error.issues[0];
+        const where = issue?.path?.length ? issue.path.join(".") : "(root)";
+        last = { kind: "schema", model, detail: `${where}: ${issue?.message ?? "invalid"}` };
+        console.error(`[ai] ${model} attempt${attempt + 1}: schema rejected at ${where}`);
+      } catch (error) {
+        last = {
+          kind: "binding",
+          model,
+          detail: error instanceof Error ? error.message.slice(0, 160) : String(error).slice(0, 160),
+        };
+        console.error(`[ai] ${model} attempt${attempt + 1}: run threw`, last.detail ?? "");
+        break; // model-level failure — move to the next model
       }
     }
   }
-  return null;
+  return { failure: last };
 }

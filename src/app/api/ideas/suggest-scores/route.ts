@@ -10,6 +10,7 @@ import {
   scoreSuggestionSchema,
 } from "@/lib/ai/helpers";
 import { runModelJson } from "@/lib/ai/run";
+import { aiUnavailableError } from "@/lib/ai/errors";
 import { idString } from "@/lib/validation/schemas";
 import { db } from "@/lib/db";
 import { ApiError, jsonOk, withApi } from "@/lib/api/response";
@@ -52,13 +53,7 @@ export const POST = withApi(
       }),
       scoreSuggestionSchema
     );
-    if (!result) {
-      throw new ApiError(
-        503,
-        "AI_UNAVAILABLE",
-        "مدل هوش مصنوعی موقتاً در دسترس نیست؛ چند لحظه بعد دوباره امتحان کنید."
-      );
-    }
+    if ("failure" in result) throw aiUnavailableError(result.failure);
 
     return jsonOk({
       suggestion: normalizeScoreSuggestion(result.data),

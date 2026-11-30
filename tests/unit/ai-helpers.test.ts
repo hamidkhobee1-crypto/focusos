@@ -4,9 +4,12 @@ import {
   buildIdeaAutofillMessages,
   buildScoreSuggestionMessages,
   buildTaskSuggestionMessages,
+  coerceNumber,
+  extractModelJson,
   IDEA_CATEGORIES,
   ideaAutofillSchema,
   normalizeAutofill,
+  normalizeDigits,
   normalizeScoreSuggestion,
   parseModelJson,
   scoreSuggestionSchema,
@@ -49,6 +52,49 @@ describe("parseModelJson", () => {
 
   it("returns null on truncated JSON (missing closing brace)", () => {
     expect(parseModelJson('{"name":"x",', strictSchema)).toBeNull();
+  });
+
+  it("extracts JSON from an unclosed fence (truncated reply)", () => {
+    const raw = '```json\n{"name":"ایده","count":5}';
+    expect(parseModelJson(raw, strictSchema)).toEqual({ name: "ایده", count: 5 });
+  });
+
+  it("repairs a trailing comma after the last property", () => {
+    const raw = '{"name":"ایده","count":2,}';
+    expect(parseModelJson(raw, strictSchema)).toEqual({ name: "ایده", count: 2 });
+  });
+
+  it("extractModelJson rejects arrays and bare scalars", () => {
+    expect(extractModelJson("[1,2,3]")).toBeNull();
+    expect(extractModelJson("42")).toBeNull();
+    expect(extractModelJson('{"a":1}')).toEqual({ a: 1 });
+  });
+});
+
+/* ------------------------- digit normalization ------------------------- */
+
+describe("normalizeDigits + coerceNumber", () => {
+  it("maps Persian digits to ASCII", () => {
+    expect(normalizeDigits("۷۵")).toBe("75");
+    expect(normalizeDigits("۱٫۵".replace("٫", "."))).toBe("1.5");
+    expect(normalizeDigits("بدون رقم")).toBe("بدون رقم");
+  });
+
+  it("coerces Persian-digit strings and plain strings to numbers", () => {
+    expect(coerceNumber("۷۵")).toBe(75);
+    expect(coerceNumber("45")).toBe(45);
+    expect(coerceNumber(90)).toBe(90);
+    expect(coerceNumber("۹۰ دقیقه")).toBe(90);
+    expect(coerceNumber("هیچ")).toBe("هیچ");
+  });
+
+  it("score schema accepts Persian-digit scores", () => {
+    const persian = {
+      ...validScoreSuggestion,
+      revenue: { score: "۷۵", reason: "حاشیه سود فروش مستقیم بالاست." },
+    };
+    const parsed = scoreSuggestionSchema.parse(persian);
+    expect(parsed.revenue.score).toBe(75);
   });
 });
 
@@ -99,8 +145,14 @@ describe("ideaAutofillSchema + normalizeAutofill", () => {
       ideaAutofillSchema.safeParse({ ...validAutofill, description: "کوتاه" }).success
     ).toBe(false);
     expect(
-      ideaAutofillSchema.safeParse({ ...validAutofill, tags: ["تنها"] }).success
+      ideaAutofillSchema.safeParse({ ...validAutofill, tags: [] }).success
     ).toBe(false);
+  });
+
+  it("accepts a single tag and pads it in normalizeAutofill", () => {
+    const single = ideaAutofillSchema.parse({ ...validAutofill, tags: ["دست‌دوز"] });
+    const normalized = normalizeAutofill(single);
+    expect(normalized.tags.length).toBeGreaterThanOrEqual(2);
   });
 
   it("keeps a category that is in the curated list", () => {
@@ -235,6 +287,17 @@ describe("taskSuggestionSchema + buildTaskSuggestionMessages", () => {
   it("accepts a valid list and rounds fractional minutes", () => {
     const parsed = taskSuggestionSchema.parse(validTasks);
     expect(parsed.tasks[1].estimatedMinutes).toBe(90);
+  });
+
+  it("accepts Persian-digit minute estimates", () => {
+    const parsed = taskSuggestionSchema.parse({
+      tasks: [
+        { title: "تماس با ۳ صنعتگر تأمین‌کننده", estimatedMinutes: "۴۵", priority: "HIGH" },
+        { title: "عکس‌گذاری از ۱۰ محصول اول", estimatedMinutes: 90.4, priority: "MEDIUM" },
+      ],
+      note: "",
+    });
+    expect(parsed.tasks[0].estimatedMinutes).toBe(45);
   });
 
   it("rejects fewer than 2 tasks or a bad priority", () => {
