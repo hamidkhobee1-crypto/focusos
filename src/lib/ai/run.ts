@@ -107,35 +107,28 @@ export async function runModelJson<T>(
           max_tokens: budgets[attempt],
           temperature: 0.3,
         })) as AiChatOutput;
-        // Defensive extraction: most chat models return {response: string},
-        // but some return an object with a text field — handle both.
         const resp: unknown = out.response;
-        const text =
-          typeof resp === "string"
-            ? resp
-            : resp !== null && typeof resp === "object" &&
-                typeof (resp as { text?: unknown }).text === "string"
-              ? (resp as { text: string }).text
-              : null;
-        if (text === null) {
-          last = { kind: "not_json", model, detail: `response type: ${typeof resp}` };
-          trace.push(`${short}#${attempt + 1}:not_json:${typeof resp}`);
-          console.error(
-            `[ai] ${model} attempt${attempt + 1}: response not a string`,
-            JSON.stringify(out)?.slice(0, 240) ?? "(unserializable)"
-          );
+        let candidate: unknown = null;
+        let evidence = "";
+        if (typeof resp === "string" && resp.trim()) {
+          // Workers AI returns the raw text; with the "{" prefill the
+          // continuation omits the opening brace — rebuild it.
+          const raw = resp.trimStart().startsWith("{") ? resp : JSON_PREFILL + resp;
+          candidate = extractModelJson(raw);
+          evidence = snippet(raw).slice(0, 110);
+        } else if (resp && typeof resp === "object") {
+          // When the model emits pure JSON, Workers AI hands back the
+          // already-parsed object — validate it directly.
+          candidate = resp;
+          evidence = "obj:" + JSON.stringify(resp).slice(0, 110);
+        }
+        if (candidate === null) {
+          last = { kind: resp === undefined ? "not_json" : "bad_json", model, detail: evidence };
+          trace.push(`${short}#${attempt + 1}:${resp === undefined ? "undefined" : "unparseable"}:${evidence}`);
+          console.error(`[ai] ${model} attempt${attempt + 1}: no usable JSON`, evidence || JSON.stringify(out)?.slice(0, 240));
           continue;
         }
-        // With the "{" prefill the continuation omits the opening brace.
-        const raw = text.trimStart().startsWith("{") ? text : JSON_PREFILL + text;
-        const extracted = extractModelJson(raw);
-        if (!extracted) {
-          last = { kind: "bad_json", model, detail: snippet(raw) };
-          trace.push(`${short}#${attempt + 1}:bad_json:${snippet(raw).slice(0, 60)}`);
-          console.error(`[ai] ${model} attempt${attempt + 1}: unparseable reply`, snippet(raw));
-          continue;
-        }
-        const checked = schema.safeParse(extracted);
+        const checked = schema.safeParse(candidate);
         if (checked.success) return { data: checked.data, model };
         const issue = checked.error.issues[0];
         const where = issue?.path?.length ? issue.path.join(".") : "(root)";
