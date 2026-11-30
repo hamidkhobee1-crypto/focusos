@@ -95,7 +95,7 @@ export default function ReportsPage() {
     <div className="space-y-6">
       <PageHeader
         title="گزارش‌ها"
-        description={`گزارش تولیدشده برای تاریخ ${formatDayStringFa(report.today, settings?.timezone ?? report.timezone ?? "Asia/Tehran"}`}
+        description={`گزارش تولیدشده برای تاریخ ${formatDayStringFa(report.today, settings?.timezone ?? report.timezone ?? "Asia/Tehran")}`}
         voiceClip="reports"
         actions={
           <Button variant="outline" onClick={() => void load()} disabled={loading} className="h-11">
