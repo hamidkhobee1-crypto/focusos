@@ -4,6 +4,7 @@ import * as React from "react";
 import {
   Archive,
   ArchiveRestore,
+  GitMerge,
   Lightbulb,
   Loader2,
   Pencil,
@@ -186,6 +187,16 @@ export default function IdeasPage() {
   const [saving, setSaving] = React.useState(false);
   const [deleteTarget, setDeleteTarget] = React.useState<Idea | null>(null);
   const [similarIdeas, setSimilarIdeas] = React.useState<SimilarIdea[]>([]);
+  // Merge flow (فاز B): pick an idea → fetch similar → confirm → merge.
+  const [similarOpen, setSimilarOpen] = React.useState(false);
+  const [similarTarget, setSimilarTarget] = React.useState<Idea | null>(null);
+  const [similarCandidates, setSimilarCandidates] = React.useState<SimilarIdea[]>([]);
+  const [similarLoading, setSimilarLoading] = React.useState(false);
+  const [mergeTarget, setMergeTarget] = React.useState<{
+    primary: Idea;
+    absorbId: string;
+    absorbTitle: string;
+  } | null>(null);
   const [autofilling, setAutofilling] = React.useState(false);
   const [autofilled, setAutofilled] = React.useState<ReadonlySet<string>>(new Set());
 
@@ -371,6 +382,45 @@ export default function IdeasPage() {
     } catch (error) {
       toast.error(error instanceof Error ? error.message : "خطای شبکه — دوباره تلاش کنید");
     }
+  };
+
+  /** Merge flow — list this idea's lexical twins from the user's own backlog. */
+  const checkSimilar = async (idea: Idea) => {
+    setSimilarTarget(idea);
+    setSimilarCandidates([]);
+    setSimilarOpen(true);
+    setSimilarLoading(true);
+    try {
+      const res = await api<SimilarIdea[]>(
+        `/api/ideas/similar?title=${encodeURIComponent(idea.title)}&excludeId=${idea.id}`
+      );
+      setSimilarCandidates(Array.isArray(res) ? res : []);
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "خطای شبکه — دوباره تلاش کنید");
+      setSimilarOpen(false);
+    } finally {
+      setSimilarLoading(false);
+    }
+  };
+
+  const confirmMerge = async () => {
+    if (!mergeTarget) return;
+    const res = await api<{
+      primary: { id: string; title: string };
+      absorbed: { id: string; title: string; status: string };
+      fieldsTaken: string[];
+    }>("/api/ideas/merge", {
+      method: "POST",
+      body: JSON.stringify({ primaryId: mergeTarget.primary.id, absorbId: mergeTarget.absorbId }),
+    });
+    toast.success(
+      res.fieldsTaken.length > 0
+        ? `ادغام شد — «${res.absorbed.title}» آرشیو شد و ${res.fieldsTaken.length} فیلد خالی از آن گرفته شد.`
+        : `ادغام شد — «${res.absorbed.title}» آرشیو شد (حذف نشد).`
+    );
+    setMergeTarget(null);
+    setSimilarOpen(false);
+    await load();
   };
 
   const save = async (e: React.FormEvent) => {
@@ -704,6 +754,21 @@ export default function IdeasPage() {
                         className="flex shrink-0 gap-1"
                         onClick={(e) => e.stopPropagation()}
                       >
+                        {idea.status === "BACKLOG" ? (
+                          <Button
+                            variant="ghost"
+                            size="icon"
+                            className={
+                              idea.intelligence?.bucket === "MERGE_CANDIDATE"
+                                ? "text-accent-foreground"
+                                : undefined
+                            }
+                            onClick={() => void checkSimilar(idea)}
+                            aria-label={`بررسی ایده‌های مشابه برای ادغام: ${idea.title}`}
+                          >
+                            <GitMerge className="size-4" aria-hidden="true" />
+                          </Button>
+                        ) : null}
                         <Button
                           variant="ghost"
                           size="icon"
@@ -947,6 +1012,86 @@ export default function IdeasPage() {
           )}
         </DialogContent>
       </Dialog>
+
+      {/* Merge flow: similar ideas list + explicit confirmation */}
+      <Dialog open={similarOpen} onOpenChange={setSimilarOpen}>
+        <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-lg">
+          <DialogHeader>
+            <DialogTitle>ایده‌های مشابه</DialogTitle>
+            <DialogDescription>
+              مشابهت واژگانی میان «{similarTarget?.title}» و ایده‌های صندوق شما (حداقل ۲۰٪ شباهت). ادغام، ایدهٔ دوم را آرشیو می‌کند — حذف نمی‌کند.
+            </DialogDescription>
+          </DialogHeader>
+          {similarLoading ? (
+            <div className="space-y-2">
+              <Skeleton className="h-16 w-full" />
+              <Skeleton className="h-16 w-full" />
+            </div>
+          ) : similarCandidates.length === 0 ? (
+            <p className="text-sm text-muted-foreground">
+              ایدهٔ مشابه‌ای با شباهت قابل توجه پیدا نشد — این ایده در صندوق شما تکراری نیست.
+            </p>
+          ) : (
+            <ul className="space-y-2">
+              {similarCandidates.map((c) => (
+                <li
+                  key={c.id}
+                  className="flex items-center justify-between gap-2 rounded-lg border p-3 text-sm"
+                >
+                  <div className="min-w-0">
+                    <p className="truncate font-medium">{c.title}</p>
+                    {c.sharedTokens?.length ? (
+                      <p className="mt-1 truncate text-xs text-muted-foreground">
+                        واژه‌های مشترک: {c.sharedTokens.join("، ")}
+                      </p>
+                    ) : null}
+                  </div>
+                  <div className="flex shrink-0 items-center gap-2">
+                    <Badge variant="outline">
+                      شباهت: {formatFa(Math.round((c.similarity <= 1 ? c.similarity : c.similarity / 100) * 100))}٪
+                    </Badge>
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      className="h-8"
+                      onClick={() =>
+                        setMergeTarget({
+                          primary: similarTarget!,
+                          absorbId: c.id,
+                          absorbTitle: c.title,
+                        })
+                      }
+                    >
+                      ادغام
+                    </Button>
+                  </div>
+                </li>
+              ))}
+            </ul>
+          )}
+        </DialogContent>
+      </Dialog>
+
+      <ConfirmDialog
+        open={!!mergeTarget}
+        onOpenChange={(open) => {
+          if (!open) setMergeTarget(null);
+        }}
+        title="ادغام دو ایده"
+        description={
+          mergeTarget ? (
+            <span>
+              «{mergeTarget.primary.title}» باقی می‌ماند و «{mergeTarget.absorbTitle}» آرشیو می‌شود (حذف نمی‌شود).
+              فیلدهای خالی ایدهٔ اول از ایدهٔ دوم پر می‌شود؛ برچسب‌ها و لینک‌های تحقیق ترکیب می‌شوند و این عملیات در
+              گزارش حسابرسی ثبت می‌شود.
+            </span>
+          ) : (
+            ""
+          )
+        }
+        confirmLabel="ادغام و آرشیو ایدهٔ دوم"
+        onConfirm={confirmMerge}
+      />
 
       {/* Create / edit dialog */}
       <Dialog open={formOpen} onOpenChange={setFormOpen}>

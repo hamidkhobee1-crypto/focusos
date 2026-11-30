@@ -12,11 +12,19 @@ const PROTECTED_PREFIXES = [
   "/ideas",
   "/scoring",
   "/projects",
+  "/experiments",
+  "/opportunities",
   "/tasks",
   "/planner",
   "/focus",
+  "/finance",
+  "/risks",
+  "/evidence",
+  "/decisions",
   "/reports",
+  "/weekly-review",
   "/settings",
+  "/help",
 ];
 
 const AUTH_PAGES = ["/login", "/register"];

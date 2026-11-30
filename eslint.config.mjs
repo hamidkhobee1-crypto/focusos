@@ -45,7 +45,9 @@ const eslintConfig = [...nextCoreWebVitals, ...nextTypescript, {
   },
 }, {
   ignores: ["node_modules/**", ".next/**", ".next-prod/**", ".open-next/**", ".wrangler/**",
-            "out/**", "build/**", "next-env.d.ts", "examples/**", "skills/**", "download/**", "upload/**"]
+            "out/**", "build/**", "next-env.d.ts", "examples/**", "skills/**", "download/**", "upload/**",
+            // Standalone CommonJS tooling outside the app (doc/report generators):
+            "scripts/reportgen/**", "db/**"]
 }];
 
 export default eslintConfig;

@@ -1,0 +1,364 @@
+"use client";
+
+// بازنگری هفتگی — صفحهٔ مستقل (فاز B).
+// یک رکورد صادقانه به‌ازای هر هفته؛ ذخیرهٔ مجدد همان هفته جایگزین کامل همان
+// هفته می‌شود (هفته‌های دیگر دست‌نخورده می‌مانند). هیچ چیز خودکار پر نمی‌شود.
+
+import * as React from "react";
+import { CalendarCheck, ClipboardEdit, RefreshCw, Save } from "lucide-react";
+import { toast } from "sonner";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { Textarea } from "@/components/ui/textarea";
+import {
+  Card,
+  CardContent,
+  CardDescription,
+  CardHeader,
+  CardTitle,
+} from "@/components/ui/card";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
+import { Badge } from "@/components/ui/badge";
+import { Skeleton } from "@/components/ui/skeleton";
+import { ConfirmDialog } from "@/components/shared/confirm-dialog";
+import { PageHeader } from "@/components/shared/page-header";
+import { EmptyState } from "@/components/shared/empty-state";
+import { api } from "@/components/shared/api-client";
+import { useSettings } from "@/components/shared/settings-context";
+import { formatDayStringFa } from "@/components/shared/format";
+import type { Report, WeeklyReview } from "@/components/shared/api-types";
+
+const EMPTY_WEEK_FORM = {
+  builtWhat: "",
+  evidenceSummary: "",
+  hypothesesConfirmed: "",
+  hypothesesRejected: "",
+  timeSpentMinutes: "",
+  costNotes: "",
+  blockers: "",
+  nextKeyAction: "",
+};
+
+function reviewToForm(r: WeeklyReview) {
+  return {
+    builtWhat: r.builtWhat,
+    evidenceSummary: r.evidenceSummary,
+    hypothesesConfirmed: r.hypothesesConfirmed,
+    hypothesesRejected: r.hypothesesRejected,
+    timeSpentMinutes: r.timeSpentMinutes > 0 ? String(r.timeSpentMinutes) : "",
+    costNotes: r.costNotes,
+    blockers: r.blockers,
+    nextKeyAction: r.nextKeyAction,
+  };
+}
+
+export default function WeeklyReviewPage() {
+  const { settings } = useSettings();
+  const tz = settings?.timezone ?? "Asia/Tehran";
+  const [currentWeekStart, setCurrentWeekStart] = React.useState("");
+  const [selectedWeek, setSelectedWeek] = React.useState("");
+  const [reviews, setReviews] = React.useState<WeeklyReview[]>([]);
+  const [form, setForm] = React.useState({ ...EMPTY_WEEK_FORM });
+  const [loading, setLoading] = React.useState(true);
+  const [saving, setSaving] = React.useState(false);
+  const [confirmOpen, setConfirmOpen] = React.useState(false);
+
+  const load = React.useCallback(async () => {
+    setLoading(true);
+    try {
+      const [summary, list] = await Promise.all([
+        api<Report>("/api/reports/summary"),
+        api<{ reviews: WeeklyReview[] }>("/api/weekly-review?limit=52"),
+      ]);
+      const rows = Array.isArray(list?.reviews) ? list.reviews : [];
+      setReviews(rows);
+      const weekStart = summary.weekStart ?? "";
+      setCurrentWeekStart(weekStart);
+      setSelectedWeek((prev) => prev || weekStart);
+      const current = rows.find((r) => r.weekStart === weekStart);
+      setForm(current ? reviewToForm(current) : { ...EMPTY_WEEK_FORM });
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "خطای شبکه — دوباره تلاش کنید");
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
+  React.useEffect(() => {
+    void load();
+  }, [load]);
+
+  const existingForWeek = React.useMemo(
+    () => reviews.find((r) => r.weekStart === selectedWeek) ?? null,
+    [reviews, selectedWeek]
+  );
+
+  /** Choosing a week loads its record (or a blank form for the current week). */
+  const pickWeek = (week: string) => {
+    setSelectedWeek(week);
+    const record = reviews.find((r) => r.weekStart === week);
+    setForm(record ? reviewToForm(record) : { ...EMPTY_WEEK_FORM });
+  };
+
+  const beginSave = () => {
+    if (!selectedWeek || saving) return;
+    // Overwriting an existing week replaces ALL fields — ask first (honest
+    // confirmation for a destructive-to-that-week action). A brand-new week
+    // saves directly.
+    if (existingForWeek) {
+      setConfirmOpen(true);
+      return;
+    }
+    void save();
+  };
+
+  const save = async () => {
+    if (!selectedWeek || saving) return;
+    setSaving(true);
+    try {
+      const minutes = form.timeSpentMinutes.trim();
+      await api<{ review: WeeklyReview }>("/api/weekly-review", {
+        method: "POST",
+        body: JSON.stringify({
+          weekStart: selectedWeek,
+          builtWhat: form.builtWhat,
+          evidenceSummary: form.evidenceSummary,
+          hypothesesConfirmed: form.hypothesesConfirmed,
+          hypothesesRejected: form.hypothesesRejected,
+          timeSpentMinutes: minutes ? Number(minutes) : 0,
+          costNotes: form.costNotes,
+          blockers: form.blockers,
+          nextKeyAction: form.nextKeyAction,
+        }),
+      });
+      toast.success("مرور هفته ذخیره شد — حافظه‌ی تصمیم‌های شما کامل‌تر شد.");
+      await load();
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "خطای شبکه — دوباره تلاش کنید");
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const setField = (key: keyof typeof EMPTY_WEEK_FORM, value: string) =>
+    setForm((prev) => ({ ...prev, [key]: value }));
+
+  const otherReviews = reviews.filter((r) => r.weekStart !== selectedWeek);
+
+  return (
+    <div className="space-y-6">
+      <PageHeader
+        title="بازنگری هفتگی"
+        description="یک رکورد صادقانه به‌ازای هر هفته: چه ساختی، چه شواهدی دارید و یاد گرفتید. خوراک حافظهٔ تصمیم‌ها."
+        voiceClip="reports"
+        actions={
+          <Button variant="outline" onClick={() => void load()} disabled={loading} className="h-11">
+            <RefreshCw className="size-4" aria-hidden="true" />
+            به‌روزرسانی
+          </Button>
+        }
+      />
+
+      {loading ? (
+        <div className="space-y-3">
+          <Skeleton className="h-10 w-full" />
+          <Skeleton className="h-64 w-full" />
+        </div>
+      ) : !currentWeekStart ? (
+        <EmptyState
+          icon={CalendarCheck}
+          title="هفتهٔ جاری در دسترس نیست"
+          hint="گزارش خلاصه در دسترس نیست؛ بعداً دوباره تلاش کنید."
+        />
+      ) : (
+        <>
+          <Card>
+            <CardHeader className="pb-3">
+              <CardTitle className="flex items-center gap-2 text-base">
+                <ClipboardEdit className="size-4" aria-hidden="true" />
+                مرور هفته
+              </CardTitle>
+              <CardDescription>
+                {existingForWeek
+                  ? "این هفته قبلاً مرور شده — ذخیرهٔ مجدد همهٔ فیلدهای همین هفته را جایگزین می‌کند؛ هفته‌های دیگر تغییر نمی‌کنند."
+                  : "هفتهٔ جاری هنوز مرور نشده است."}
+              </CardDescription>
+              <div className="pt-1">
+                <Select value={selectedWeek} onValueChange={pickWeek}>
+                  <SelectTrigger className="w-full sm:w-72" aria-label="انتخاب هفته">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value={currentWeekStart}>
+                      هفتهٔ جاری — {formatDayStringFa(currentWeekStart, tz)}
+                    </SelectItem>
+                    {reviews
+                      .filter((r) => r.weekStart !== currentWeekStart)
+                      .map((r) => (
+                        <SelectItem key={r.id} value={r.weekStart}>
+                          {formatDayStringFa(r.weekStart, tz)}
+                        </SelectItem>
+                      ))}
+                  </SelectContent>
+                </Select>
+              </div>
+            </CardHeader>
+            <CardContent className="space-y-3">
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                <div className="space-y-1.5">
+                  <Label htmlFor="wr-built">این هفته چه ساختم؟</Label>
+                  <Textarea
+                    id="wr-built"
+                    rows={2}
+                    value={form.builtWhat}
+                    onChange={(e) => setField("builtWhat", e.target.value)}
+                  />
+                </div>
+                <div className="space-y-1.5">
+                  <Label htmlFor="wr-evidence">جمع‌بندی شواهد</Label>
+                  <Textarea
+                    id="wr-evidence"
+                    rows={2}
+                    value={form.evidenceSummary}
+                    onChange={(e) => setField("evidenceSummary", e.target.value)}
+                  />
+                </div>
+                <div className="space-y-1.5">
+                  <Label htmlFor="wr-conf">فرضیه‌های تأییدشده</Label>
+                  <Textarea
+                    id="wr-conf"
+                    rows={2}
+                    value={form.hypothesesConfirmed}
+                    onChange={(e) => setField("hypothesesConfirmed", e.target.value)}
+                  />
+                </div>
+                <div className="space-y-1.5">
+                  <Label htmlFor="wr-rej">فرضیه‌های ردشده</Label>
+                  <Textarea
+                    id="wr-rej"
+                    rows={2}
+                    value={form.hypothesesRejected}
+                    onChange={(e) => setField("hypothesesRejected", e.target.value)}
+                  />
+                </div>
+                <div className="space-y-1.5">
+                  <Label htmlFor="wr-minutes">زمان واقعی این هفته (دقیقه)</Label>
+                  <Input
+                    id="wr-minutes"
+                    type="number"
+                    min={0}
+                    max={10080}
+                    inputMode="numeric"
+                    value={form.timeSpentMinutes}
+                    onChange={(e) => setField("timeSpentMinutes", e.target.value)}
+                  />
+                </div>
+                <div className="space-y-1.5">
+                  <Label htmlFor="wr-cost">یادداشت هزینه</Label>
+                  <Input
+                    id="wr-cost"
+                    value={form.costNotes}
+                    onChange={(e) => setField("costNotes", e.target.value)}
+                  />
+                </div>
+                <div className="space-y-1.5">
+                  <Label htmlFor="wr-blockers">بازدارنده‌ها</Label>
+                  <Textarea
+                    id="wr-blockers"
+                    rows={2}
+                    value={form.blockers}
+                    onChange={(e) => setField("blockers", e.target.value)}
+                  />
+                </div>
+                <div className="space-y-1.5">
+                  <Label htmlFor="wr-next">کلیدواژه‌ی اقدام بعدی</Label>
+                  <Input
+                    id="wr-next"
+                    value={form.nextKeyAction}
+                    onChange={(e) => setField("nextKeyAction", e.target.value)}
+                  />
+                </div>
+              </div>
+              <Button onClick={beginSave} disabled={saving || !selectedWeek} className="h-11">
+                <Save className="size-4" aria-hidden="true" />
+                {existingForWeek ? "جایگزینی مرور همین هفته" : "ذخیره مرور هفته"}
+              </Button>
+              <p className="text-xs leading-6 text-muted-foreground">
+                چیزهایی که تایپ نمی‌کنید ذخیره نمی‌شوند — هیچ فیلدی خودکار پر یا حدس زده نمی‌شود.
+              </p>
+            </CardContent>
+          </Card>
+
+          <Card>
+            <CardHeader className="pb-3">
+              <CardTitle className="flex items-center gap-2 text-base">
+                <CalendarCheck className="size-4" aria-hidden="true" />
+                مرورهای قبلی
+              </CardTitle>
+              <CardDescription>
+                برای ویرایش، هفته را از فهرست بالا انتخاب کنید.
+              </CardDescription>
+            </CardHeader>
+            <CardContent>
+              {otherReviews.length === 0 ? (
+                <p className="text-sm text-muted-foreground">
+                  هنوز مرور قبلی‌ای ثبت نشده است — اولین بازنگری همین‌جا تاریخچه می‌شود.
+                </p>
+              ) : (
+                <ul className="space-y-3">
+                  {otherReviews.map((r) => (
+                    <li key={r.id} className="rounded-lg border p-3">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <span className="text-sm font-medium">
+                          {formatDayStringFa(r.weekStart, tz)}
+                        </span>
+                        <span className="flex items-center gap-2">
+                          {r.hypothesesConfirmed ? (
+                            <Badge variant="secondary" className="max-w-40 truncate">
+                              تأییدشده: {r.hypothesesConfirmed.slice(0, 24)}
+                            </Badge>
+                          ) : null}
+                          {r.hypothesesRejected ? (
+                            <Badge variant="outline" className="max-w-40 truncate">
+                              ردشده: {r.hypothesesRejected.slice(0, 24)}
+                            </Badge>
+                          ) : null}
+                          <Badge variant="outline" className="text-muted-foreground">
+                            زمان واقعی: {r.timeSpentMinutes} دقیقه
+                          </Badge>
+                        </span>
+                      </div>
+                      {r.builtWhat ? (
+                        <p className="mt-2 line-clamp-2 text-sm text-muted-foreground">{r.builtWhat}</p>
+                      ) : null}
+                      {r.blockers ? (
+                        <p className="mt-1 text-xs text-muted-foreground">بازدارنده: {r.blockers}</p>
+                      ) : null}
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </CardContent>
+          </Card>
+        </>
+      )}
+
+      <ConfirmDialog
+        open={confirmOpen}
+        onOpenChange={setConfirmOpen}
+        title="جایگزینی مرور این هفته؟"
+        description="ذخیرهٔ مجدد، همهٔ فیلدهای همین هفته را با محتوای فعلی فرم جایگزین می‌کند و برگشتی وجود ندارد. هفته‌های دیگر دست‌نخورده می‌مانند."
+        confirmLabel="جایگزین کن"
+        destructive
+        onConfirm={() => save()}
+      />
+    </div>
+  );
+}

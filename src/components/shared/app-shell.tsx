@@ -7,8 +7,10 @@ import { useTheme } from "@/components/shared/theme-provider";
 import {
   BarChart3,
   BookOpen,
+  CalendarCheck2,
   CalendarDays,
   CircleHelp,
+  Ellipsis,
   FlaskConical,
   FolderKanban,
   FolderOpen,
@@ -66,8 +68,17 @@ const NAV_ITEMS = [
   { href: "/evidence", label: "اسناد و شواهد", icon: FolderOpen },
   { href: "/decisions", label: "تاریخچه تصمیم‌ها", icon: GitBranch },
   { href: "/reports", label: "گزارش‌ها", icon: BarChart3 },
+  { href: "/weekly-review", label: "بازنگری هفتگی", icon: CalendarCheck2 },
   { href: "/settings", label: "تنظیمات", icon: Settings },
   { href: "/help", label: "راهنما", icon: CircleHelp },
+] as const;
+
+/** Mobile bottom-nav primary slots (spec: ≤5 items + More). */
+const MOBILE_PRIMARY = [
+  { href: "/dashboard", label: "داشبورد", icon: LayoutDashboard },
+  { href: "/ideas", label: "ایده‌ها", icon: Lightbulb },
+  { href: "/planner", label: "برنامه", icon: CalendarDays },
+  { href: "/focus", label: "تمرکز", icon: Timer },
 ] as const;
 
 const SIDEBAR_STORAGE_KEY = "focusos.sidebar";
@@ -237,6 +248,50 @@ function UserMenu() {
   );
 }
 
+function MobileBottomNav({ onMore }: { onMore: () => void }) {
+  const pathname = usePathname();
+  const isActive = (href: string) => pathname === href || pathname.startsWith(`${href}/`);
+
+  return (
+    <nav
+      aria-label="ناوبری موبایل"
+      className="fixed inset-x-0 bottom-0 z-40 border-t bg-background/95 backdrop-blur supports-[backdrop-filter]:bg-background/85 lg:hidden"
+    >
+      <div className="mx-auto grid max-w-lg grid-cols-5">
+        {MOBILE_PRIMARY.map((item) => {
+          const active = isActive(item.href);
+          const Icon = item.icon;
+          return (
+            <Link
+              key={item.href}
+              href={item.href}
+              aria-current={active ? "page" : undefined}
+              className={cn(
+                "flex h-16 flex-col items-center justify-center gap-1 text-[10px] font-medium transition-colors",
+                active
+                  ? "text-primary"
+                  : "text-muted-foreground hover:text-foreground"
+              )}
+            >
+              <Icon className="size-5" aria-hidden="true" />
+              <span className="truncate">{item.label}</span>
+            </Link>
+          );
+        })}
+        <button
+          type="button"
+          onClick={onMore}
+          aria-label="بقیه بخش‌ها"
+          className="flex h-16 flex-col items-center justify-center gap-1 text-[10px] font-medium text-muted-foreground transition-colors hover:text-foreground"
+        >
+          <Ellipsis className="size-5" aria-hidden="true" />
+          <span>بیشتر</span>
+        </button>
+      </div>
+    </nav>
+  );
+}
+
 export function AppShell({ children }: { children: React.ReactNode }) {
   const [collapsed, setCollapsed] = React.useState(false);
   const [hydrated, setHydrated] = React.useState(false);
@@ -311,8 +366,11 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             </div>
           </header>
 
-          <main className="flex-1 px-4 py-6 sm:px-6">{children}</main>
+          <main className="flex-1 px-4 py-6 pb-24 sm:px-6 lg:pb-6">{children}</main>
         </div>
+
+        {/* Mobile bottom navigation — 4 primary items + More (spec: ≤5). */}
+        <MobileBottomNav onMore={() => setMobileOpen(true)} />
 
         <Sheet open={mobileOpen} onOpenChange={setMobileOpen}>
           <SheetContent side="right" className="w-72 gap-0 p-0 sm:max-w-xs">
