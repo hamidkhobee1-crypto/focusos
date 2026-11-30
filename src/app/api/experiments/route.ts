@@ -1,0 +1,78 @@
+// GET/POST /api/experiments — list (project/status filters) or create a
+// market-validation experiment.
+//
+// Validation rule (master prompt §13): an experiment that is DONE must carry
+// an explicit user verdict (CONFIRMED | REJECTED | UNCLEAR). The system never
+// marks success on its own and AI output is never treated as evidence.
+
+import { z } from "zod";
+import { ApiError, jsonOk, withApi } from "@/lib/api/response";
+import { clientIp } from "@/lib/api/origin";
+import { experimentCreateSchema, idString } from "@/lib/validation/schemas";
+import { writeAudit } from "@/lib/audit";
+import { db } from "@/lib/db";
+
+const listQuerySchema = z.object({
+  projectId: idString.optional(),
+  status: z.enum(["PLANNED", "RUNNING", "DONE", "CANCELLED"]).optional(),
+});
+
+export const GET = withApi({ auth: true }, async ({ req, user }) => {
+  if (!user) throw new ApiError(401, "UNAUTHORIZED", "برای این عملیات باید وارد سیستم شوید.");
+  const query = listQuerySchema.parse(Object.fromEntries(req.nextUrl.searchParams));
+  const experiments = await db.experiment.findMany({
+    where: {
+      userId: user.id,
+      ...(query.projectId ? { projectId: query.projectId } : {}),
+      ...(query.status ? { status: query.status } : {}),
+    },
+    orderBy: { updatedAt: "desc" },
+    take: 200,
+  });
+  return jsonOk({ experiments });
+});
+
+export const POST = withApi({ auth: true }, async ({ req, user }) => {
+  if (!user) throw new ApiError(401, "UNAUTHORIZED", "برای این عملیات باید وارد سیستم شوید.");
+  const body = experimentCreateSchema.parse(await req.json());
+  const ip = clientIp(req);
+
+  if (body.projectId) {
+    const project = await db.project.findFirst({
+      where: { id: body.projectId, userId: user.id },
+      select: { id: true },
+    });
+    if (!project) throw new ApiError(404, "PROJECT_NOT_FOUND", "پروژه یافت نشد.");
+  }
+  if (body.status === "DONE" && !body.result) {
+    throw new ApiError(
+      400,
+      "VERDICT_REQUIRED",
+      "برای پایان آزمایش، نتیجه (تأییدشده/ردشده/نامشخص) باید صریحاً ثبت شود."
+    );
+  }
+
+  const experiment = await db.experiment.create({
+    data: {
+      userId: user.id,
+      projectId: body.projectId ?? null,
+      title: body.title,
+      hypothesis: body.hypothesis,
+      method: body.method,
+      metricTarget: body.metricTarget,
+      costNotes: body.costNotes,
+      status: body.status,
+      ...(body.result ? { result: body.result } : {}),
+      ...(body.status === "RUNNING" ? { startedAt: new Date() } : {}),
+      ...(body.status === "DONE" ? { startedAt: new Date(), endedAt: new Date() } : {}),
+    },
+  });
+  await writeAudit({
+    userId: user.id,
+    action: "experiment.created",
+    entity: "Experiment",
+    entityId: experiment.id,
+    ip,
+  });
+  return jsonOk({ experiment });
+});

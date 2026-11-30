@@ -316,7 +316,128 @@ export const decisionCreateSchema = z.object({
   evaluateAt: isoDate,
 });
 
+// ---------- finance ----------
+// Amounts are integer minor currency units (IRR rial). Never negative, never
+// fractional — the finance engine (modules/finance/calc.ts) is integer-only so
+// potential / received / pending / expenses / net never drift.
+export const financeTxType = z.enum(["INCOME", "EXPENSE"]);
+export const financeTxStatus = z.enum(["PENDING", "COMPLETED"]);
+export const requiredDate = z
+  .string()
+  .refine((v) => !Number.isNaN(Date.parse(v)), { message: "تاریخ نامعتبر است" });
+
+export const financeTxCreateSchema = z.object({
+  projectId: idString.optional().nullable(),
+  evidenceId: idString.optional().nullable(),
+  type: financeTxType,
+  status: financeTxStatus.default("COMPLETED"),
+  amount: z
+    .number()
+    .int("مبلغ باید عدد صحیح باشد")
+    .min(1, "مبلغ باید بزرگ‌تر از صفر باشد")
+    .max(1_000_000_000_000, "مبلغ بیش از حد مجاز است"),
+  category: z.string().trim().max(60).default(""),
+  description: z.string().max(2000).default(""),
+  occurredAt: requiredDate,
+});
+
+// Update schema is NOT .partial() of the create schema: zod keeps .default()
+// values for absent keys, which would silently rewrite status/amount on a
+// partial PATCH (e.g. flipping a PENDING transaction back to COMPLETED).
+// Every field is explicitly optional with NO default.
+export const financeTxUpdateSchema = z.object({
+  projectId: idString.nullable().optional(),
+  evidenceId: idString.nullable().optional(),
+  type: financeTxType.optional(),
+  status: financeTxStatus.optional(),
+  amount: z
+    .number()
+    .int("مبلغ باید عدد صحیح باشد")
+    .min(1, "مبلغ باید بزرگ‌تر از صفر باشد")
+    .max(1_000_000_000_000, "مبلغ بیش از حد مجاز است")
+    .optional(),
+  category: z.string().trim().max(60).optional(),
+  description: z.string().max(2000).optional(),
+  occurredAt: requiredDate.optional(),
+});
+
+// ---------- risks ----------
+export const riskStatus = z.enum(["OPEN", "MONITORING", "MITIGATED", "CLOSED"]);
+
+export const riskCreateSchema = z.object({
+  projectId: idString.optional().nullable(),
+  title: z.string().trim().min(2, "عنوان ریسک الزامی است").max(200),
+  description: z.string().max(2000).default(""),
+  probability: z.number().int().min(1, "احتمال باید بین ۱ تا ۵ باشد").max(5).default(3),
+  impact: z.number().int().min(1, "اثر باید بین ۱ تا ۵ باشد").max(5).default(3),
+  mitigation: z.string().max(2000).default(""),
+  contingency: z.string().max(2000).default(""),
+  status: riskStatus.default("OPEN"),
+});
+
+// See financeTxUpdateSchema — explicit optional fields, no defaults.
+export const riskUpdateSchema = z.object({
+  projectId: idString.nullable().optional(),
+  title: z.string().trim().min(2).max(200).optional(),
+  description: z.string().max(2000).optional(),
+  probability: z.number().int().min(1).max(5).optional(),
+  impact: z.number().int().min(1).max(5).optional(),
+  mitigation: z.string().max(2000).optional(),
+  contingency: z.string().max(2000).optional(),
+  status: riskStatus.optional(),
+});
+
+// ---------- experiments ----------
+// Result is a user-confirmed verdict (master prompt §13): the system — and any
+// AI output — never declares an experiment confirmed or rejected on its own.
+export const experimentStatus = z.enum(["PLANNED", "RUNNING", "DONE", "CANCELLED"]);
+export const experimentResult = z.enum(["CONFIRMED", "REJECTED", "UNCLEAR"]);
+
+export const experimentCreateSchema = z.object({
+  projectId: idString.optional().nullable(),
+  title: z.string().trim().min(2, "عنوان آزمایش الزامی است").max(200),
+  hypothesis: z.string().max(2000).default(""),
+  method: z.string().max(2000).default(""),
+  metricTarget: z.string().max(500).default(""),
+  costNotes: z.string().max(1000).default(""),
+  status: experimentStatus.default("PLANNED"),
+  result: experimentResult.optional(),
+});
+
+// See financeTxUpdateSchema — explicit optional fields, no defaults.
+export const experimentUpdateSchema = z.object({
+  projectId: idString.nullable().optional(),
+  title: z.string().trim().min(2).max(200).optional(),
+  hypothesis: z.string().max(2000).optional(),
+  method: z.string().max(2000).optional(),
+  metricTarget: z.string().max(500).optional(),
+  costNotes: z.string().max(1000).optional(),
+  status: experimentStatus.optional(),
+  result: experimentResult.optional(),
+});
+
+// ---------- decisions ----------
+export const decisionStatus = z.enum(["OPEN", "EVALUATED"]);
+
+export const decisionUpdateSchema = z.object({
+  projectId: idString.nullable().optional(),
+  kind: z
+    .enum(["GENERAL", "PROJECT_SWITCH", "RECOVERY", "EXIT", "STOP", "RESUME"])
+    .optional(),
+  title: z.string().trim().min(2).max(200).optional(),
+  reason: z.string().max(2000).optional(),
+  evidence: z.string().max(2000).optional(),
+  rejectedOptions: z.string().max(2000).optional(),
+  expectedOutcome: z.string().max(2000).optional(),
+  actualOutcome: z.string().max(2000).optional(),
+  evaluateAt: isoDate,
+  status: decisionStatus.optional(),
+});
+
 export type IdeaCreateInput = z.infer<typeof ideaCreateSchema>;
 export type IdeaScoreInput = z.infer<typeof ideaScoreSchema>;
 export type ProjectCreateInput = z.infer<typeof projectCreateSchema>;
 export type TaskCreateInput = z.infer<typeof taskCreateSchema>;
+export type FinanceTxInput = z.infer<typeof financeTxCreateSchema>;
+export type RiskInput = z.infer<typeof riskCreateSchema>;
+export type ExperimentInput = z.infer<typeof experimentCreateSchema>;

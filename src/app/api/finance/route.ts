@@ -1,0 +1,97 @@
+// GET/POST /api/finance — list transactions (filters) + strict separation
+// summary, or record a new transaction.
+//
+// Money rules (master prompt §14): received revenue only from COMPLETED
+// transactions; net profit = received − actual expenses. Potentials and
+// pending receivables are reported separately and never merged.
+
+import { z } from "zod";
+import { ApiError, jsonOk, withApi } from "@/lib/api/response";
+import { clientIp } from "@/lib/api/origin";
+import { financeTxCreateSchema, idString } from "@/lib/validation/schemas";
+import { summarizeFinance } from "@/modules/finance/calc";
+import { writeAudit } from "@/lib/audit";
+import { db } from "@/lib/db";
+
+const listQuerySchema = z.object({
+  projectId: idString.optional(),
+  type: z.enum(["INCOME", "EXPENSE"]).optional(),
+  status: z.enum(["PENDING", "COMPLETED"]).optional(),
+});
+
+export const GET = withApi({ auth: true }, async ({ req, user }) => {
+  if (!user) throw new ApiError(401, "UNAUTHORIZED", "برای این عملیات باید وارد سیستم شوید.");
+  const query = listQuerySchema.parse(Object.fromEntries(req.nextUrl.searchParams));
+
+  const where = {
+    userId: user.id,
+    ...(query.projectId ? { projectId: query.projectId } : {}),
+    ...(query.type ? { type: query.type } : {}),
+    ...(query.status ? { status: query.status } : {}),
+  };
+
+  // Summary is computed over ALL matching transactions, not the first page.
+  // Prisma types `type`/`status` as string, but the DB columns only ever hold
+  // the validated enum values written through financeTxCreateSchema.
+  const all = await db.financialTransaction.findMany({
+    where,
+    select: { type: true, status: true, amount: true },
+  });
+  const summary = summarizeFinance(
+    all.map((t) => ({
+      type: t.type as "INCOME" | "EXPENSE",
+      status: t.status as "PENDING" | "COMPLETED",
+      amount: t.amount,
+    }))
+  );
+  const transactions = await db.financialTransaction.findMany({
+    where,
+    orderBy: { occurredAt: "desc" },
+    take: 200,
+  });
+
+  return jsonOk({ transactions, summary });
+});
+
+export const POST = withApi({ auth: true }, async ({ req, user }) => {
+  if (!user) throw new ApiError(401, "UNAUTHORIZED", "برای این عملیات باید وارد سیستم شوید.");
+  const body = financeTxCreateSchema.parse(await req.json());
+  const ip = clientIp(req);
+
+  if (body.projectId) {
+    const project = await db.project.findFirst({
+      where: { id: body.projectId, userId: user.id },
+      select: { id: true },
+    });
+    if (!project) throw new ApiError(404, "PROJECT_NOT_FOUND", "پروژه یافت نشد.");
+  }
+  if (body.evidenceId) {
+    const evidence = await db.evidence.findFirst({
+      where: { id: body.evidenceId, userId: user.id },
+      select: { id: true },
+    });
+    if (!evidence) throw new ApiError(404, "EVIDENCE_NOT_FOUND", "شواهد یافت نشد.");
+  }
+
+  const transaction = await db.financialTransaction.create({
+    data: {
+      userId: user.id,
+      projectId: body.projectId ?? null,
+      evidenceId: body.evidenceId ?? null,
+      type: body.type,
+      status: body.status,
+      amount: body.amount,
+      category: body.category,
+      description: body.description,
+      occurredAt: new Date(body.occurredAt),
+    },
+  });
+  await writeAudit({
+    userId: user.id,
+    action: "finance.created",
+    entity: "FinancialTransaction",
+    entityId: transaction.id,
+    ip,
+  });
+  return jsonOk({ transaction });
+});

@@ -348,3 +348,85 @@ export interface BackupRecord {
   note: string;
   createdAt: string;
 }
+
+/* ------------------------------ Finance ------------------------------ */
+
+export interface FinanceTx {
+  id: string;
+  projectId: string | null;
+  evidenceId: string | null;
+  type: "INCOME" | "EXPENSE";
+  status: "PENDING" | "COMPLETED";
+  amount: number;
+  currency: string;
+  category: string;
+  description: string;
+  occurredAt: string;
+  createdAt: string;
+}
+
+export interface FinanceSummary {
+  potentialRevenue: number;
+  receivedRevenue: number;
+  pendingReceivables: number;
+  actualExpenses: number;
+  netProfit: number;
+}
+
+export interface FinanceListResponse {
+  transactions: FinanceTx[];
+  summary: FinanceSummary;
+}
+
+/* ------------------------------ Risks ------------------------------ */
+
+export interface Risk {
+  id: string;
+  projectId: string | null;
+  title: string;
+  description: string;
+  probability: number;
+  impact: number;
+  mitigation: string;
+  contingency: string;
+  status: "OPEN" | "MONITORING" | "MITIGATED" | "CLOSED";
+  reviewedAt: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+/* ------------------------------ Experiments ------------------------------ */
+
+export interface Experiment {
+  id: string;
+  projectId: string | null;
+  title: string;
+  hypothesis: string;
+  method: string;
+  metricTarget: string;
+  result: string;
+  costNotes: string;
+  status: "PLANNED" | "RUNNING" | "DONE" | "CANCELLED";
+  startedAt: string | null;
+  endedAt: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+/* ------------------------------ Decisions ------------------------------ */
+
+export interface Decision {
+  id: string;
+  projectId: string | null;
+  kind: string;
+  title: string;
+  reason: string;
+  evidence: string;
+  rejectedOptions: string;
+  expectedOutcome: string;
+  actualOutcome: string;
+  evaluateAt: string | null;
+  status: "OPEN" | "EVALUATED";
+  createdAt: string;
+  updatedAt: string;
+}

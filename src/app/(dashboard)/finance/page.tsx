@@ -1,0 +1,425 @@
+"use client";
+
+import * as React from "react";
+import Link from "next/link";
+import { ArrowDownLeft, ArrowUpRight, Clock, Plus, RefreshCw, Wallet } from "lucide-react";
+import { toast } from "sonner";
+import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import {
+  Card,
+  CardContent,
+  CardDescription,
+  CardHeader,
+  CardTitle,
+} from "@/components/ui/card";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
+import { Skeleton } from "@/components/ui/skeleton";
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from "@/components/ui/table";
+import { Textarea } from "@/components/ui/textarea";
+import { ConfirmDialog } from "@/components/shared/confirm-dialog";
+import { EmptyState } from "@/components/shared/empty-state";
+import { PageHeader } from "@/components/shared/page-header";
+import { StatCard } from "@/components/shared/stat-card";
+import { api } from "@/components/shared/api-client";
+import { currencyLabel, formatDateTimeFa, formatFa } from "@/components/shared/format";
+import type {
+  FinanceListResponse,
+  FinanceTx,
+  ProjectsListResponse,
+} from "@/components/shared/api-types";
+
+export default function FinancePage() {
+  const currency = "IRR";
+  const [data, setData] = React.useState<FinanceListResponse | null>(null);
+  const [projects, setProjects] = React.useState<{ id: string; title: string }[]>([]);
+  const [loading, setLoading] = React.useState(true);
+  const [filterType, setFilterType] = React.useState("ALL");
+  const [filterStatus, setFilterStatus] = React.useState("ALL");
+  const [formOpen, setFormOpen] = React.useState(false);
+  const [busy, setBusy] = React.useState(false);
+  const [deleteTarget, setDeleteTarget] = React.useState<FinanceTx | null>(null);
+  const [form, setForm] = React.useState({
+    type: "INCOME",
+    status: "COMPLETED",
+    amount: "",
+    category: "",
+    description: "",
+    occurredAt: new Date().toISOString().slice(0, 10),
+    projectId: "NONE",
+  });
+
+  const money = (n: number) => `${formatFa(n)} ${currencyLabel(currency)}`;
+
+  const load = React.useCallback(async () => {
+    setLoading(true);
+    try {
+      const res = await api<FinanceListResponse>("/api/finance");
+      setData(res);
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "خطای شبکه — دوباره تلاش کنید");
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
+  React.useEffect(() => {
+    void load();
+    void api<ProjectsListResponse>("/api/projects")
+      .then((res) =>
+        setProjects((res.projects ?? []).map((p) => ({ id: p.id, title: p.title })))
+      )
+      .catch(() => setProjects([]));
+  }, [load]);
+
+  const query = React.useMemo(() => {
+    const params = new URLSearchParams();
+    if (filterType !== "ALL") params.set("type", filterType);
+    if (filterStatus !== "ALL") params.set("status", filterStatus);
+    return params.toString();
+  }, [filterType, filterStatus]);
+
+  // Refetch with filters applied (summary follows the filter).
+  React.useEffect(() => {
+    let cancelled = false;
+    setLoading(true);
+    api<FinanceListResponse>(`/api/finance${query ? `?${query}` : ""}`)
+      .then((res) => {
+        if (!cancelled) setData(res);
+      })
+      .catch(() => undefined)
+      .finally(() => {
+        if (!cancelled) setLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [query]);
+
+  const submit = async () => {
+    const amount = Number(form.amount);
+    if (!Number.isInteger(amount) || amount <= 0) {
+      toast.error("مبلغ باید عدد صحیح بزرگ‌تر از صفر باشد");
+      return;
+    }
+    setBusy(true);
+    try {
+      await api("/api/finance", {
+        method: "POST",
+        body: JSON.stringify({
+          type: form.type,
+          status: form.status,
+          amount,
+          category: form.category,
+          description: form.description,
+          occurredAt: new Date(form.occurredAt).toISOString(),
+          ...(form.projectId !== "NONE" ? { projectId: form.projectId } : {}),
+        }),
+      });
+      toast.success("تراکنش ثبت شد");
+      setFormOpen(false);
+      setForm((f) => ({ ...f, amount: "", category: "", description: "" }));
+      await load();
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "خطای شبکه — دوباره تلاش کنید");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const remove = async (tx: FinanceTx) => {
+    await api(`/api/finance/${tx.id}`, { method: "DELETE" });
+    toast.success("تراکنش حذف شد");
+    await load();
+  };
+
+  const s = data?.summary;
+  const projectTitle = (id: string | null) =>
+    id ? (projects.find((p) => p.id === id)?.title ?? "—") : "—";
+
+  return (
+    <div className="space-y-6">
+      <PageHeader
+        title="مدیریت مالی"
+        description="درآمد بالقوه، دریافت‌شده و هزینه واقعی هرگز با هم ادغام نمی‌شوند؛ سود خالص فقط از درآمد دریافت‌شده محاسبه می‌شود."
+        actions={
+          <>
+            <Button variant="outline" onClick={() => void load()} disabled={loading} className="h-11">
+              <RefreshCw className="size-4" aria-hidden="true" />
+              به‌روزرسانی
+            </Button>
+            <Button onClick={() => setFormOpen(true)} className="h-11">
+              <Plus className="size-4" aria-hidden="true" />
+              تراکنش جدید
+            </Button>
+          </>
+        }
+      />
+
+      {/* Strict separation — five independent figures, never merged */}
+      <div className="grid grid-cols-2 gap-3 lg:grid-cols-5">
+        <StatCard label="درآمد بالقوه" value={s ? money(s.potentialRevenue) : "—"} icon={ArrowUpRight} />
+        <StatCard label="دریافت‌شده" value={s ? money(s.receivedRevenue) : "—"} icon={Wallet} tone="primary" />
+        <StatCard label="در انتظار دریافت" value={s ? money(s.pendingReceivables) : "—"} icon={Clock} />
+        <StatCard label="هزینه واقعی" value={s ? money(s.actualExpenses) : "—"} icon={ArrowDownLeft} />
+        <StatCard
+          label="سود خالص"
+          value={s ? money(s.netProfit) : "—"}
+          icon={Wallet}
+          tone={s && s.netProfit < 0 ? "destructive" : "accent"}
+        />
+      </div>
+
+      <div className="flex flex-wrap items-center gap-2">
+        <Select value={filterType} onValueChange={setFilterType}>
+          <SelectTrigger className="h-10 w-40" aria-label="فیلتر نوع">
+            <SelectValue />
+          </SelectTrigger>
+          <SelectContent>
+            <SelectItem value="ALL">همه انواع</SelectItem>
+            <SelectItem value="INCOME">درآمد</SelectItem>
+            <SelectItem value="EXPENSE">هزینه</SelectItem>
+          </SelectContent>
+        </Select>
+        <Select value={filterStatus} onValueChange={setFilterStatus}>
+          <SelectTrigger className="h-10 w-40" aria-label="فیلتر وضعیت">
+            <SelectValue />
+          </SelectTrigger>
+          <SelectContent>
+            <SelectItem value="ALL">همه وضعیت‌ها</SelectItem>
+            <SelectItem value="COMPLETED">تسویه‌شده</SelectItem>
+            <SelectItem value="PENDING">در انتظار</SelectItem>
+          </SelectContent>
+        </Select>
+      </div>
+
+      <Card>
+        <CardHeader className="pb-3">
+          <CardTitle className="text-base">تراکنش‌ها</CardTitle>
+          <CardDescription>
+            درآمد دریافت‌شده فقط با تراکنش تسویه‌شده ثبت می‌شود؛ «در انتظار» هرگز وارد سود نمی‌شود.
+          </CardDescription>
+        </CardHeader>
+        <CardContent>
+          {loading && !data ? (
+            <Skeleton className="h-48 w-full" />
+          ) : !data || data.transactions.length === 0 ? (
+            <EmptyState
+              icon={Wallet}
+              title="هنوز تراکنشی ثبت نشده است"
+              hint="اولین درآمد یا هزینه واقعی خود را ثبت کنید تا سود خالص از داده واقعی محاسبه شود."
+              action={
+                <Button onClick={() => setFormOpen(true)} className="h-11">
+                  <Plus className="size-4" aria-hidden="true" />
+                  ثبت تراکنش
+                </Button>
+              }
+            />
+          ) : (
+            <div className="overflow-x-auto">
+              <Table>
+                <TableHeader>
+                  <TableRow>
+                    <TableHead>تاریخ</TableHead>
+                    <TableHead>نوع</TableHead>
+                    <TableHead>دسته</TableHead>
+                    <TableHead>شرح</TableHead>
+                    <TableHead>پروژه</TableHead>
+                    <TableHead>وضعیت</TableHead>
+                    <TableHead className="text-left">مبلغ</TableHead>
+                    <TableHead />
+                  </TableRow>
+                </TableHeader>
+                <TableBody>
+                  {data.transactions.map((tx) => (
+                    <TableRow key={tx.id}>
+                      <TableCell className="whitespace-nowrap text-xs">
+                        {formatDateTimeFa(tx.occurredAt, "Asia/Tehran")}
+                      </TableCell>
+                      <TableCell>
+                        <Badge variant={tx.type === "INCOME" ? "default" : "destructive"}>
+                          {tx.type === "INCOME" ? "درآمد" : "هزینه"}
+                        </Badge>
+                      </TableCell>
+                      <TableCell className="text-xs">{tx.category || "—"}</TableCell>
+                      <TableCell className="max-w-52 truncate text-xs">{tx.description || "—"}</TableCell>
+                      <TableCell className="max-w-40 truncate text-xs">
+                        {tx.projectId ? (
+                          <Link href={`/projects/${tx.projectId}`} className="text-primary underline-offset-2 hover:underline">
+                            {projectTitle(tx.projectId)}
+                          </Link>
+                        ) : (
+                          "—"
+                        )}
+                      </TableCell>
+                      <TableCell>
+                        <Badge variant={tx.status === "COMPLETED" ? "secondary" : "outline"}>
+                          {tx.status === "COMPLETED" ? "تسویه‌شده" : "در انتظار"}
+                        </Badge>
+                      </TableCell>
+                      <TableCell className="whitespace-nowrap text-left font-medium">
+                        {money(tx.amount)}
+                      </TableCell>
+                      <TableCell>
+                        <Button
+                          variant="ghost"
+                          size="sm"
+                          className="text-destructive"
+                          onClick={() => setDeleteTarget(tx)}
+                          aria-label="حذف تراکنش"
+                        >
+                          حذف
+                        </Button>
+                      </TableCell>
+                    </TableRow>
+                  ))}
+                </TableBody>
+              </Table>
+            </div>
+          )}
+        </CardContent>
+      </Card>
+
+      {/* Create dialog */}
+      <Dialog open={formOpen} onOpenChange={setFormOpen}>
+        <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-lg">
+          <DialogHeader>
+            <DialogTitle>ثبت تراکنش مالی</DialogTitle>
+            <DialogDescription>
+              مبلغ به ریال و به‌صورت عدد صحیح ثبت می‌شود. تراکنش «در انتظار» فقط پس از تسویه واقعی وارد سود می‌شود.
+            </DialogDescription>
+          </DialogHeader>
+          <div className="grid gap-4 py-2">
+            <div className="grid grid-cols-2 gap-3">
+              <div className="space-y-2">
+                <Label htmlFor="tx-type">نوع</Label>
+                <Select value={form.type} onValueChange={(v) => setForm((f) => ({ ...f, type: v }))}>
+                  <SelectTrigger id="tx-type" aria-label="نوع تراکنش">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="INCOME">درآمد</SelectItem>
+                    <SelectItem value="EXPENSE">هزینه</SelectItem>
+                  </SelectContent>
+                </Select>
+              </div>
+              <div className="space-y-2">
+                <Label htmlFor="tx-status">وضعیت</Label>
+                <Select value={form.status} onValueChange={(v) => setForm((f) => ({ ...f, status: v }))}>
+                  <SelectTrigger id="tx-status" aria-label="وضعیت تراکنش">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="COMPLETED">تسویه‌شده</SelectItem>
+                    <SelectItem value="PENDING">در انتظار</SelectItem>
+                  </SelectContent>
+                </Select>
+              </div>
+            </div>
+            <div className="grid grid-cols-2 gap-3">
+              <div className="space-y-2">
+                <Label htmlFor="tx-amount">مبلغ (ریال)</Label>
+                <Input
+                  id="tx-amount"
+                  inputMode="numeric"
+                  value={form.amount}
+                  onChange={(e) => setForm((f) => ({ ...f, amount: e.target.value.replace(/[^\d]/g, "") }))}
+                  placeholder="1200000"
+                  dir="ltr"
+                />
+              </div>
+              <div className="space-y-2">
+                <Label htmlFor="tx-date">تاریخ وقوع</Label>
+                <Input
+                  id="tx-date"
+                  type="date"
+                  value={form.occurredAt}
+                  onChange={(e) => setForm((f) => ({ ...f, occurredAt: e.target.value }))}
+                />
+              </div>
+            </div>
+            <div className="space-y-2">
+              <Label htmlFor="tx-project">پروژه (اختیاری)</Label>
+              <Select value={form.projectId} onValueChange={(v) => setForm((f) => ({ ...f, projectId: v }))}>
+                <SelectTrigger id="tx-project" aria-label="پروژه مرتبط">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="NONE">بدون پروژه</SelectItem>
+                  {projects.map((p) => (
+                    <SelectItem key={p.id} value={p.id}>
+                      {p.title}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </div>
+            <div className="space-y-2">
+              <Label htmlFor="tx-category">دسته (اختیاری)</Label>
+              <Input
+                id="tx-category"
+                value={form.category}
+                onChange={(e) => setForm((f) => ({ ...f, category: e.target.value }))}
+                placeholder="فروش، تبلیغات، زیرساخت…"
+              />
+            </div>
+            <div className="space-y-2">
+              <Label htmlFor="tx-desc">شرح (اختیاری)</Label>
+              <Textarea
+                id="tx-desc"
+                value={form.description}
+                onChange={(e) => setForm((f) => ({ ...f, description: e.target.value }))}
+                placeholder="مبنا یا توضیح این تراکنش"
+              />
+            </div>
+          </div>
+          <DialogFooter>
+            <Button variant="outline" onClick={() => setFormOpen(false)} disabled={busy}>
+              انصراف
+            </Button>
+            <Button onClick={() => void submit()} disabled={busy}>
+              ثبت تراکنش
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      <ConfirmDialog
+        open={deleteTarget !== null}
+        onOpenChange={(open) => {
+          if (!open) setDeleteTarget(null);
+        }}
+        title="حذف تراکنش"
+        description="این تراکنش برای همیشه حذف می‌شود و سود خالص مجدداً محاسبه خواهد شد."
+        confirmLabel="حذف کن"
+        destructive
+        onConfirm={async () => {
+          if (deleteTarget) await remove(deleteTarget);
+        }}
+      />
+    </div>
+  );
+}
