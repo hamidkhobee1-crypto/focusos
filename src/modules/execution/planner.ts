@@ -10,6 +10,7 @@ import { ApiError } from "@/lib/api/api-error";
 import { dayStringInTz, startOfDayInTz, addDays } from "@/lib/time";
 import {
   suggestDailyTasks,
+  type Suggestion,
   type SuggestionTask,
 } from "@/modules/execution/daily-suggest";
 import { writeAudit } from "@/lib/audit";
@@ -82,7 +83,7 @@ export async function generatePlan(
   const target = opts.date ?? dayStringInTz(new Date(), tz);
   const plan = await ensurePlan(userId, tz, capacity, target);
   if (plan.isRestDay) {
-    return { plan, restDay: true as const, suggestions: [] as SuggestionTask[] };
+    return { plan, restDay: true as const, suggestions: [] as Suggestion[] };
   }
   const { result } = await openTaskSuggestions(userId, tz, capacity);
   if (opts.replacePending) {

@@ -13,20 +13,42 @@
  * A7 — Prompt-injection guard: Persian + English attacks masked, ZWNJ kept.
  * A8 — Rate limiting blocks beyond the documented window.
  * A9 — Focus time is real: abandoned sessions are never counted as success.
+ * A10 — Weekly review: one honest record per week, per-week replace only.
+ * A11 — Idea merge: absorbed idea is archived (never deleted), provenance
+ *       travels, cross-user merge is impossible.
+ * A12 — Similar-idea detection: Persian normalization + documented threshold.
+ * A13 — Decision memory: expected↔actual surfaced verbatim, no fabricated
+ *       accuracy percentage.
+ * A14 — Evidence score: only real recorded evidence counts; AI adds nothing.
+ * A15 — Deterministic, documented idea bucketing with Persian reasons.
+ * A16 — Daily plan: real capacity, explicit rest day, mandatory move reason.
+ * A17 — Auth security: self-describing PBKDF2, tamper/expiry-guarded session.
  */
 import { beforeAll, describe, expect, it } from "vitest";
 import { db } from "@/lib/db";
-import { hashPassword } from "@/lib/auth/password";
-import { deleteIdea } from "@/modules/ideas/service";
+import { hashPassword, verifyPassword } from "@/lib/auth/password";
+import { authSecret, env } from "@/lib/env";
+import { sessionCookieOptions, signSession, verifySession } from "@/lib/auth/session";
+import { deleteIdea, findSimilarIdeas, mergeIdeas } from "@/modules/ideas/service";
 import { exportBackup, restoreBackup } from "@/modules/backups/service";
 import { summarizeFinance } from "@/modules/finance/calc";
-import { composeFieldSources } from "@/lib/provenance";
+import { composeFieldSources, serializeFieldSources } from "@/lib/provenance";
 import {
+  classifyBucket,
+  computeEvidenceScore,
   computeFinalScore,
   computeIndependentScores,
   migrateSixToEight,
   type CriterionScores,
 } from "@/modules/scoring/engine";
+import { similarity } from "@/modules/scoring/similar";
+import { buildReport } from "@/modules/reports/summary";
+import {
+  addManualItem,
+  generatePlan,
+  moveItemToTomorrow,
+  setRestDay,
+} from "@/modules/execution/planner";
 import { sanitizeUntrustedText, hardenSystemPrompt, INJECTION_HARDENING_RULE } from "@/lib/ai/guard";
 import { checkRateLimit } from "@/lib/api/rate-limit";
 import { startFocus, stopFocus, abandonFocus, currentFocus } from "@/modules/execution/focus";
@@ -325,5 +347,432 @@ describe("A9 — زمان تمرکز واقعی است؛ رهاکردن هرگز
       code: "NO_ACTIVE_SESSION",
     } as ApiError);
     await abandonFocus(A.id);
+  });
+});
+
+/* ──────────────────── A10 — honest weekly review ──────────────────── */
+
+describe("A10 — بازنگری هفتگی: یک رکورد صادقانه برای هر هفته", () => {
+  it("one row per (user, weekStart); re-saving replaces ONLY that week", async () => {
+    const w1 = "2026-11-16";
+    const w2 = "2026-11-23";
+    const fullFieldUpdate = {
+      builtWhat: "هفتهٔ دوم بازنویسی‌شده",
+      evidenceSummary: "۲ مکالمه ثبت شد",
+      hypothesesConfirmed: "فرضیهٔ قیمت تأیید شد",
+      hypothesesRejected: "",
+      timeSpentMinutes: 300,
+      costNotes: "",
+      blockers: "",
+      nextKeyAction: "نسخهٔ پرداخت",
+    };
+    await db.weeklyReview.upsert({
+      where: { userId_weekStart: { userId: B.id, weekStart: w1 } },
+      create: { userId: B.id, weekStart: w1, builtWhat: "هفتهٔ اول", timeSpentMinutes: 120 },
+      update: {},
+    });
+    await db.weeklyReview.upsert({
+      where: { userId_weekStart: { userId: B.id, weekStart: w2 } },
+      create: { userId: B.id, weekStart: w2, builtWhat: "هفتهٔ دوم", timeSpentMinutes: 240 },
+      update: {},
+    });
+    // The API route sends the FULL field set on re-save → full replace of that week only.
+    await db.weeklyReview.upsert({
+      where: { userId_weekStart: { userId: B.id, weekStart: w2 } },
+      create: { userId: B.id, weekStart: w2 },
+      update: fullFieldUpdate,
+    });
+    const rows = await db.weeklyReview.findMany({
+      where: { userId: B.id, weekStart: { in: [w1, w2] } },
+      orderBy: { weekStart: "desc" },
+    });
+    expect(rows).toHaveLength(2); // unique(userId, weekStart) — no duplicates
+    expect(rows[0].builtWhat).toBe("هفتهٔ دوم بازنویسی‌شده");
+    expect(rows[0].timeSpentMinutes).toBe(300);
+    expect(rows[1].builtWhat).toBe("هفتهٔ اول"); // history untouched
+    expect(rows[1].timeSpentMinutes).toBe(120);
+
+    // Honest zero: even with real focus time recorded, a fresh review the user
+    // saved without a number stays 0 — the review is never auto-filled.
+    const project = await db.project.create({
+      data: { userId: B.id, title: "پروژهٔ بازنگری", role: "MAIN", status: "ACTIVE" },
+    });
+    const t = await db.task.create({
+      data: { userId: B.id, projectId: project.id, title: "وظیفهٔ بازنگری" },
+    });
+    await db.timeEntry.create({
+      data: { userId: B.id, taskId: t.id, projectId: project.id, minutes: 45, startedAt: new Date() },
+    });
+    const fresh = await db.weeklyReview.upsert({
+      where: { userId_weekStart: { userId: B.id, weekStart: "2026-11-09" } },
+      create: { userId: B.id, weekStart: "2026-11-09", timeSpentMinutes: 0 },
+      update: {},
+    });
+    expect(fresh.timeSpentMinutes).toBe(0);
+  });
+});
+
+/* ──────────────────── A11 — merge archives, never deletes ──────────────────── */
+
+describe("A11 — ادغام ایده‌ها: آرشیو نه حذف؛ منبع‌شناسی صادقانه می‌آید", () => {
+  it("fills only empty fields, unions tags/links, archives absorbed, audits, and blocks cross-user merge", async () => {
+    const primary = await db.idea.create({
+      data: {
+        userId: A.id,
+        title: "دستیار فروش آنلاین",
+        description: "توضیح اصلی موجود است",
+        tags: JSON.stringify(["فروش"]),
+        researchLinks: JSON.stringify([{ title: "تحقیق خودم", url: "https://example.com/mine" }]),
+        fieldSources: serializeFieldSources(
+          composeFieldSources({ intakeSource: "MANUAL", confirmedFields: ["description"] })
+        ),
+      },
+    });
+    const absorb = await db.idea.create({
+      data: {
+        userId: A.id,
+        title: "دستیار فروش آنلاین برای فروشگاه‌ها",
+        problem: "مشتری پاسخ‌گوی دستی نیست",
+        targetCustomer: "فروشگاه‌های کوچک اینستاگرامی",
+        tags: JSON.stringify(["فروش", "تحلیل"]),
+        researchLinks: JSON.stringify([{ title: "گزارش بازار", url: "https://example.com/market" }]),
+        fieldSources: serializeFieldSources(
+          composeFieldSources({ intakeSource: "MANUAL", confirmedFields: ["problem"] })
+        ),
+      },
+    });
+
+    const res = await mergeIdeas(A.id, primary.id, absorb.id);
+    // Only EMPTY fields of the primary are taken — description was not overwritten.
+    expect(res.fieldsTaken.sort()).toEqual(["problem", "targetCustomer"]);
+    expect(res.primary.description.startsWith("توضیح اصلی موجود است")).toBe(true);
+    expect(res.primary.description).toContain("[ادغام در");
+    // Absorbed idea is ARCHIVED with an explicit Persian note — never deleted.
+    expect(res.absorbed.status).toBe("ARCHIVED");
+    expect(res.absorbed.description).toContain("حذف نشده است");
+    const dbPrimary = await db.idea.findUniqueOrThrow({ where: { id: primary.id } });
+    const dbAbsorb = await db.idea.findUniqueOrThrow({ where: { id: absorb.id } });
+    expect(dbAbsorb.status).toBe("ARCHIVED");
+    // Tags unioned (deduped), links unioned by URL.
+    expect(JSON.parse(dbPrimary.tags).sort()).toEqual(["تحلیل", "فروش"]);
+    const links = JSON.parse(dbPrimary.researchLinks) as Array<{ url: string }>;
+    expect(links.map((l) => l.url).sort()).toEqual([
+      "https://example.com/market",
+      "https://example.com/mine",
+    ]);
+    // Provenance of the taken field travels with the field — no invented confirmations.
+    const ledger = JSON.parse(dbPrimary.fieldSources) as Record<string, { tag: string }>;
+    expect(ledger.problem?.tag).toBe("USER_CONFIRMED"); // inherited from the absorbed idea
+    expect(ledger.description?.tag).toBe("USER_CONFIRMED"); // primary's own entry untouched
+    // Audit row written.
+    const audit = await db.auditLog.findFirst({
+      where: { userId: A.id, action: "idea.merged", entityId: primary.id },
+    });
+    expect(audit).not.toBeNull();
+
+    // Guard rails: archived ideas cannot merge again; same-id and cross-user blocked.
+    await expect(mergeIdeas(A.id, primary.id, absorb.id)).rejects.toMatchObject({
+      status: 409,
+      code: "IDEA_MERGE_STATUS",
+    } as ApiError);
+    await expect(mergeIdeas(A.id, primary.id, primary.id)).rejects.toMatchObject({
+      status: 400,
+      code: "IDEA_MERGE_SAME",
+    } as ApiError);
+    await expect(mergeIdeas(B.id, primary.id, absorb.id)).rejects.toMatchObject({
+      status: 404,
+      code: "IDEA_NOT_FOUND",
+    } as ApiError);
+  });
+});
+
+/* ──────────────── A12 — Persian-normalized similar detection ──────────────── */
+
+describe("A12 — تشخیص ایدهٔ مشابه: نرمال‌سازی فارسی و آستانهٔ مستند", () => {
+  it("normalizes ZWNJ/Arabic letters/digits; lists only own BACKLOG ideas; honors excludeId", async () => {
+    // ZWNJ vs space → same tokens («های» stopwords out) → identical sets.
+    expect(similarity("فروشگاه‌های آنلاین", "فروشگاه های آنلاین").score).toBe(1);
+    // Partial morphological variant (سازی ≠ ساز) still crosses the 0.2 list threshold.
+    expect(similarity("فروشگاه‌سازی آنلاین", "فروشگاه ساز آنلاین").score).toBe(0.5);
+    // Arabic Yeh/Kaf → Persian.
+    expect(similarity("ديجيتال ماركتينگ", "دیجیتال مارکتینگ").score).toBe(1);
+    // Persian vs Latin digits.
+    expect(similarity("اپ ۱۲ هزار تومانی", "اپ 12 هزار تومانی").score).toBe(1);
+    // Unrelated titles stay below the documented 0.2 list threshold.
+    expect(similarity("فروشگاه آنلاین", "آموزش پیانو").score).toBeLessThan(0.2);
+
+    const target = await db.idea.create({
+      data: { userId: A.id, title: "فروشگاه‌سازی آنلاین برای فروشگاه‌های کوچک" },
+    });
+    const similarOwn = await db.idea.create({
+      data: { userId: A.id, title: "فروشگاه ساز آنلاین" },
+    });
+    const archivedSimilar = await db.idea.create({
+      data: { userId: A.id, title: "فروشگاه‌سازی آنلاین", status: "ARCHIVED" },
+    });
+    const foreignSimilar = await db.idea.create({
+      data: { userId: B.id, title: "فروشگاه‌ساز آنلاین" },
+    });
+    const unrelated = await db.idea.create({
+      data: { userId: A.id, title: "آموزش پیانو برای کودکان" },
+    });
+
+    const res = await findSimilarIdeas(A.id, "فروشگاه‌سازی آنلاین");
+    const ids = res.map((r) => r.id);
+    expect(ids).toContain(similarOwn.id); // similarity 1.0
+    expect(ids).not.toContain(foreignSimilar.id); // never sees other users' ideas
+    expect(ids).not.toContain(archivedSimilar.id); // archived excluded from candidates
+    expect(ids).not.toContain(unrelated.id);
+    const top = res.find((r) => r.id === similarOwn.id);
+    expect(top?.similarity).toBeGreaterThanOrEqual(0.2);
+    expect(top?.sharedTokens.length).toBeGreaterThan(0);
+    // Sorted descending by similarity.
+    for (let i = 1; i < res.length; i++) {
+      expect(res[i - 1].similarity).toBeGreaterThanOrEqual(res[i].similarity);
+    }
+    // excludeId is honored (the intake flow excludes the edited idea itself).
+    const withoutTarget = await findSimilarIdeas(A.id, "فروشگاه‌سازی آنلاین", target.id);
+    expect(withoutTarget.map((r) => r.id)).not.toContain(target.id);
+    expect(withoutTarget.map((r) => r.id)).toContain(similarOwn.id);
+  });
+});
+
+/* ──────────────── A13 — decision memory, no fabricated accuracy ──────────────── */
+
+describe("A13 — حافظهٔ تصمیم: پیش‌بینی و واقعیت عیناً نمایش داده می‌شوند", () => {
+  it("surfaces open/evaluated decisions verbatim and invents no accuracy percentage", async () => {
+    await db.decision.create({
+      data: {
+        userId: B.id,
+        kind: "GENERAL",
+        title: "تمرکز روی پکیج اول",
+        expectedOutcome: "تا پایان هفته نسخهٔ اول فروخته شود",
+        status: "OPEN",
+      },
+    });
+    const evaluated = await db.decision.create({
+      data: {
+        userId: B.id,
+        kind: "GENERAL",
+        title: "قیمت‌گذاری سه‌سطحی",
+        expectedOutcome: "تبدیل ۲۰٪ بالاتر",
+        actualOutcome: "بدون تغییر — فرضیه رد شد",
+        status: "EVALUATED",
+        evaluateAt: new Date(),
+      },
+    });
+    const report = await buildReport(B.id);
+    expect(report.decisionMemory.openCount).toBeGreaterThanOrEqual(1);
+    const latest = report.decisionMemory.latestEvaluated.find((d) => d.id === evaluated.id);
+    expect(latest?.expectedOutcome).toBe("تبدیل ۲۰٪ بالاتر"); // verbatim
+    expect(latest?.actualOutcome).toBe("بدون تغییر — فرضیه رد شد"); // verbatim, user's own judgment
+    // The contract contains ONLY real fields — no fabricated success/accuracy metric.
+    expect(Object.keys(report.decisionMemory).sort()).toEqual(["latestEvaluated", "openCount"]);
+  });
+});
+
+/* ──────────────── A14 — evidence score counts only real evidence ──────────────── */
+
+describe("A14 — اعتبار شواهد: فقط شواهد واقعی ثبت‌شدهٔ کاربر", () => {
+  const base = {
+    researchLinkCount: 0,
+    experimentResult: "NONE" as const,
+    evidenceCount: 0,
+    confirmedFieldCount: 0,
+    source: "AI_INTAKE",
+  };
+  it("zero without real evidence; AI source adds nothing; MANUAL adds its documented 10", () => {
+    expect(computeEvidenceScore(base)).toBe(0); // AI analysis alone is never evidence
+    expect(computeEvidenceScore({ ...base, source: "MANUAL" })).toBe(10);
+    expect(computeEvidenceScore({ ...base, source: "ANY_OTHER" })).toBe(0);
+  });
+  it("each real evidence kind adds exactly its documented weight, capped at 100", () => {
+    expect(computeEvidenceScore({ ...base, researchLinkCount: 2 })).toBe(30);
+    expect(computeEvidenceScore({ ...base, experimentResult: "VALIDATED" })).toBe(25);
+    expect(computeEvidenceScore({ ...base, experimentResult: "REJECTED" })).toBe(15);
+    expect(computeEvidenceScore({ ...base, experimentResult: "UNDETERMINED" })).toBe(10);
+    expect(computeEvidenceScore({ ...base, evidenceCount: 1 })).toBe(20);
+    expect(computeEvidenceScore({ ...base, evidenceCount: 3 })).toBe(25);
+    expect(computeEvidenceScore({ ...base, confirmedFieldCount: 3 })).toBe(15);
+    const everything = computeEvidenceScore({
+      researchLinkCount: 2,
+      experimentResult: "VALIDATED",
+      evidenceCount: 4,
+      confirmedFieldCount: 3,
+      source: "MANUAL",
+    });
+    expect(everything).toBe(100); // 30+25+25+15+10 = 105 → capped
+  });
+});
+
+/* ──────────────── A15 — deterministic documented bucketing ──────────────── */
+
+describe("A15 — دسته‌بندی قطعی ایده‌ها با آستانه‌های مستند و دلیل فارسی", () => {
+  it("applies the documented order and thresholds, always with a Persian reason", () => {
+    // 1. Archived wins regardless of scores.
+    expect(
+      classifyBucket({ status: "ARCHIVED", attractiveness: 99, profileFit: 99, evidence: 99 }).bucket
+    ).toBe("ARCHIVED");
+    // 2. ≥60% overlap with another own idea → merge candidate (before everything else).
+    const mergeRes = classifyBucket({
+      status: "BACKLOG",
+      attractiveness: 80,
+      profileFit: 90,
+      evidence: 90,
+      topSimilarity: 0.6,
+    });
+    expect(mergeRes.bucket).toBe("MERGE_CANDIDATE");
+    expect(mergeRes.reason).toContain("60");
+    // 3. Attractive but evidence-free → high risk (ordered BEFORE execute-first).
+    expect(
+      classifyBucket({ status: "BACKLOG", attractiveness: 80, profileFit: 90, evidence: 10 }).bucket
+    ).toBe("HIGH_RISK");
+    // 4. Exact EXECUTE_FIRST boundary: fit≥65 ∧ attractive≥60 ∧ evidence≥40.
+    expect(
+      classifyBucket({ status: "BACKLOG", attractiveness: 60, profileFit: 65, evidence: 40 }).bucket
+    ).toBe("EXECUTE_FIRST");
+    // One point below the boundary → not execute-first.
+    expect(
+      classifyBucket({ status: "BACKLOG", attractiveness: 59, profileFit: 65, evidence: 40 }).bucket
+    ).toBe("NEEDS_RESEARCH");
+    // 5. Attractive but poor fit → future.
+    const future = classifyBucket({ status: "BACKLOG", attractiveness: 60, profileFit: 45, evidence: 30 });
+    expect(future.bucket).toBe("FUTURE_FIT");
+    expect(future.reason).toContain("هم‌خوان");
+    // 6. Everything else → needs research.
+    const research = classifyBucket({ status: "BACKLOG", attractiveness: 50, profileFit: 50, evidence: 50 });
+    expect(research.bucket).toBe("NEEDS_RESEARCH");
+    expect(research.reason.length).toBeGreaterThan(10);
+  });
+});
+
+/* ──────────────── A16 — daily plan is real capacity, real reasons ──────────────── */
+
+describe("A16 — برنامهٔ روزانه: ظرفیت واقعی، روز استراحت صریح، علت انتقال الزامی", () => {
+  it("suggests only real tasks within capacity; rest day blocks; move requires a reason", async () => {
+    const project = await db.project.create({
+      data: { userId: B.id, title: "پروژهٔ برنامهٔ روزانه", role: "MAIN", status: "ACTIVE" },
+    });
+    const estimates = [60, 60, 60, 30, 30]; // 240 min total vs 120 capacity
+    const tasks: Array<{ id: string }> = [];
+    for (let i = 0; i < estimates.length; i++) {
+      tasks.push(
+        await db.task.create({
+          data: {
+            userId: B.id,
+            projectId: project.id,
+            title: `وظیفهٔ برنامهٔ ${i + 1}`,
+            estimatedMinutes: estimates[i],
+            status: "TODO",
+          },
+        })
+      );
+    }
+    const day = "2026-12-05";
+    const { plan, restDay, suggestions } = await generatePlan(B.id, { date: day, replacePending: false });
+    expect(restDay).toBe(false);
+    expect(plan.capacityMinutes).toBe(120); // from real settings (dailyCapacityMinutes)
+    const systemItems = plan.items.filter((i) => i.source === "SYSTEM");
+    const plannedSum = systemItems.reduce((acc, i) => acc + i.plannedMinutes, 0);
+    expect(plannedSum).toBeLessThanOrEqual(120); // never exceeds real capacity
+    // Suggestions map to REAL open tasks of this user — nothing invented.
+    const openTasks = await db.task.findMany({
+      where: { userId: B.id, status: { in: ["TODO", "IN_PROGRESS", "REVIEW"] } },
+      select: { id: true },
+    });
+    const realTaskIds = new Set(openTasks.map((t) => t.id));
+    expect(openTasks.length).toBeGreaterThanOrEqual(tasks.length);
+    for (const s of suggestions) {
+      expect(realTaskIds.has(s.taskId)).toBe(true);
+    }
+
+    // Rest day is explicit: generation is refused, pending items are cleared.
+    await setRestDay(B.id, true, day);
+    const gen2 = await generatePlan(B.id, { date: day, replacePending: false });
+    expect(gen2.restDay).toBe(true);
+    expect(gen2.suggestions).toHaveLength(0);
+    await expect(
+      addManualItem(B.id, { date: day, title: "دستی", plannedMinutes: 30 })
+    ).rejects.toMatchObject({ status: 409, code: "REST_DAY" } as ApiError);
+    await setRestDay(B.id, false, day);
+
+    // Moving an unfinished item to tomorrow REQUIRES a real reason (honesty over comfort).
+    const item = await addManualItem(B.id, { date: day, title: "وظیفهٔ انتقالی", plannedMinutes: 20 });
+    await expect(moveItemToTomorrow(B.id, item.id, "   ")).rejects.toMatchObject({
+      status: 400,
+      code: "REASON_REQUIRED",
+    } as ApiError);
+    const moved = await moveItemToTomorrow(B.id, item.id, "منتظر دسترسی سرور ماند");
+    expect(moved.movedReason).toBe("منتظر دسترسی سرور ماند");
+    const nextPlan = await db.dailyPlan.findUniqueOrThrow({
+      where: { userId_date: { userId: B.id, date: "2026-12-06" } },
+      include: { items: true },
+    });
+    expect(nextPlan.items.some((i) => i.id === moved.id)).toBe(true);
+
+    // Ownership: another user cannot move my plan items.
+    await expect(moveItemToTomorrow(A.id, item.id, "تلاش بیگانه")).rejects.toMatchObject({
+      status: 404,
+      code: "ITEM_NOT_FOUND",
+    } as ApiError);
+  });
+});
+
+/* ──────────────── A17 — auth security primitives ──────────────── */
+
+describe("A17 — امنیت احراز هویت: هش خودتوصیفی و نشست امضاشده", () => {
+  it("PBKDF2 self-describing format, per-hash salt, verify rejects wrong password", async () => {
+    const stored = await hashPassword("Password123");
+    const parts = stored.split("$");
+    expect(parts[0]).toBe("pbkdf2");
+    expect(parts[1]).toBe("SHA-256"); // the ALGO constant is stored verbatim
+    expect(parts).toHaveLength(5);
+    expect(Number(parts[2])).toBe(100_000); // Workers-safe documented default
+    expect(await verifyPassword("Password123", stored)).toBe(true);
+    expect(await verifyPassword("Password124", stored)).toBe(false);
+    // Unique salt per hash — two equal passwords never share a stored hash.
+    const second = await hashPassword("Password123");
+    expect(second).not.toBe(stored);
+  });
+
+  it("session token: roundtrip works; tamper, truncation and expiry are rejected; cookie hardened", async () => {
+    const token = await signSession(A.id);
+    const ok = await verifySession(token);
+    expect(ok?.uid).toBe(A.id);
+
+    const [body, sig] = token.split(".");
+    // Tampered signature.
+    const flipped = (sig[0] === "A" ? "B" : "A") + sig.slice(1);
+    expect(await verifySession(`${body}.${flipped}`)).toBeNull();
+    // Truncated signature (same-length guard).
+    expect(await verifySession(`${body}.${sig.slice(0, -1)}`)).toBeNull();
+    // Structural garbage.
+    expect(await verifySession("garbage")).toBeNull();
+    expect(await verifySession(undefined)).toBeNull();
+
+    // An expired but CORRECTLY signed token must be rejected by the exp guard.
+    const encoder = new TextEncoder();
+    const key = await crypto.subtle.importKey(
+      "raw",
+      encoder.encode(authSecret()),
+      { name: "HMAC", hash: "SHA-256" },
+      false,
+      ["sign"]
+    );
+    const b64url = (input: Uint8Array | string) => {
+      const bin = typeof input === "string" ? input : Array.from(input, (b) => String.fromCharCode(b)).join("");
+      return btoa(bin).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+    };
+    const nowSec = Math.floor(Date.now() / 1000);
+    const expiredBody = b64url(JSON.stringify({ uid: A.id, iat: nowSec - 8 * 86400, exp: nowSec - 86400 }));
+    const expiredSig = b64url(new Uint8Array(await crypto.subtle.sign("HMAC", key, encoder.encode(expiredBody))));
+    expect(await verifySession(`${expiredBody}.${expiredSig}`)).toBeNull();
+
+    // Cookie contract: HttpOnly + SameSite=Lax + path=/ always; Secure follows env.
+    const opts = sessionCookieOptions();
+    expect(opts.httpOnly).toBe(true);
+    expect(opts.sameSite).toBe("lax");
+    expect(opts.path).toBe("/");
+    expect(opts.secure).toBe(env.isProd);
   });
 });

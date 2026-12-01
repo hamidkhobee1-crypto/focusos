@@ -29,6 +29,7 @@ import {
   ShieldAlert,
   Sun,
   Timer,
+  UserRound,
   Wallet,
   X,
 } from "lucide-react";
@@ -69,6 +70,7 @@ const NAV_ITEMS = [
   { href: "/decisions", label: "تاریخچه تصمیم‌ها", icon: GitBranch },
   { href: "/reports", label: "گزارش‌ها", icon: BarChart3 },
   { href: "/weekly-review", label: "بازنگری هفتگی", icon: CalendarCheck2 },
+  { href: "/profile", label: "پروفایل عملیاتی", icon: UserRound },
   { href: "/settings", label: "تنظیمات", icon: Settings },
   { href: "/help", label: "راهنما", icon: CircleHelp },
 ] as const;

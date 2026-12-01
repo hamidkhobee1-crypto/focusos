@@ -15,6 +15,7 @@ import {
   ShieldCheck,
   Sparkles,
   Timer,
+  UserRound,
   Volume2,
 } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
@@ -153,6 +154,12 @@ const MODULES = [
     title: "گزارش‌ها",
     body: "زمان صرف‌شده به تفکیک پروژه و وظیفه، روند هفتگی و واقعیت اجرا در برابر برنامه.",
     href: "/reports",
+  },
+  {
+    icon: UserRound,
+    title: "پروفایل عملیاتی",
+    body: "نمای صادقانهٔ مهارت‌ها، ساعات آزاد، سقف سرمایه و اهداف شما — خالی یعنی نامشخص؛ مبنای تحلیل تناسب ایده‌ها.",
+    href: "/profile",
   },
   {
     icon: Settings,

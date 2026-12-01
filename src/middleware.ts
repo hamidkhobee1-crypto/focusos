@@ -23,6 +23,7 @@ const PROTECTED_PREFIXES = [
   "/decisions",
   "/reports",
   "/weekly-review",
+  "/profile",
   "/settings",
   "/help",
 ];
