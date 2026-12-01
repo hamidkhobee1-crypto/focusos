@@ -331,8 +331,28 @@ export interface FocusSessionDto {
   result?: string;
 }
 
+export interface FocusStatsDto {
+  todayMinutes: number;
+  weekMinutes: number;
+  todayCompletedSessions: number;
+  todayAbandonedSessions: number;
+}
+
+export interface FocusRecentSessionDto {
+  id: string;
+  taskTitle: string;
+  plannedMinutes: number;
+  status: string; // ACTIVE | COMPLETED | ABANDONED
+  startedAt: string;
+  endedAt: string | null;
+  minutes: number | null;
+  result: string | null;
+}
+
 export interface FocusStateDto {
   session: FocusSessionDto | null;
+  stats?: FocusStatsDto;
+  recent?: FocusRecentSessionDto[];
 }
 
 export interface StopFocusResponse {

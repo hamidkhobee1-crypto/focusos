@@ -7,6 +7,7 @@
 import { db } from "@/lib/db";
 import { ApiError } from "@/lib/api/api-error";
 import { writeAudit } from "@/lib/audit";
+import { dayStringInTz, startOfDayInTz, weekStartString } from "@/lib/time";
 
 export interface FocusSessionDto {
   id: string;
@@ -118,6 +119,91 @@ export async function stopFocus(
     meta: { minutes },
   });
   return result;
+}
+
+/**
+ * Real focus statistics + recent session history, all derived from the
+ * user's own records — never fabricated. Definitions stay consistent with
+ * reports/summary.ts: minutes are summed over TimeEntries started in the
+ * window (Asia/Tehran day, Saturday-based week), so the focus page, the
+ * dashboard and the weekly report always show the same number.
+ */
+export interface FocusStatsDto {
+  todayMinutes: number;
+  weekMinutes: number;
+  todayCompletedSessions: number;
+  todayAbandonedSessions: number;
+}
+
+export interface FocusRecentSessionDto {
+  id: string;
+  taskTitle: string;
+  plannedMinutes: number;
+  status: string; // ACTIVE | COMPLETED | ABANDONED
+  startedAt: string;
+  endedAt: string | null;
+  /** Real recorded minutes — null for ABANDONED (no time is ever counted) and ACTIVE (still running). */
+  minutes: number | null;
+  result: string | null;
+}
+
+export async function focusOverview(userId: string): Promise<{
+  stats: FocusStatsDto;
+  recent: FocusRecentSessionDto[];
+}> {
+  const settings = await db.userSettings.findUnique({ where: { userId } });
+  const tz = settings?.timezone ?? "Asia/Tehran";
+  const today = dayStringInTz(new Date(), tz);
+  const todayStart = startOfDayInTz(tz, today);
+  const weekStartDate = startOfDayInTz(tz, weekStartString(today));
+
+  const [todayAgg, weekAgg, completed, abandoned, recentRows] = await Promise.all([
+    db.timeEntry.aggregate({
+      where: { userId, startedAt: { gte: todayStart } },
+      _sum: { minutes: true },
+    }),
+    db.timeEntry.aggregate({
+      where: { userId, startedAt: { gte: weekStartDate } },
+      _sum: { minutes: true },
+    }),
+    db.focusSession.count({
+      where: { userId, status: "COMPLETED", startedAt: { gte: todayStart } },
+    }),
+    db.focusSession.count({
+      where: { userId, status: "ABANDONED", startedAt: { gte: todayStart } },
+    }),
+    db.focusSession.findMany({
+      where: { userId },
+      include: { task: { select: { title: true } } },
+      orderBy: { startedAt: "desc" },
+      take: 8,
+    }),
+  ]);
+
+  const recent: FocusRecentSessionDto[] = recentRows.map((s) => ({
+    id: s.id,
+    taskTitle: s.task.title,
+    plannedMinutes: s.plannedMinutes,
+    status: s.status,
+    startedAt: s.startedAt.toISOString(),
+    endedAt: s.endedAt ? s.endedAt.toISOString() : null,
+    // Same rounding formula as stopFocus — matches the TimeEntry that was written.
+    minutes:
+      s.status === "COMPLETED" && s.endedAt
+        ? Math.max(1, Math.round((s.endedAt.getTime() - s.startedAt.getTime()) / 60000))
+        : null,
+    result: s.status === "COMPLETED" && s.result ? s.result : null,
+  }));
+
+  return {
+    stats: {
+      todayMinutes: todayAgg._sum.minutes ?? 0,
+      weekMinutes: weekAgg._sum.minutes ?? 0,
+      todayCompletedSessions: completed,
+      todayAbandonedSessions: abandoned,
+    },
+    recent,
+  };
 }
 
 export async function abandonFocus(userId: string) {

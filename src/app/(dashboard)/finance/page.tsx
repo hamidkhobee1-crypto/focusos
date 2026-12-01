@@ -2,7 +2,7 @@
 
 import * as React from "react";
 import Link from "next/link";
-import { ArrowDownLeft, ArrowUpRight, Clock, Plus, RefreshCw, TrendingUp, Wallet } from "lucide-react";
+import { ArrowDownLeft, ArrowUpRight, CheckCheck, Clock, Pencil, Plus, RefreshCw, TrendingUp, Wallet } from "lucide-react";
 import { toast } from "sonner";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -59,6 +59,9 @@ export default function FinancePage() {
   const [loading, setLoading] = React.useState(true);
   const [filterType, setFilterType] = React.useState("ALL");
   const [filterStatus, setFilterStatus] = React.useState("ALL");
+  const [filterKind, setFilterKind] = React.useState("ALL");
+  const [editTarget, setEditTarget] = React.useState<FinanceTx | null>(null);
+  const [settleTarget, setSettleTarget] = React.useState<FinanceTx | null>(null);
   const [formOpen, setFormOpen] = React.useState(false);
   const [busy, setBusy] = React.useState(false);
   const [deleteTarget, setDeleteTarget] = React.useState<FinanceTx | null>(null);
@@ -100,8 +103,9 @@ export default function FinancePage() {
     const params = new URLSearchParams();
     if (filterType !== "ALL") params.set("type", filterType);
     if (filterStatus !== "ALL") params.set("status", filterStatus);
+    if (filterKind !== "ALL") params.set("kind", filterKind);
     return params.toString();
-  }, [filterType, filterStatus]);
+  }, [filterType, filterStatus, filterKind]);
 
   // Refetch with filters applied (summary follows the filter).
   React.useEffect(() => {
@@ -128,20 +132,27 @@ export default function FinancePage() {
     }
     setBusy(true);
     try {
-      await api("/api/finance", {
-        method: "POST",
-        body: JSON.stringify({
-          type: form.type,
-          status: form.status,
-          kind: form.kind,
-          amount,
-          category: form.category,
-          description: form.description,
-          occurredAt: new Date(form.occurredAt).toISOString(),
-          ...(form.projectId !== "NONE" ? { projectId: form.projectId } : {}),
-        }),
-      });
-      toast.success("تراکنش ثبت شد");
+      const payload = {
+        type: form.type,
+        status: form.status,
+        kind: form.kind,
+        amount,
+        category: form.category,
+        description: form.description,
+        occurredAt: new Date(form.occurredAt).toISOString(),
+        ...(form.projectId !== "NONE" ? { projectId: form.projectId } : {}),
+      };
+      if (editTarget) {
+        await api(`/api/finance/${editTarget.id}`, {
+          method: "PATCH",
+          body: JSON.stringify(payload),
+        });
+        toast.success("تراکنش به‌روزرسانی شد");
+        setEditTarget(null);
+      } else {
+        await api("/api/finance", { method: "POST", body: JSON.stringify(payload) });
+        toast.success("تراکنش ثبت شد");
+      }
       setFormOpen(false);
       setForm((f) => ({ ...f, amount: "", category: "", description: "" }));
       await load();
@@ -155,6 +166,46 @@ export default function FinancePage() {
   const remove = async (tx: FinanceTx) => {
     await api(`/api/finance/${tx.id}`, { method: "DELETE" });
     toast.success("تراکنش حذف شد");
+    await load();
+  };
+
+  const openCreate = () => {
+    setEditTarget(null);
+    setForm({
+      type: "INCOME",
+      status: "COMPLETED",
+      kind: "ACTUAL",
+      amount: "",
+      category: "",
+      description: "",
+      occurredAt: new Date().toISOString().slice(0, 10),
+      projectId: "NONE",
+    });
+    setFormOpen(true);
+  };
+
+  const openEdit = (tx: FinanceTx) => {
+    setEditTarget(tx);
+    setForm({
+      type: tx.type,
+      status: tx.status,
+      kind: tx.kind ?? "ACTUAL",
+      amount: String(tx.amount),
+      category: tx.category ?? "",
+      description: tx.description ?? "",
+      occurredAt: tx.occurredAt.slice(0, 10),
+      projectId: tx.projectId ?? "NONE",
+    });
+    setFormOpen(true);
+  };
+
+  const settle = async (tx: FinanceTx) => {
+    await api(`/api/finance/${tx.id}`, {
+      method: "PATCH",
+      body: JSON.stringify({ status: "COMPLETED" }),
+    });
+    toast.success("تسویه ثبت شد — مبلغ وارد درآمد دریافت‌شده/هزینه واقعی شد");
+    setSettleTarget(null);
     await load();
   };
 
@@ -173,7 +224,7 @@ export default function FinancePage() {
               <RefreshCw className="size-4" aria-hidden="true" />
               به‌روزرسانی
             </Button>
-            <Button onClick={() => setFormOpen(true)} className="h-11">
+            <Button onClick={() => openCreate()} className="h-11">
               <Plus className="size-4" aria-hidden="true" />
               تراکنش جدید
             </Button>
@@ -217,6 +268,17 @@ export default function FinancePage() {
             <SelectItem value="PENDING">در انتظار</SelectItem>
           </SelectContent>
         </Select>
+        <Select value={filterKind} onValueChange={setFilterKind}>
+          <SelectTrigger className="h-10 w-44" aria-label="فیلتر نوع رقم">
+            <SelectValue />
+          </SelectTrigger>
+          <SelectContent>
+            <SelectItem value="ALL">همه انواع رقم</SelectItem>
+            <SelectItem value="ACTUAL">واقعی</SelectItem>
+            <SelectItem value="ESTIMATED">برآوردی</SelectItem>
+            <SelectItem value="POTENTIAL">بالقوه</SelectItem>
+          </SelectContent>
+        </Select>
       </div>
 
       <Card>
@@ -235,7 +297,7 @@ export default function FinancePage() {
               title="هنوز تراکنشی ثبت نشده است"
               hint="اولین درآمد یا هزینه واقعی خود را ثبت کنید تا سود خالص از داده واقعی محاسبه شود."
               action={
-                <Button onClick={() => setFormOpen(true)} className="h-11">
+                <Button onClick={() => openCreate()} className="h-11">
                   <Plus className="size-4" aria-hidden="true" />
                   ثبت تراکنش
                 </Button>
@@ -292,15 +354,38 @@ export default function FinancePage() {
                         {money(tx.amount)}
                       </TableCell>
                       <TableCell>
-                        <Button
-                          variant="ghost"
-                          size="sm"
-                          className="text-destructive"
-                          onClick={() => setDeleteTarget(tx)}
-                          aria-label="حذف تراکنش"
-                        >
-                          حذف
-                        </Button>
+                        <div className="flex items-center gap-1">
+                          {tx.status === "PENDING" ? (
+                            <Button
+                              variant="ghost"
+                              size="sm"
+                              className="text-primary"
+                              onClick={() => setSettleTarget(tx)}
+                              aria-label="تسویه تراکنش"
+                            >
+                              <CheckCheck className="size-4" aria-hidden="true" />
+                              تسویه
+                            </Button>
+                          ) : null}
+                          <Button
+                            variant="ghost"
+                            size="sm"
+                            onClick={() => openEdit(tx)}
+                            aria-label="ویرایش تراکنش"
+                          >
+                            <Pencil className="size-4" aria-hidden="true" />
+                            ویرایش
+                          </Button>
+                          <Button
+                            variant="ghost"
+                            size="sm"
+                            className="text-destructive"
+                            onClick={() => setDeleteTarget(tx)}
+                            aria-label="حذف تراکنش"
+                          >
+                            حذف
+                          </Button>
+                        </div>
                       </TableCell>
                     </TableRow>
                   ))}
@@ -311,11 +396,17 @@ export default function FinancePage() {
         </CardContent>
       </Card>
 
-      {/* Create dialog */}
-      <Dialog open={formOpen} onOpenChange={setFormOpen}>
+      {/* Create/edit dialog */}
+      <Dialog
+        open={formOpen}
+        onOpenChange={(open) => {
+          setFormOpen(open);
+          if (!open) setEditTarget(null);
+        }}
+      >
         <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-lg">
           <DialogHeader>
-            <DialogTitle>ثبت تراکنش مالی</DialogTitle>
+            <DialogTitle>{editTarget ? "ویرایش تراکنش" : "ثبت تراکنش مالی"}</DialogTitle>
             <DialogDescription>
               مبلغ به ریال و به‌صورت عدد صحیح ثبت می‌شود. تراکنش «در انتظار» فقط پس از تسویه واقعی وارد سود می‌شود.
             </DialogDescription>
@@ -421,11 +512,18 @@ export default function FinancePage() {
             </div>
           </div>
           <DialogFooter>
-            <Button variant="outline" onClick={() => setFormOpen(false)} disabled={busy}>
+            <Button
+              variant="outline"
+              onClick={() => {
+                setFormOpen(false);
+                setEditTarget(null);
+              }}
+              disabled={busy}
+            >
               انصراف
             </Button>
             <Button onClick={() => void submit()} disabled={busy}>
-              ثبت تراکنش
+              {editTarget ? "ذخیره تغییرات" : "ثبت تراکنش"}
             </Button>
           </DialogFooter>
         </DialogContent>
@@ -442,6 +540,20 @@ export default function FinancePage() {
         destructive
         onConfirm={async () => {
           if (deleteTarget) await remove(deleteTarget);
+        }}
+      />
+
+      {/* Settle — only when the money actually moved; pending never enters profit */}
+      <ConfirmDialog
+        open={settleTarget !== null}
+        onOpenChange={(open) => {
+          if (!open) setSettleTarget(null);
+        }}
+        title="تسویهٔ تراکنش"
+        description="با تسویه، این مبلغ از «در انتظار» خارج و در «دریافت‌شده» (برای درآمد) یا «هزینه واقعی» (برای هزینه) منظور می‌شود. فقط وقتی پول واقعاً جابه‌جا شده تسویه کنید."
+        confirmLabel="تسویه شد"
+        onConfirm={async () => {
+          if (settleTarget) await settle(settleTarget);
         }}
       />
     </div>

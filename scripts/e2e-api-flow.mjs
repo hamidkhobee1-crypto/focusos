@@ -55,6 +55,7 @@ function client() {
 }
 
 const email = `e2e-${Date.now()}@focusos.test`;
+const otherEmail = `other-${Date.now()}@focusos.test`;
 const password = "E2ePassword123";
 
 async function main() {
@@ -197,7 +198,7 @@ async function main() {
   ok("time persists after re-login", res.json.data.tasks.find((t) => t.id === task2).actualMinutes >= 1);
 
   // 10) IDOR — another user cannot touch user data
-  res = await other.req("POST", "/api/auth/register", { name: "دیگری", email: `other-${Date.now()}@focusos.test`, password: "OtherPass123" });
+  res = await other.req("POST", "/api/auth/register", { name: "دیگری", email: otherEmail, password: "OtherPass123" });
   ok("second user registered", res.status === 200);
   res = await other.req("GET", `/api/ideas/${ideaId}`);
   ok("IDOR blocked 404", res.status === 404);
@@ -212,6 +213,8 @@ async function main() {
   ok("nosniff header", page.headers.get("x-content-type-options") === "nosniff");
 
   console.log(`\nRESULT: ${passed} passed, ${failed} failed`);
+  console.log(`Test accounts created on this environment: ${email} , ${otherEmail}`);
+  console.log("These rows belong to this E2E run only and can be removed from the database if desired.");
   process.exit(failed === 0 ? 0 : 1);
 }
 

@@ -3,8 +3,9 @@
 import * as React from "react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
-import { Loader2, Play, RefreshCw, Square, XCircle } from "lucide-react";
+import { AlarmClock, CheckCircle2, Loader2, Play, RefreshCw, Square, Timer, XCircle, XOctagon } from "lucide-react";
 import { toast } from "sonner";
+import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
   Card,
@@ -22,13 +23,29 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { Skeleton } from "@/components/ui/skeleton";
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from "@/components/ui/table";
 import { Textarea } from "@/components/ui/textarea";
 import { EmptyState } from "@/components/shared/empty-state";
 import { PageHeader } from "@/components/shared/page-header";
 import { ConfirmDialog } from "@/components/shared/confirm-dialog";
+import { StatCard } from "@/components/shared/stat-card";
 import { api } from "@/components/shared/api-client";
-import { formatFa, formatMinutes, OPEN_TASK_STATUSES } from "@/components/shared/format";
-import type { FocusSessionDto, FocusStateDto, StopFocusResponse, Task } from "@/components/shared/api-types";
+import { formatDateTimeFa, formatFa, formatMinutes, OPEN_TASK_STATUSES } from "@/components/shared/format";
+import type {
+  FocusRecentSessionDto,
+  FocusSessionDto,
+  FocusStateDto,
+  FocusStatsDto,
+  StopFocusResponse,
+  Task,
+} from "@/components/shared/api-types";
 
 const PLANNED_OPTIONS = [15, 25, 45, 60] as const;
 
@@ -42,6 +59,8 @@ function twoFa(n: number): string {
 function FocusPageInner() {
   const searchParams = useSearchParams();
   const [session, setSession] = React.useState<FocusSessionDto | null>(null);
+  const [stats, setStats] = React.useState<FocusStatsDto | null>(null);
+  const [recent, setRecent] = React.useState<FocusRecentSessionDto[]>([]);
   const [tasks, setTasks] = React.useState<Task[]>([]);
   const [loading, setLoading] = React.useState(true);
   const [selectedTaskId, setSelectedTaskId] = React.useState(searchParams.get("taskId") ?? "");
@@ -61,6 +80,8 @@ function FocusPageInner() {
         api<{ tasks: Task[] }>("/api/tasks"),
       ]);
       setSession(focusState.session);
+      setStats(focusState.stats ?? null);
+      setRecent(Array.isArray(focusState.recent) ? focusState.recent : []);
       setTasks(Array.isArray(allTasks?.tasks) ? allTasks.tasks : []);
     } catch (error) {
       toast.error(error instanceof Error ? error.message : "خطای شبکه — دوباره تلاش کنید");
@@ -123,6 +144,9 @@ function FocusPageInner() {
       setNotes("");
       const refreshed = await api<{ tasks: Task[] }>("/api/tasks");
       setTasks(Array.isArray(refreshed?.tasks) ? refreshed.tasks : []);
+      const refreshedFocus = await api<FocusStateDto>("/api/focus");
+      setStats(refreshedFocus.stats ?? null);
+      setRecent(Array.isArray(refreshedFocus.recent) ? refreshedFocus.recent : []);
     } catch (error) {
       toast.error(error instanceof Error ? error.message : "خطای شبکه — دوباره تلاش کنید");
     } finally {
@@ -137,6 +161,9 @@ function FocusPageInner() {
       toast.info("جلسه رها شد و زمانی ثبت نشد");
       setSession(null);
       setTick(0);
+      const refreshedFocus = await api<FocusStateDto>("/api/focus");
+      setStats(refreshedFocus.stats ?? null);
+      setRecent(Array.isArray(refreshedFocus.recent) ? refreshedFocus.recent : []);
     } catch (error) {
       toast.error(error instanceof Error ? error.message : "خطای شبکه — دوباره تلاش کنید");
     }
@@ -171,6 +198,19 @@ function FocusPageInner() {
           </Button>
         }
       />
+
+      {/* Real focus statistics — same day/week definition as the reports module */}
+      <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+        <StatCard label="تمرکز امروز" value={stats ? formatMinutes(stats.todayMinutes) : "—"} icon={Timer} />
+        <StatCard label="تمرکز این هفته" value={stats ? formatMinutes(stats.weekMinutes) : "—"} icon={Timer} tone="primary" />
+        <StatCard label="جلسات تکمیل‌شدهٔ امروز" value={stats ? formatFa(stats.todayCompletedSessions) : "—"} icon={CheckCircle2} />
+        <StatCard
+          label="جلسات رهاشدهٔ امروز"
+          value={stats ? formatFa(stats.todayAbandonedSessions) : "—"}
+          icon={XOctagon}
+          tone={stats && stats.todayAbandonedSessions > 0 ? "destructive" : undefined}
+        />
+      </div>
 
       {session ? (
         <Card>
@@ -212,6 +252,13 @@ function FocusPageInner() {
                 </div>
               </div>
             </div>
+
+            {elapsedSeconds > plannedSeconds ? (
+              <p className="flex items-center justify-center gap-1.5 text-sm font-medium text-amber-600">
+                <AlarmClock className="size-4" aria-hidden="true" />
+                بیشتر از برنامه — {formatFa(Math.floor((elapsedSeconds - plannedSeconds) / 60))} دقیقه گذشته از زمان برنامه‌ریزی‌شده
+              </p>
+            ) : null}
 
             <div className="grid gap-4 sm:grid-cols-2">
               <div className="space-y-2">
@@ -312,6 +359,72 @@ function FocusPageInner() {
           </CardContent>
         </Card>
       )}
+
+      {/* Recent sessions — real history; abandoned sessions never show time */}
+      <Card>
+        <CardHeader className="pb-3">
+          <CardTitle className="text-base">جلسات اخیر</CardTitle>
+          <CardDescription>
+            هشت جلسهٔ آخر با زمان واقعی ثبت‌شده؛ جلسه‌های رهاشده هیچ زمانی ندارند و صادقانه «ثبت نشد» می‌خورند.
+          </CardDescription>
+        </CardHeader>
+        <CardContent>
+          {recent.length === 0 ? (
+            <EmptyState
+              icon={Timer}
+              title="هنوز جلسه‌ای ثبت نشده است"
+              hint="اولین جلسهٔ تمرکز را شروع کنید تا زمان واقعی و نتیجهٔ آن اینجا دیده شود."
+            />
+          ) : (
+            <div className="overflow-x-auto">
+              <Table>
+                <TableHeader>
+                  <TableRow>
+                    <TableHead>شروع</TableHead>
+                    <TableHead>وظیفه</TableHead>
+                    <TableHead>برنامه</TableHead>
+                    <TableHead>زمان واقعی</TableHead>
+                    <TableHead>وضعیت</TableHead>
+                    <TableHead>نتیجه</TableHead>
+                  </TableRow>
+                </TableHeader>
+                <TableBody>
+                  {recent.map((s) => (
+                    <TableRow key={s.id}>
+                      <TableCell className="whitespace-nowrap text-xs">
+                        {formatDateTimeFa(s.startedAt, "Asia/Tehran")}
+                      </TableCell>
+                      <TableCell className="max-w-44 truncate text-xs">{s.taskTitle}</TableCell>
+                      <TableCell className="text-xs">{formatMinutes(s.plannedMinutes)}</TableCell>
+                      <TableCell className="whitespace-nowrap text-xs font-medium">
+                        {s.status === "COMPLETED" && s.minutes !== null
+                          ? formatMinutes(s.minutes)
+                          : s.status === "ACTIVE"
+                            ? "در حال اجرا"
+                            : "ثبت نشد"}
+                      </TableCell>
+                      <TableCell>
+                        <Badge
+                          variant={
+                            s.status === "COMPLETED"
+                              ? "secondary"
+                              : s.status === "ABANDONED"
+                                ? "outline"
+                                : "default"
+                          }
+                        >
+                          {s.status === "COMPLETED" ? "تکمیل‌شده" : s.status === "ABANDONED" ? "رهاشده" : "فعال"}
+                        </Badge>
+                      </TableCell>
+                      <TableCell className="max-w-52 truncate text-xs">{s.result || "—"}</TableCell>
+                    </TableRow>
+                  ))}
+                </TableBody>
+              </Table>
+            </div>
+          )}
+        </CardContent>
+      </Card>
 
       <ConfirmDialog
         open={abandonOpen}
