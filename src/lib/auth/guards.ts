@@ -5,7 +5,7 @@
 import { cookies } from "next/headers";
 import { db } from "@/lib/db";
 import { env } from "@/lib/env";
-import { verifySession } from "@/lib/auth/session";
+import { isSessionVersionUsable, verifySession } from "@/lib/auth/session";
 import { ApiError } from "@/lib/api/api-error";
 
 export interface SessionUser {
@@ -21,9 +21,13 @@ export async function getSessionUser(): Promise<SessionUser | null> {
   if (!payload) return null;
   const user = await db.user.findUnique({
     where: { id: payload.uid },
-    select: { id: true, email: true, name: true },
+    select: { id: true, email: true, name: true, sessionVersion: true },
   });
-  return user ?? null;
+  if (!user) return null;
+  // Phase E: a cookie signed before the latest password change no longer
+  // verifies (same DB query, one extra selected column — no extra round-trip).
+  if (!isSessionVersionUsable(payload.ver, user.sessionVersion)) return null;
+  return { id: user.id, email: user.email, name: user.name };
 }
 
 export async function requireUser(): Promise<SessionUser> {

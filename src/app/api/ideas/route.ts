@@ -4,6 +4,7 @@
 
 import { z } from "zod";
 import { ApiError, jsonOk, withApi } from "@/lib/api/response";
+import { withHasMore } from "@/lib/api/pagination";
 import { clientIp } from "@/lib/api/origin";
 import { ideaCreateSchema, ideaStatus } from "@/lib/validation/schemas";
 import { composeFieldSources, serializeFieldSources } from "@/lib/provenance";
@@ -25,10 +26,11 @@ export const GET = withApi({ auth: true }, async ({ req, user }) => {
     where: { userId: user.id, status: query.status ?? "BACKLOG" },
     include: { score: true },
     orderBy: { updatedAt: "desc" },
-    take: 200,
+    take: 201,
   });
+  const { items, hasMore } = withHasMore(rows, 200);
   const q = query.q?.toLowerCase();
-  const filtered = q ? rows.filter((idea) => idea.title.toLowerCase().includes(q)) : rows;
+  const filtered = q ? items.filter((idea) => idea.title.toLowerCase().includes(q)) : items;
 
   // Merge candidates: compute lexical similarity across the user's own ideas.
   const ideas = filtered.map((idea) => {
@@ -47,7 +49,7 @@ export const GET = withApi({ auth: true }, async ({ req, user }) => {
     });
     return { ...idea, intelligence: { ...bucket, unknownCriteria } };
   });
-  return jsonOk({ ideas });
+  return jsonOk({ ideas, hasMore });
 });
 
 function similarityScore(a: string, b: string): number {

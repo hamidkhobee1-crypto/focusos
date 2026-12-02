@@ -207,7 +207,32 @@ async function main() {
   res = await other.req("POST", "/api/backups/restore", { data: backup });
   ok("restore ignores foreign rows", res.json?.data && Object.values(res.json.data.restored).every((n) => n === 0));
 
-  // 11) security headers on a page response
+  // 11) Phase E — audit trail, honest truncation flag, session revocation
+  res = await user.req("GET", "/api/audit?page=1&pageSize=15");
+  ok("audit list readable", res.status === 200 && Array.isArray(res.json?.data?.events) && res.json.data.events.length >= 1, `events=${res.json?.data?.events?.length}`);
+  ok("audit ownership: own actions visible", res.json?.data?.events?.some((e) => e.action === "auth.password_changed" || e.action === "auth.login"), JSON.stringify(res.json?.data?.events?.slice(0, 2)));
+  res = await other.req("GET", "/api/audit");
+  ok("audit requires session", res.status === 401);
+  res = await user.req("GET", "/api/ideas");
+  ok("list envelope carries honest hasMore", res.status === 200 && res.json?.data?.hasMore === false, `hasMore=${res.json?.data?.hasMore}`);
+
+  // Phase E — password change revokes other sessions (keeps the current one)
+  const newPassword = "E2ePassword456";
+  const deviceA = client();
+  res = await deviceA.req("POST", "/api/auth/login", { email, password });
+  ok("second device login (pre-change)", res.status === 200);
+  res = await user.req("POST", "/api/auth/password", { currentPassword: password, newPassword });
+  ok("password change ok", res.status === 200 && res.json?.data?.otherSessionsRevoked === true);
+  res = await user.req("GET", "/api/auth/me");
+  ok("current session survives (re-signed)", res.status === 200 && res.json?.data?.user?.email === email);
+  res = await deviceA.req("GET", "/api/auth/me");
+  ok("other device session revoked", res.status === 401, `got ${res.status}`);
+  res = await deviceA.req("POST", "/api/auth/login", { email, password });
+  ok("old password no longer works", res.status === 401);
+  res = await deviceA.req("POST", "/api/auth/login", { email, password: newPassword });
+  ok("new password works", res.status === 200);
+
+  // 12) security headers on a page response
   const page = await fetch(`${BASE}/login`, { headers: { Origin: ORIGIN } });
   ok("CSP header present", (page.headers.get("content-security-policy") ?? "").includes("default-src 'self'"));
   ok("nosniff header", page.headers.get("x-content-type-options") === "nosniff");

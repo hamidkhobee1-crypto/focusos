@@ -2,6 +2,7 @@
 
 import { z } from "zod";
 import { ApiError, jsonOk, withApi } from "@/lib/api/response";
+import { withHasMore } from "@/lib/api/pagination";
 import { clientIp } from "@/lib/api/origin";
 import { riskCreateSchema, idString } from "@/lib/validation/schemas";
 import { writeAudit } from "@/lib/audit";
@@ -15,16 +16,17 @@ const listQuerySchema = z.object({
 export const GET = withApi({ auth: true }, async ({ req, user }) => {
   if (!user) throw new ApiError(401, "UNAUTHORIZED", "برای این عملیات باید وارد سیستم شوید.");
   const query = listQuerySchema.parse(Object.fromEntries(req.nextUrl.searchParams));
-  const risks = await db.risk.findMany({
+  const rows = await db.risk.findMany({
     where: {
       userId: user.id,
       ...(query.projectId ? { projectId: query.projectId } : {}),
       ...(query.status ? { status: query.status } : {}),
     },
     orderBy: [{ updatedAt: "desc" }],
-    take: 200,
+    take: 201,
   });
-  return jsonOk({ risks });
+  const { items: risks, hasMore } = withHasMore(rows, 200);
+  return jsonOk({ risks, hasMore });
 });
 
 export const POST = withApi({ auth: true }, async ({ req, user }) => {

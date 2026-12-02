@@ -2,6 +2,7 @@
 
 import { z } from "zod";
 import { ApiError, jsonOk, withApi } from "@/lib/api/response";
+import { withHasMore } from "@/lib/api/pagination";
 import { clientIp } from "@/lib/api/origin";
 import { idString, timeEntryCreateSchema } from "@/lib/validation/schemas";
 import { writeAudit } from "@/lib/audit";
@@ -27,16 +28,17 @@ export const GET = withApi({ auth: true }, async ({ req, user }) => {
     ...(query.from ? { gte: new Date(query.from) } : {}),
     ...(query.to ? { lte: new Date(query.to) } : {}),
   };
-  const entries = await db.timeEntry.findMany({
+  const rows = await db.timeEntry.findMany({
     where: {
       userId: user.id,
       ...(query.taskId ? { taskId: query.taskId } : {}),
       ...(Object.keys(startedAt).length > 0 ? { startedAt } : {}),
     },
     orderBy: { startedAt: "desc" },
-    take: 100,
+    take: 101,
   });
-  return jsonOk({ entries });
+  const { items: entries, hasMore } = withHasMore(rows, 100);
+  return jsonOk({ entries, hasMore });
 });
 
 export const POST = withApi({ auth: true }, async ({ req, user }) => {

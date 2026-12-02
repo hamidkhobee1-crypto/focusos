@@ -28,7 +28,11 @@ export const POST = withApi(
     }
     await writeAudit({ userId: user.id, action: "auth.login", entity: "User", entityId: user.id, ip });
     const res = jsonOk({ user: { id: user.id, email: user.email, name: user.name } });
-    res.cookies.set(env.focus.cookieName, await signSession(user.id), sessionCookieOptions());
+    res.cookies.set(
+      env.focus.cookieName,
+      await signSession(user.id, user.sessionVersion),
+      sessionCookieOptions()
+    );
     return res;
   }
 );

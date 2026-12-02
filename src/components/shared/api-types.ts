@@ -471,6 +471,8 @@ export interface FinanceSummary {
 export interface FinanceListResponse {
   transactions: FinanceTx[];
   summary: FinanceSummary;
+  /** Phase E: true when more transactions exist beyond the latest 200. */
+  hasMore?: boolean;
 }
 
 /* ------------------------------ Risks ------------------------------ */

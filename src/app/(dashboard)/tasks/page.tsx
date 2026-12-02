@@ -80,6 +80,7 @@ function TasksPageInner() {
 
   const [projects, setProjects] = React.useState<Project[]>([]);
   const [tasks, setTasks] = React.useState<Task[]>([]);
+  const [hasMoreTasks, setHasMoreTasks] = React.useState(false);
   const [loading, setLoading] = React.useState(true);
   const [projectIdFilter, setProjectIdFilter] = React.useState(searchParams.get("projectId") ?? "ALL");
   const [statusFilter, setStatusFilter] = React.useState("ALL");
@@ -119,8 +120,9 @@ function TasksPageInner() {
       if (statusFilter !== "ALL") params.set("status", statusFilter);
       if (priorityFilter !== "ALL") params.set("priority", priorityFilter);
       if (q.trim()) params.set("q", q.trim());
-      const data = await api<{ tasks: Task[] }>(`/api/tasks${params.toString() ? `?${params.toString()}` : ""}`);
+      const data = await api<{ tasks: Task[]; hasMore?: boolean }>(`/api/tasks${params.toString() ? `?${params.toString()}` : ""}`);
       setTasks(Array.isArray(data?.tasks) ? data.tasks : []);
+      setHasMoreTasks(data?.hasMore === true);
     } catch (error) {
       toast.error(error instanceof Error ? error.message : "خطای شبکه — دوباره تلاش کنید");
     } finally {
@@ -414,6 +416,12 @@ function TasksPageInner() {
           </div>
         }
       />
+
+      {hasMoreTasks && (
+        <p className="rounded-lg border border-accent/50 bg-accent/10 px-4 py-2 text-sm">
+          بیش از ۳۰۰ وظیفه دارید؛ برای سبک‌ماندن پاسخ فقط موارد اخیر نمایش داده می‌شود و موارد قدیمی‌تر از خروجی پشتیبان (تنظیمات ← پشتیبان‌گیری) در دسترس‌اند.
+        </p>
+      )}
 
       <div className="flex flex-col gap-3">
         <div className="flex flex-wrap items-center gap-2">

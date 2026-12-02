@@ -232,6 +232,12 @@ export default function FinancePage() {
         }
       />
 
+      {data?.hasMore && (
+        <p className="rounded-lg border border-accent/50 bg-accent/10 px-4 py-2 text-sm">
+          بیش از ۲۰۰ تراکنش مطابق فیلتر فعلی دارید؛ برای سبک‌ماندن پاسخ فقط موارد اخیر نمایش داده می‌شود و موارد قدیمی‌تر از خروجی پشتیبان (تنظیمات ← پشتیبان‌گیری) در دسترس‌اند.
+        </p>
+      )}
+
       {/* Strict separation — six independent figures, never merged */}
       <div className="grid grid-cols-2 gap-3 lg:grid-cols-3 xl:grid-cols-6">
         <StatCard label="درآمد بالقوه" value={s ? money(s.potentialRevenue) : "—"} icon={ArrowUpRight} />

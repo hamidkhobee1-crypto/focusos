@@ -175,6 +175,7 @@ function ideaToForm(idea: Idea): IdeaFormState {
 
 export default function IdeasPage() {
   const [ideas, setIdeas] = React.useState<Idea[]>([]);
+  const [hasMoreIdeas, setHasMoreIdeas] = React.useState(false);
   const [loading, setLoading] = React.useState(true);
   const [searchInput, setSearchInput] = React.useState("");
   const q = useDebouncedValue(searchInput, 300);
@@ -219,8 +220,9 @@ export default function IdeasPage() {
       const params = new URLSearchParams();
       if (q.trim()) params.set("q", q.trim());
       if (statusFilter !== "ALL") params.set("status", statusFilter);
-      const data = await api<{ ideas: Idea[] }>(`/api/ideas${params.toString() ? `?${params.toString()}` : ""}`);
+      const data = await api<{ ideas: Idea[]; hasMore?: boolean }>(`/api/ideas${params.toString() ? `?${params.toString()}` : ""}`);
       setIdeas(Array.isArray(data?.ideas) ? data.ideas : []);
+      setHasMoreIdeas(data?.hasMore === true);
     } catch (error) {
       toast.error(error instanceof Error ? error.message : "خطای شبکه — دوباره تلاش کنید");
     } finally {
@@ -575,6 +577,12 @@ export default function IdeasPage() {
           </div>
         }
       />
+
+      {hasMoreIdeas && (
+        <p className="rounded-lg border border-accent/50 bg-accent/10 px-4 py-2 text-sm">
+          در این فهرست بیش از ۲۰۰ ایده هست؛ برای سبک‌ماندن پاسخ فقط موارد اخیر نمایش داده می‌شود و موارد قدیمی‌تر از خروجی پشتیبان (تنظیمات ← پشتیبان‌گیری) در دسترس‌اند.
+        </p>
+      )}
 
       {similarIdeas.length > 0 ? (
         <Card className="border-accent/60">

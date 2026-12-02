@@ -9,6 +9,7 @@
 
 import { z } from "zod";
 import { ApiError, jsonOk, withApi } from "@/lib/api/response";
+import { withHasMore } from "@/lib/api/pagination";
 import { clientIp } from "@/lib/api/origin";
 import { opportunityCreateSchema } from "@/lib/validation/schemas";
 import { writeAudit } from "@/lib/audit";
@@ -22,12 +23,13 @@ const listQuerySchema = z.object({
 export const GET = withApi({ auth: true }, async ({ req, user }) => {
   if (!user) throw new ApiError(401, "UNAUTHORIZED", "برای این عملیات باید وارد شوید.");
   const query = listQuerySchema.parse(Object.fromEntries(req.nextUrl.searchParams));
-  const opportunities = await db.opportunity.findMany({
+  const rows = await db.opportunity.findMany({
     where: { userId: user.id, ...(query.status ? { status: query.status } : {}) },
     orderBy: { updatedAt: "desc" },
-    take: 200,
+    take: 201,
   });
-  return jsonOk({ opportunities, search: { configured: searchConfigured() } });
+  const { items: opportunities, hasMore } = withHasMore(rows, 200);
+  return jsonOk({ opportunities, search: { configured: searchConfigured() }, hasMore });
 });
 
 export const POST = withApi({ auth: true }, async ({ req, user }) => {

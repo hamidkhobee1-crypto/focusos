@@ -12,6 +12,7 @@ import {
   Palette,
   Save,
   Check,
+  ScrollText,
   Settings2,
   Timer,
   UserRound,
@@ -51,6 +52,7 @@ import { currencyLabel, formatDateFa, formatFa } from "@/components/shared/forma
 import { cn } from "@/lib/utils";
 import { THEME_PRESETS, isThemeValue, type ThemeValue } from "@/lib/theme";
 import type { BackupRecord } from "@/components/shared/api-types";
+import type { AuditEventDto } from "@/lib/audit";
 
 const TIMEZONES = [
   "Asia/Tehran",
@@ -64,6 +66,61 @@ const TIMEZONES = [
 ] as const;
 
 const CURRENCIES = ["IRR", "USD", "EUR"] as const;
+
+// Persian labels for known audit actions; unknown actions are shown raw —
+// never fabricated or hidden.
+const AUDIT_ACTION_LABELS: Record<string, string> = {
+  "auth.registered": "ثبت‌نام",
+  "auth.login": "ورود",
+  "auth.login_failed": "تلاش ناموفق برای ورود",
+  "auth.logout": "خروج",
+  "auth.password_changed": "تغییر گذرواژه",
+  "idea.created": "ثبت ایده",
+  "idea.updated": "ویرایش ایده",
+  "idea.deleted": "حذف ایده",
+  "idea.score_updated": "به‌روزرسانی امتیاز ایده",
+  "idea.merged": "ادغام ایده‌ها",
+  "project.created": "ثبت پروژه",
+  "project.updated": "ویرایش پروژه",
+  "project.archived": "بایگانی پروژه",
+  "project.activated": "فعال‌سازی پروژه",
+  "project.paused": "توقف پروژه",
+  "project.research_started": "شروع تحقیق",
+  "task.completed": "تکمیل وظیفه",
+  "task.deleted": "حذف وظیفه",
+  "time_entry.created": "ثبت زمان",
+  "focus.started": "شروع جلسهٔ تمرکز",
+  "focus.stopped": "پایان جلسهٔ تمرکز",
+  "focus.abandoned": "رهاکردن جلسهٔ تمرکز",
+  "planner.generated": "تولید برنامهٔ روزانه",
+  "planner.item_moved": "انتقال مورد برنامه",
+  "planner.reflection": "مرور روز",
+  "planner.rest_day": "روز استراحت",
+  "finance.created": "ثبت تراکنش",
+  "finance.updated": "ویرایش تراکنش",
+  "finance.deleted": "حذف تراکنش",
+  "opportunity.created": "ثبت فرصت",
+  "opportunity.updated": "ویرایش فرصت",
+  "opportunity.deleted": "حذف فرصت",
+  "experiment.created": "ثبت آزمایش",
+  "experiment.updated": "ویرایش آزمایش",
+  "experiment.deleted": "حذف آزمایش",
+  "risk.created": "ثبت ریسک",
+  "risk.updated": "ویرایش ریسک",
+  "risk.deleted": "حذف ریسک",
+  "evidence.created": "ثبت سند و شواهد",
+  "evidence.deleted": "حذف سند",
+  "decision.created": "ثبت تصمیم",
+  "decision.updated": "ارزیابی تصمیم",
+  "decision.deleted": "حذف تصمیم",
+  "weekly_review.saved": "ذخیرهٔ مرور هفتگی",
+  "backup.exported": "دریافت پشتیبان",
+  "backup.restored": "بازیابی پشتیبان",
+};
+
+function auditActionLabel(action: string): string {
+  return AUDIT_ACTION_LABELS[action] ?? action;
+}
 
 async function downloadBlob(res: Response, fallbackName: string) {
   const blob = await res.blob();
@@ -129,6 +186,12 @@ export default function SettingsPage() {
   const [backups, setBackups] = React.useState<BackupRecord[]>([]);
   const [backupsLoading, setBackupsLoading] = React.useState(true);
 
+  // ── Audit trail (Phase E) ──
+  const [auditEvents, setAuditEvents] = React.useState<AuditEventDto[]>([]);
+  const [auditPage, setAuditPage] = React.useState(1);
+  const [auditHasMore, setAuditHasMore] = React.useState(false);
+  const [auditLoading, setAuditLoading] = React.useState(true);
+
   React.useEffect(() => {
     if (user) setName(user.name);
   }, [user]);
@@ -178,6 +241,29 @@ export default function SettingsPage() {
   React.useEffect(() => {
     void loadBackups();
   }, [loadBackups]);
+
+  const loadAudit = React.useCallback(async (page: number) => {
+    setAuditLoading(true);
+    try {
+      const data = await api<{
+        events: AuditEventDto[];
+        page: number;
+        pageSize: number;
+        hasMore: boolean;
+      }>(`/api/audit?page=${page}&pageSize=15`);
+      setAuditEvents((prev) => (page === 1 ? data.events : [...prev, ...data.events]));
+      setAuditPage(data.page);
+      setAuditHasMore(data.hasMore);
+    } catch {
+      if (page === 1) setAuditEvents([]);
+    } finally {
+      setAuditLoading(false);
+    }
+  }, []);
+
+  React.useEffect(() => {
+    void loadAudit(1);
+  }, [loadAudit]);
 
   const saveName = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -721,7 +807,9 @@ export default function SettingsPage() {
             <KeyRound className="size-4" aria-hidden="true" />
             گذرواژه
           </CardTitle>
-          <CardDescription>گذرواژه باید حداقل ۱۰ نویسه و شامل حرف و رقم باشد.</CardDescription>
+          <CardDescription>
+            گذرواژه باید حداقل ۱۰ نویسه و شامل حرف و رقم باشد. با تغییر گذرواژه، همهٔ نشست‌های دستگاه‌های دیگر بلافاصله باطل می‌شوند و نشست همین دستگاه تازه‌سازی می‌شود.
+          </CardDescription>
         </CardHeader>
         <CardContent>
           <form onSubmit={changePassword} className="grid gap-4 sm:grid-cols-3">
@@ -768,6 +856,63 @@ export default function SettingsPage() {
               </Button>
             </div>
           </form>
+        </CardContent>
+      </Card>
+
+      {/* Audit trail (Phase E) — read-only view of the user's own log */}
+      <Card>
+        <CardHeader className="pb-3">
+          <CardTitle className="flex items-center gap-2 text-base">
+            <ScrollText className="size-4" aria-hidden="true" />
+            دفتر رخدادهای امنیتی
+          </CardTitle>
+          <CardDescription>
+            عملیات حساس حساب شما فقط‌خواندنی ثبت می‌شود؛ این فهرست آخرین رخدادهای واقعی است — رخداد ناشناخته با نام خام نمایش داده می‌شود، هرگز ساختگی نمی‌شود.
+          </CardDescription>
+        </CardHeader>
+        <CardContent>
+          {auditLoading && auditEvents.length === 0 ? (
+            <Skeleton className="h-24 w-full" />
+          ) : auditEvents.length === 0 ? (
+            <p className="text-sm text-muted-foreground">هنوز رخدادی ثبت نشده است؛ با کار کردن در سیستم، عملیات حساس این‌جا دیده می‌شود.</p>
+          ) : (
+            <div className="space-y-3">
+              <div className="max-h-96 overflow-y-auto rounded-lg border">
+                <Table>
+                  <TableHeader>
+                    <TableRow>
+                      <TableHead>رخداد</TableHead>
+                      <TableHead>موضوع</TableHead>
+                      <TableHead>زمان</TableHead>
+                    </TableRow>
+                  </TableHeader>
+                  <TableBody>
+                    {auditEvents.map((ev) => (
+                      <TableRow key={ev.id}>
+                        <TableCell className="font-medium">{auditActionLabel(ev.action)}</TableCell>
+                        <TableCell className="text-muted-foreground">{ev.entity ?? "—"}</TableCell>
+                        <TableCell>{formatDateFa(ev.createdAt, settings?.timezone ?? "Asia/Tehran")}</TableCell>
+                      </TableRow>
+                    ))}
+                  </TableBody>
+                </Table>
+              </div>
+              {auditHasMore && (
+                <Button
+                  variant="outline"
+                  onClick={() => void loadAudit(auditPage + 1)}
+                  disabled={auditLoading}
+                  className="w-full"
+                >
+                  {auditLoading ? <Loader2 className="size-4 animate-spin" aria-hidden="true" /> : <ScrollText className="size-4" aria-hidden="true" />}
+                  نمایش رخدادهای قدیمی‌تر
+                </Button>
+              )}
+              <p className="text-xs text-muted-foreground">
+                این دفتر از طریق API قابل ویرایش یا حذف نیست؛ «نمایش رخدادهای قدیمی‌تر» صفحهٔ بعدی واقعی را بارگذاری می‌کند.
+              </p>
+            </div>
+          )}
         </CardContent>
       </Card>
 

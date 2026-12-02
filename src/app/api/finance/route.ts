@@ -7,6 +7,7 @@
 
 import { z } from "zod";
 import { ApiError, jsonOk, withApi } from "@/lib/api/response";
+import { withHasMore } from "@/lib/api/pagination";
 import { clientIp } from "@/lib/api/origin";
 import { financeTxCreateSchema, idString } from "@/lib/validation/schemas";
 import { summarizeFinance } from "@/modules/finance/calc";
@@ -45,13 +46,14 @@ export const GET = withApi({ auth: true }, async ({ req, user }) => {
       amount: t.amount,
     }))
   );
-  const transactions = await db.financialTransaction.findMany({
+  const txRows = await db.financialTransaction.findMany({
     where,
     orderBy: { occurredAt: "desc" },
-    take: 200,
+    take: 201,
   });
+  const { items: transactions, hasMore } = withHasMore(txRows, 200);
 
-  return jsonOk({ transactions, summary });
+  return jsonOk({ transactions, summary, hasMore });
 });
 
 export const POST = withApi({ auth: true }, async ({ req, user }) => {

@@ -2,6 +2,7 @@
 
 import { z } from "zod";
 import { ApiError, jsonOk, withApi } from "@/lib/api/response";
+import { withHasMore } from "@/lib/api/pagination";
 import { idString, taskCreateSchema, taskPriority, taskStatus } from "@/lib/validation/schemas";
 import { db } from "@/lib/db";
 
@@ -28,9 +29,10 @@ export const GET = withApi({ auth: true }, async ({ req, user }) => {
       ...(query.q ? { title: { contains: query.q } } : {}),
     },
     include: { checklist: true, milestone: { select: { title: true } } },
-    take: 300,
+    take: 301,
   });
-  const tasks = [...rows].sort((a, b) => {
+  const { items, hasMore } = withHasMore(rows, 300);
+  const tasks = [...items].sort((a, b) => {
     const pa = PRIORITY_ORDER[a.priority] ?? 99;
     const pb = PRIORITY_ORDER[b.priority] ?? 99;
     if (pa !== pb) return pa - pb;
@@ -38,7 +40,7 @@ export const GET = withApi({ auth: true }, async ({ req, user }) => {
     const dbTime = b.dueDate?.getTime() ?? Number.POSITIVE_INFINITY;
     return da - dbTime;
   });
-  return jsonOk({ tasks });
+  return jsonOk({ tasks, hasMore });
 });
 
 export const POST = withApi({ auth: true }, async ({ req, user }) => {
