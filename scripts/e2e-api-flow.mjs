@@ -41,6 +41,11 @@ function client() {
         body: body === undefined ? undefined : JSON.stringify(body),
         redirect: "manual",
       });
+      if (process.env.DEBUG_RAW) {
+        const clone = res.clone();
+        const text = await clone.text().catch(() => "");
+        console.log(`  [raw] ${method} ${path} → ${res.status} ${text.slice(0, 160)}`);
+      }
       const setCookie = res.headers.get("set-cookie");
       if (setCookie) cookie = setCookie.split(";")[0];
       let json = null;
@@ -211,8 +216,12 @@ async function main() {
   res = await user.req("GET", "/api/audit?page=1&pageSize=15");
   ok("audit list readable", res.status === 200 && Array.isArray(res.json?.data?.events) && res.json.data.events.length >= 1, `events=${res.json?.data?.events?.length}`);
   ok("audit ownership: own actions visible", res.json?.data?.events?.some((e) => e.action === "auth.password_changed" || e.action === "auth.login"), JSON.stringify(res.json?.data?.events?.slice(0, 2)));
+  const anon = client();
+  res = await anon.req("GET", "/api/audit");
+  ok("audit requires session", res.status === 401, `got ${res.status}`);
+  // `other` is authenticated (register auto-signs in) and must see ONLY its own events.
   res = await other.req("GET", "/api/audit");
-  ok("audit requires session", res.status === 401);
+  ok("audit scoped to own events", res.status === 200 && Array.isArray(res.json?.data?.events) && res.json.data.events.length >= 1 && res.json.data.events.every((e) => e.action === "auth.registered" || e.action === "backup.restored"), `actions=${res.json?.data?.events?.map((e) => e.action).join(",")}`);
   res = await user.req("GET", "/api/ideas");
   ok("list envelope carries honest hasMore", res.status === 200 && res.json?.data?.hasMore === false, `hasMore=${res.json?.data?.hasMore}`);
 
