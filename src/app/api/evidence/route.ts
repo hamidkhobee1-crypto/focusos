@@ -4,13 +4,16 @@ import { z } from "zod";
 import { ApiError, jsonOk, withApi } from "@/lib/api/response";
 import { withHasMore, pageQuery, pagedParams, pagedResult } from "@/lib/api/pagination";
 import { clientIp } from "@/lib/api/origin";
-import { evidenceCreateSchema, idString } from "@/lib/validation/schemas";
+import { evidenceCreateSchema, evidenceType, idString } from "@/lib/validation/schemas";
 import { writeAudit } from "@/lib/audit";
 import { db } from "@/lib/db";
 
 const listQuerySchema = z.object({
   projectId: idString.optional(),
   taskId: idString.optional(),
+  // Phase G: server-side type filter — the pager pages through the filtered
+  // set, consistent with the other main lists (tasks pattern).
+  type: evidenceType.optional(),
   ...pageQuery,
 });
 
@@ -18,22 +21,26 @@ export const GET = withApi({ auth: true }, async ({ req, user }) => {
   if (!user) throw new ApiError(401, "UNAUTHORIZED", "برای این عملیات باید وارد سیستم شوید.");
   const query = listQuerySchema.parse(Object.fromEntries(req.nextUrl.searchParams));
   const paging = pagedParams(query);
+  const where = {
+    userId: user.id,
+    ...(query.projectId ? { projectId: query.projectId } : {}),
+    ...(query.taskId ? { taskId: query.taskId } : {}),
+    ...(query.type ? { type: query.type } : {}),
+  };
   const rows = await db.evidence.findMany({
-    where: {
-      userId: user.id,
-      ...(query.projectId ? { projectId: query.projectId } : {}),
-      ...(query.taskId ? { taskId: query.taskId } : {}),
-    },
+    where,
     orderBy: { createdAt: "desc" },
     skip: paging?.skip,
     take: paging ? paging.take : 101,
   });
+  // Phase G: honest total over ALL matching rows (finance six-way rule).
+  const stats = { total: await db.evidence.count({ where }) };
   if (paging) {
     const { items: evidence, page, pageSize, hasMore } = pagedResult(rows, paging);
-    return jsonOk({ evidence, hasMore, page, pageSize });
+    return jsonOk({ evidence, hasMore, page, pageSize, stats });
   }
   const { items: evidence, hasMore } = withHasMore(rows, 100);
-  return jsonOk({ evidence, hasMore });
+  return jsonOk({ evidence, hasMore, stats });
 });
 
 export const POST = withApi({ auth: true }, async ({ req, user }) => {

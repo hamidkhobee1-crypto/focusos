@@ -8,7 +8,7 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { ZodError } from "zod";
 import { ApiError } from "@/lib/api/api-error";
-import { checkRateLimit } from "@/lib/api/rate-limit";
+import { enforceRateLimit } from "@/lib/api/rate-limit";
 import { assertSameOrigin, clientIp } from "@/lib/api/origin";
 import { getSessionUser, type SessionUser } from "@/lib/auth/guards";
 
@@ -52,7 +52,9 @@ export function withApi<P = Record<string, string>>(
       }
       if (opts.rateLimit) {
         const ip = clientIp(req);
-        const res = checkRateLimit(
+        // Phase G: L1 in-memory fast path + L2 durable Turso counter — the
+        // limit is now uniform across runtime isolates (Phase F finding).
+        const res = await enforceRateLimit(
           `${opts.rateLimit.key}:${ip}`,
           opts.rateLimit.max,
           opts.rateLimit.windowMs

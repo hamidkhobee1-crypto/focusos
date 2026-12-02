@@ -11,7 +11,8 @@
  * logout -> re-login -> persistence -> IDOR isolation.
  * Phase E adds audit trail + session revocation checks; Phase F adds real
  * list pagination checks (paged envelope, honest hasMore, default envelope
- * unchanged, finance summary over ALL rows even when paged).
+ * unchanged, finance summary over ALL rows even when paged); Phase G adds
+ * durable rate limiting + pagers/stats on the remaining lists.
  */
 
 const BASE = process.env.BASE_URL ?? "http://127.0.0.1:3100";
@@ -261,6 +262,52 @@ async function main() {
   ok("ideas paged envelope + hasMore", res.json?.data?.page === 1 && res.json?.data?.ideas?.length === 1);
   res = await user.req("GET", `/api/ideas?page=1&pageSize=50&q=${encodeURIComponent("برنامه‌نویسی")}`);
   ok("ideas paged q filter matches the seeded idea", res.json?.data?.ideas?.length === 1 && res.json?.data?.ideas?.[0]?.id === ideaId);
+
+  // 11c) Phase G — pagers + honest stats on the remaining lists
+  res = await user.req("POST", "/api/experiments", {
+    title: "آزمایش پیش‌فروش", hypothesis: "۱۰ نفر پیش‌خرید می‌کنند", method: "لندینگ ساده",
+    metricTarget: "۱۰ پیش‌خرید", status: "RUNNING", projectId: projectB,
+  });
+  ok("experiment created", res.status === 200, `got ${res.status}`);
+  res = await user.req("GET", "/api/experiments?page=1&pageSize=1");
+  ok(
+    "experiments paged envelope + stats over ALL rows even with pageSize=1",
+    res.json?.data?.page === 1 && res.json?.data?.experiments?.length === 1 &&
+    typeof res.json?.data?.stats?.running === "number" && res.json?.data?.stats?.running >= 1,
+    JSON.stringify(res.json?.data?.stats)
+  );
+  res = await user.req("POST", "/api/evidence", {
+    type: "LINK", title: "لندینگ پیش‌فروش", url: "https://example.com/landing",
+  });
+  ok("evidence created", res.status === 200, `got ${res.status}`);
+  res = await user.req("GET", "/api/evidence?page=1&pageSize=1&type=NOTE");
+  ok(
+    "evidence paged type filter: zero rows, stats still honest",
+    res.json?.data?.evidence?.length === 0 && res.json?.data?.stats?.total === 0,
+    JSON.stringify(res.json?.data?.stats)
+  );
+  res = await user.req("GET", "/api/evidence?page=1&pageSize=1&type=LINK");
+  ok(
+    "evidence paged type filter matches the seeded link",
+    res.json?.data?.evidence?.length === 1 && res.json?.data?.stats?.total === 1
+  );
+  res = await user.req("GET", "/api/decisions?page=1&pageSize=50");
+  ok(
+    "decisions paged envelope + stats present",
+    res.json?.data?.page === 1 && typeof res.json?.data?.stats?.open === "number"
+  );
+  res = await user.req("GET", "/api/risks?page=1&pageSize=50");
+  ok(
+    "risks paged envelope + stats present (empty but never fabricated)",
+    res.json?.data?.page === 1 && res.json?.data?.risks?.length === 0 &&
+    res.json?.data?.stats?.open === 0 && res.json?.data?.stats?.monitoring === 0
+  );
+  res = await user.req("GET", "/api/opportunities?page=1&pageSize=50");
+  ok(
+    "opportunities paged envelope + honest hasMore",
+    res.json?.data?.page === 1 && res.json?.data?.opportunities?.length === 0 &&
+    res.json?.data?.hasMore === false
+  );
 
   // 12) security headers on a page response
   const page = await fetch(`${BASE}/login`, { headers: { Origin: ORIGIN } });

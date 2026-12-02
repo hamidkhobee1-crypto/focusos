@@ -35,6 +35,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { ConfirmDialog } from "@/components/shared/confirm-dialog";
 import { EmptyState } from "@/components/shared/empty-state";
 import { PageHeader } from "@/components/shared/page-header";
+import { Pager, type PagerInfo } from "@/components/shared/pager";
 import { api } from "@/components/shared/api-client";
 import { formatDateTimeFa } from "@/components/shared/format";
 import type { ProjectsListResponse } from "@/components/shared/api-types";
@@ -73,6 +74,10 @@ export default function EvidencePage() {
   const [projects, setProjects] = React.useState<{ id: string; title: string }[]>([]);
   const [loading, setLoading] = React.useState(true);
   const [filterType, setFilterType] = React.useState("ALL");
+  // Phase G: real pagination — the pager pages through the server-filtered set.
+  const [page, setPage] = React.useState(1);
+  const [pagerInfo, setPagerInfo] = React.useState<PagerInfo | null>(null);
+  const [stats, setStats] = React.useState<{ total: number } | null>(null);
   const [formOpen, setFormOpen] = React.useState(false);
   const [busy, setBusy] = React.useState(false);
   const [deleteTarget, setDeleteTarget] = React.useState<EvidenceItem | null>(null);
@@ -81,14 +86,37 @@ export default function EvidencePage() {
   const load = React.useCallback(async () => {
     setLoading(true);
     try {
-      const res = await api<{ evidence: EvidenceItem[] }>("/api/evidence");
+      const params = new URLSearchParams();
+      if (filterType !== "ALL") params.set("type", filterType);
+      // Phase G: the UI always requests a page so older records stay reachable.
+      params.set("page", String(page));
+      params.set("pageSize", "50");
+      const res = await api<{ evidence: EvidenceItem[]; hasMore?: boolean; page?: number; pageSize?: number; stats?: { total: number } }>(
+        `/api/evidence?${params.toString()}`
+      );
       setItems(res.evidence);
+      setStats(res.stats ?? null);
+      setPagerInfo(
+        typeof res.page === "number"
+          ? {
+              page: res.page,
+              pageSize: typeof res.pageSize === "number" ? res.pageSize : 50,
+              hasMore: res.hasMore === true,
+            }
+          : null
+      );
     } catch (error) {
       toast.error(error instanceof Error ? error.message : "خطای شبکه — دوباره تلاش کنید");
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [filterType, page]);
+
+  // Filter changes always jump back to page 1 — the pager never hides on a
+  // page that no longer matches the active filter.
+  React.useEffect(() => {
+    setPage(1);
+  }, [filterType]);
 
   React.useEffect(() => {
     void load();
@@ -135,7 +163,7 @@ export default function EvidencePage() {
     await load();
   };
 
-  const visible = (items ?? []).filter((e) => filterType === "ALL" || e.type === filterType);
+  const visible = items ?? [];
   const projectTitle = (id: string | null) =>
     id ? (projects.find((p) => p.id === id)?.title ?? "—") : "—";
 
@@ -172,7 +200,7 @@ export default function EvidencePage() {
             ))}
           </SelectContent>
         </Select>
-        {items ? <span className="text-xs text-muted-foreground">{items.length} مدرک</span> : null}
+        {stats ? <span className="text-xs text-muted-foreground">{stats.total} مدرک</span> : null}
       </div>
 
       {loading && !items ? (
@@ -242,6 +270,8 @@ export default function EvidencePage() {
           ))}
         </div>
       )}
+
+      {pagerInfo ? <Pager info={pagerInfo} onPage={setPage} disabled={loading} /> : null}
 
       {/* Create dialog */}
       <Dialog open={formOpen} onOpenChange={setFormOpen}>

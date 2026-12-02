@@ -35,6 +35,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { ConfirmDialog } from "@/components/shared/confirm-dialog";
 import { EmptyState } from "@/components/shared/empty-state";
 import { PageHeader } from "@/components/shared/page-header";
+import { Pager, type PagerInfo } from "@/components/shared/pager";
 import { api } from "@/components/shared/api-client";
 import { formatDateFa } from "@/components/shared/format";
 import type { Experiment, ProjectsListResponse } from "@/components/shared/api-types";
@@ -74,6 +75,10 @@ export default function ExperimentsPage() {
   const [projects, setProjects] = React.useState<{ id: string; title: string }[]>([]);
   const [loading, setLoading] = React.useState(true);
   const [filterStatus, setFilterStatus] = React.useState("ALL");
+  // Phase G: real pagination — the pager pages through the server-filtered set.
+  const [page, setPage] = React.useState(1);
+  const [pagerInfo, setPagerInfo] = React.useState<PagerInfo | null>(null);
+  const [stats, setStats] = React.useState<{ confirmed: number; rejected: number; running: number } | null>(null);
   const [formOpen, setFormOpen] = React.useState(false);
   const [editing, setEditing] = React.useState<Experiment | null>(null);
   const [busy, setBusy] = React.useState(false);
@@ -83,14 +88,37 @@ export default function ExperimentsPage() {
   const load = React.useCallback(async () => {
     setLoading(true);
     try {
-      const res = await api<{ experiments: Experiment[] }>("/api/experiments");
+      const params = new URLSearchParams();
+      if (filterStatus !== "ALL") params.set("status", filterStatus);
+      // Phase G: the UI always requests a page so older records stay reachable.
+      params.set("page", String(page));
+      params.set("pageSize", "50");
+      const res = await api<{ experiments: Experiment[]; hasMore?: boolean; page?: number; pageSize?: number; stats?: { confirmed: number; rejected: number; running: number } }>(
+        `/api/experiments?${params.toString()}`
+      );
       setExperiments(res.experiments);
+      setStats(res.stats ?? null);
+      setPagerInfo(
+        typeof res.page === "number"
+          ? {
+              page: res.page,
+              pageSize: typeof res.pageSize === "number" ? res.pageSize : 50,
+              hasMore: res.hasMore === true,
+            }
+          : null
+      );
     } catch (error) {
       toast.error(error instanceof Error ? error.message : "خطای شبکه — دوباره تلاش کنید");
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [filterStatus, page]);
+
+  // Filter changes always jump back to page 1 — the pager never hides on a
+  // page that no longer matches the active filter.
+  React.useEffect(() => {
+    setPage(1);
+  }, [filterStatus]);
 
   React.useEffect(() => {
     void load();
@@ -163,9 +191,7 @@ export default function ExperimentsPage() {
     await load();
   };
 
-  const visible = (experiments ?? []).filter(
-    (e) => filterStatus === "ALL" || e.status === filterStatus
-  );
+  const visible = experiments ?? [];
   const projectTitle = (id: string | null) =>
     id ? (projects.find((p) => p.id === id)?.title ?? "—") : "—";
 
@@ -202,11 +228,9 @@ export default function ExperimentsPage() {
             ))}
           </SelectContent>
         </Select>
-        {experiments ? (
+        {stats ? (
           <span className="text-xs text-muted-foreground">
-            {(experiments ?? []).filter((e) => e.result === "CONFIRMED").length} تأییدشده ·{" "}
-            {(experiments ?? []).filter((e) => e.result === "REJECTED").length} ردشده ·{" "}
-            {(experiments ?? []).filter((e) => e.status === "RUNNING").length} در جریان
+            {stats.confirmed} تأییدشده · {stats.rejected} ردشده · {stats.running} در جریان
           </span>
         ) : null}
       </div>
@@ -294,6 +318,8 @@ export default function ExperimentsPage() {
           ))}
         </div>
       )}
+
+      {pagerInfo ? <Pager info={pagerInfo} onPage={setPage} disabled={loading} /> : null}
 
       {/* Create / edit dialog */}
       <Dialog open={formOpen} onOpenChange={setFormOpen}>

@@ -43,6 +43,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { ConfirmDialog } from "@/components/shared/confirm-dialog";
 import { EmptyState } from "@/components/shared/empty-state";
 import { PageHeader } from "@/components/shared/page-header";
+import { Pager, type PagerInfo } from "@/components/shared/pager";
 import { api } from "@/components/shared/api-client";
 import { formatDateTimeFa } from "@/components/shared/format";
 import type { ProjectsListResponse, Risk } from "@/components/shared/api-types";
@@ -77,6 +78,10 @@ export default function RisksPage() {
   const [projects, setProjects] = React.useState<{ id: string; title: string }[]>([]);
   const [loading, setLoading] = React.useState(true);
   const [filterStatus, setFilterStatus] = React.useState("ALL");
+  // Phase G: real pagination — the pager pages through the server-filtered set.
+  const [page, setPage] = React.useState(1);
+  const [pagerInfo, setPagerInfo] = React.useState<PagerInfo | null>(null);
+  const [stats, setStats] = React.useState<{ open: number; monitoring: number } | null>(null);
   const [formOpen, setFormOpen] = React.useState(false);
   const [editing, setEditing] = React.useState<Risk | null>(null);
   const [busy, setBusy] = React.useState(false);
@@ -86,14 +91,37 @@ export default function RisksPage() {
   const load = React.useCallback(async () => {
     setLoading(true);
     try {
-      const res = await api<{ risks: Risk[] }>("/api/risks");
+      const params = new URLSearchParams();
+      if (filterStatus !== "ALL") params.set("status", filterStatus);
+      // Phase G: the UI always requests a page so older records stay reachable.
+      params.set("page", String(page));
+      params.set("pageSize", "50");
+      const res = await api<{ risks: Risk[]; hasMore?: boolean; page?: number; pageSize?: number; stats?: { open: number; monitoring: number } }>(
+        `/api/risks?${params.toString()}`
+      );
       setRisks(res.risks);
+      setStats(res.stats ?? null);
+      setPagerInfo(
+        typeof res.page === "number"
+          ? {
+              page: res.page,
+              pageSize: typeof res.pageSize === "number" ? res.pageSize : 50,
+              hasMore: res.hasMore === true,
+            }
+          : null
+      );
     } catch (error) {
       toast.error(error instanceof Error ? error.message : "خطای شبکه — دوباره تلاش کنید");
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [filterStatus, page]);
+
+  // Filter changes always jump back to page 1 — the pager never hides on a
+  // page that no longer matches the active filter.
+  React.useEffect(() => {
+    setPage(1);
+  }, [filterStatus]);
 
   React.useEffect(() => {
     void load();
@@ -175,7 +203,7 @@ export default function RisksPage() {
     await load();
   };
 
-  const visible = (risks ?? []).filter((r) => filterStatus === "ALL" || r.status === filterStatus);
+  const visible = risks ?? [];
   const severity = (r: Risk) => r.probability * r.impact;
   const severityTone = (v: number) => (v >= 15 ? "destructive" : v >= 8 ? "outline" : "secondary");
   const projectTitle = (id: string | null) =>
@@ -213,10 +241,9 @@ export default function RisksPage() {
             <SelectItem value="CLOSED">بسته</SelectItem>
           </SelectContent>
         </Select>
-        {risks ? (
+        {stats ? (
           <span className="text-xs text-muted-foreground">
-            {(risks ?? []).filter((r) => r.status === "OPEN").length} باز ·{" "}
-            {(risks ?? []).filter((r) => r.status === "MONITORING").length} در پایش
+            {stats.open} باز · {stats.monitoring} در پایش
           </span>
         ) : null}
       </div>
@@ -320,6 +347,8 @@ export default function RisksPage() {
           ))}
         </div>
       )}
+
+      {pagerInfo ? <Pager info={pagerInfo} onPage={setPage} disabled={loading} /> : null}
 
       {/* Create / edit dialog */}
       <Dialog open={formOpen} onOpenChange={setFormOpen}>

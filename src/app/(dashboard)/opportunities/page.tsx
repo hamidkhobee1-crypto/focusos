@@ -28,6 +28,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { ConfirmDialog } from "@/components/shared/confirm-dialog";
 import { EmptyState } from "@/components/shared/empty-state";
 import { PageHeader } from "@/components/shared/page-header";
+import { Pager, type PagerInfo } from "@/components/shared/pager";
 import { api } from "@/components/shared/api-client";
 import { formatDateTimeFa } from "@/components/shared/format";
 import type { Idea } from "@/components/shared/api-types";
@@ -161,6 +162,9 @@ export default function OpportunitiesPage() {
   const [ideas, setIdeas] = React.useState<Idea[]>([]);
   const [loading, setLoading] = React.useState(true);
   const [statusFilter, setStatusFilter] = React.useState<string>("ALL");
+  // Phase G: real pagination — the pager pages through the server-filtered set.
+  const [page, setPage] = React.useState(1);
+  const [pagerInfo, setPagerInfo] = React.useState<PagerInfo | null>(null);
   const [formOpen, setFormOpen] = React.useState(false);
   const [editingId, setEditingId] = React.useState<string | null>(null);
   const [form, setForm] = React.useState<OpportunityForm>(emptyForm);
@@ -177,20 +181,38 @@ export default function OpportunitiesPage() {
     try {
       const params = new URLSearchParams();
       if (statusFilter !== "ALL") params.set("status", statusFilter);
+      // Phase G: the UI always requests a page so older records stay reachable.
+      params.set("page", String(page));
+      params.set("pageSize", "50");
       const [opp, ideaRes] = await Promise.all([
-        api<{ opportunities: Opportunity[]; search?: { configured?: boolean } }>(
-          `/api/opportunities${params.toString() ? `?${params.toString()}` : ""}`
+        api<{ opportunities: Opportunity[]; search?: { configured?: boolean }; hasMore?: boolean; page?: number; pageSize?: number }>(
+          `/api/opportunities?${params.toString()}`
         ),
         api<{ ideas: Idea[] }>("/api/ideas"),
       ]);
       setItems(Array.isArray(opp?.opportunities) ? opp.opportunities : []);
       setIdeas(Array.isArray(ideaRes?.ideas) ? ideaRes.ideas : []);
       setSearchConfigured(typeof opp?.search?.configured === "boolean" ? opp.search.configured : null);
+      setPagerInfo(
+        typeof opp?.page === "number"
+          ? {
+              page: opp.page,
+              pageSize: typeof opp.pageSize === "number" ? opp.pageSize : 50,
+              hasMore: opp?.hasMore === true,
+            }
+          : null
+      );
     } catch (error) {
       toast.error(error instanceof Error ? error.message : "خطای شبکه — دوباره تلاش کنید");
     } finally {
       setLoading(false);
     }
+  }, [statusFilter, page]);
+
+  // Filter changes always jump back to page 1 — the pager never hides on a
+  // page that no longer matches the active filter.
+  React.useEffect(() => {
+    setPage(1);
   }, [statusFilter]);
 
   React.useEffect(() => {
@@ -497,6 +519,8 @@ export default function OpportunitiesPage() {
           })}
         </ul>
       )}
+
+      {pagerInfo ? <Pager info={pagerInfo} onPage={setPage} disabled={loading} /> : null}
 
       {/* Create / edit dialog */}
       <Dialog open={formOpen} onOpenChange={setFormOpen}>

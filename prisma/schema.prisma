@@ -621,3 +621,14 @@ model WeeklyReview {
 
   @@unique([userId, weekStart])
 }
+
+// Phase G: durable cross-isolate rate-limit counter. One fixed-window bucket
+// per `${name}:${ip}` key — every runtime isolate increments the SAME row, so
+// the limit is truly uniform (the per-isolate in-memory window remains as the
+// fast path and honest fallback when the durable counter is unreachable).
+model RateLimitWindow {
+  key         String   @id
+  windowStart Int // epoch ms — start of the fixed window this bucket covers
+  count       Int      @default(0)
+  updatedAt   DateTime @updatedAt
+}

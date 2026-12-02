@@ -35,6 +35,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { ConfirmDialog } from "@/components/shared/confirm-dialog";
 import { EmptyState } from "@/components/shared/empty-state";
 import { PageHeader } from "@/components/shared/page-header";
+import { Pager, type PagerInfo } from "@/components/shared/pager";
 import { api } from "@/components/shared/api-client";
 import { formatDateFa } from "@/components/shared/format";
 import type { Decision, ProjectsListResponse } from "@/components/shared/api-types";
@@ -64,6 +65,10 @@ export default function DecisionsPage() {
   const [projects, setProjects] = React.useState<{ id: string; title: string }[]>([]);
   const [loading, setLoading] = React.useState(true);
   const [filterStatus, setFilterStatus] = React.useState("ALL");
+  // Phase G: real pagination — the pager pages through the server-filtered set.
+  const [page, setPage] = React.useState(1);
+  const [pagerInfo, setPagerInfo] = React.useState<PagerInfo | null>(null);
+  const [stats, setStats] = React.useState<{ open: number } | null>(null);
   const [formOpen, setFormOpen] = React.useState(false);
   const [busy, setBusy] = React.useState(false);
   const [deleteTarget, setDeleteTarget] = React.useState<Decision | null>(null);
@@ -74,14 +79,37 @@ export default function DecisionsPage() {
   const load = React.useCallback(async () => {
     setLoading(true);
     try {
-      const res = await api<{ decisions: Decision[] }>("/api/decisions");
+      const params = new URLSearchParams();
+      if (filterStatus !== "ALL") params.set("status", filterStatus);
+      // Phase G: the UI always requests a page so older records stay reachable.
+      params.set("page", String(page));
+      params.set("pageSize", "50");
+      const res = await api<{ decisions: Decision[]; hasMore?: boolean; page?: number; pageSize?: number; stats?: { open: number } }>(
+        `/api/decisions?${params.toString()}`
+      );
       setDecisions(res.decisions);
+      setStats(res.stats ?? null);
+      setPagerInfo(
+        typeof res.page === "number"
+          ? {
+              page: res.page,
+              pageSize: typeof res.pageSize === "number" ? res.pageSize : 50,
+              hasMore: res.hasMore === true,
+            }
+          : null
+      );
     } catch (error) {
       toast.error(error instanceof Error ? error.message : "خطای شبکه — دوباره تلاش کنید");
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [filterStatus, page]);
+
+  // Filter changes always jump back to page 1 — the pager never hides on a
+  // page that no longer matches the active filter.
+  React.useEffect(() => {
+    setPage(1);
+  }, [filterStatus]);
 
   React.useEffect(() => {
     void load();
@@ -154,9 +182,7 @@ export default function DecisionsPage() {
     await load();
   };
 
-  const visible = (decisions ?? []).filter(
-    (d) => filterStatus === "ALL" || d.status === filterStatus
-  );
+  const visible = decisions ?? [];
   const projectTitle = (id: string | null) =>
     id ? (projects.find((p) => p.id === id)?.title ?? "—") : "—";
 
@@ -190,9 +216,9 @@ export default function DecisionsPage() {
             <SelectItem value="EVALUATED">ارزیابی‌شده</SelectItem>
           </SelectContent>
         </Select>
-        {decisions ? (
+        {stats ? (
           <span className="text-xs text-muted-foreground">
-            {(decisions ?? []).filter((d) => d.status === "OPEN").length} در انتظار ارزیابی
+            {stats.open} در انتظار ارزیابی
           </span>
         ) : null}
       </div>
@@ -293,6 +319,8 @@ export default function DecisionsPage() {
           ))}
         </div>
       )}
+
+      {pagerInfo ? <Pager info={pagerInfo} onPage={setPage} disabled={loading} /> : null}
 
       {/* Create dialog */}
       <Dialog open={formOpen} onOpenChange={setFormOpen}>

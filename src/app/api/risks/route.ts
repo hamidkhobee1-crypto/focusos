@@ -18,22 +18,29 @@ export const GET = withApi({ auth: true }, async ({ req, user }) => {
   if (!user) throw new ApiError(401, "UNAUTHORIZED", "برای این عملیات باید وارد سیستم شوید.");
   const query = listQuerySchema.parse(Object.fromEntries(req.nextUrl.searchParams));
   const paging = pagedParams(query);
+  const where = {
+    userId: user.id,
+    ...(query.projectId ? { projectId: query.projectId } : {}),
+    ...(query.status ? { status: query.status } : {}),
+  };
   const rows = await db.risk.findMany({
-    where: {
-      userId: user.id,
-      ...(query.projectId ? { projectId: query.projectId } : {}),
-      ...(query.status ? { status: query.status } : {}),
-    },
+    where,
     orderBy: [{ updatedAt: "desc" }],
     skip: paging?.skip,
     take: paging ? paging.take : 201,
   });
+  // Phase G: honest summary over ALL matching rows (finance six-way rule).
+  const allRows = await db.risk.findMany({ where, select: { status: true } });
+  const stats = {
+    open: allRows.filter((r) => r.status === "OPEN").length,
+    monitoring: allRows.filter((r) => r.status === "MONITORING").length,
+  };
   if (paging) {
     const { items: risks, page, pageSize, hasMore } = pagedResult(rows, paging);
-    return jsonOk({ risks, hasMore, page, pageSize });
+    return jsonOk({ risks, hasMore, page, pageSize, stats });
   }
   const { items: risks, hasMore } = withHasMore(rows, 200);
-  return jsonOk({ risks, hasMore });
+  return jsonOk({ risks, hasMore, stats });
 });
 
 export const POST = withApi({ auth: true }, async ({ req, user }) => {

@@ -20,22 +20,28 @@ export const GET = withApi({ auth: true }, async ({ req, user }) => {
   if (!user) throw new ApiError(401, "UNAUTHORIZED", "برای این عملیات باید وارد سیستم شوید.");
   const query = listQuerySchema.parse(Object.fromEntries(req.nextUrl.searchParams));
   const paging = pagedParams(query);
+  const where = {
+    userId: user.id,
+    ...(query.projectId ? { projectId: query.projectId } : {}),
+    ...(query.status ? { status: query.status } : {}),
+  };
   const rows = await db.decision.findMany({
-    where: {
-      userId: user.id,
-      ...(query.projectId ? { projectId: query.projectId } : {}),
-      ...(query.status ? { status: query.status } : {}),
-    },
+    where,
     orderBy: { createdAt: "desc" },
     skip: paging?.skip,
     take: paging ? paging.take : 201,
   });
+  // Phase G: honest summary over ALL matching rows (finance six-way rule).
+  const allRows = await db.decision.findMany({ where, select: { status: true } });
+  const stats = {
+    open: allRows.filter((d) => d.status === "OPEN").length,
+  };
   if (paging) {
     const { items: decisions, page, pageSize, hasMore } = pagedResult(rows, paging);
-    return jsonOk({ decisions, hasMore, page, pageSize });
+    return jsonOk({ decisions, hasMore, page, pageSize, stats });
   }
   const { items: decisions, hasMore } = withHasMore(rows, 200);
-  return jsonOk({ decisions, hasMore });
+  return jsonOk({ decisions, hasMore, stats });
 });
 
 export const POST = withApi({ auth: true }, async ({ req, user }) => {

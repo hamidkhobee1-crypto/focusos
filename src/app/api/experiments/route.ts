@@ -23,22 +23,31 @@ export const GET = withApi({ auth: true }, async ({ req, user }) => {
   if (!user) throw new ApiError(401, "UNAUTHORIZED", "برای این عملیات باید وارد سیستم شوید.");
   const query = listQuerySchema.parse(Object.fromEntries(req.nextUrl.searchParams));
   const paging = pagedParams(query);
+  const where = {
+    userId: user.id,
+    ...(query.projectId ? { projectId: query.projectId } : {}),
+    ...(query.status ? { status: query.status } : {}),
+  };
   const rows = await db.experiment.findMany({
-    where: {
-      userId: user.id,
-      ...(query.projectId ? { projectId: query.projectId } : {}),
-      ...(query.status ? { status: query.status } : {}),
-    },
+    where,
     orderBy: { updatedAt: "desc" },
     skip: paging?.skip,
     take: paging ? paging.take : 201,
   });
+  // Phase G: honest summary over ALL matching rows — mirrors the finance
+  // six-way rule: a paged page never invents page-local totals.
+  const allRows = await db.experiment.findMany({ where, select: { status: true, result: true } });
+  const stats = {
+    confirmed: allRows.filter((r) => r.result === "CONFIRMED").length,
+    rejected: allRows.filter((r) => r.result === "REJECTED").length,
+    running: allRows.filter((r) => r.status === "RUNNING").length,
+  };
   if (paging) {
     const { items: experiments, page, pageSize, hasMore } = pagedResult(rows, paging);
-    return jsonOk({ experiments, hasMore, page, pageSize });
+    return jsonOk({ experiments, hasMore, page, pageSize, stats });
   }
   const { items: experiments, hasMore } = withHasMore(rows, 200);
-  return jsonOk({ experiments, hasMore });
+  return jsonOk({ experiments, hasMore, stats });
 });
 
 export const POST = withApi({ auth: true }, async ({ req, user }) => {
