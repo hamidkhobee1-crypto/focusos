@@ -13,6 +13,12 @@
  * list pagination checks (paged envelope, honest hasMore, default envelope
  * unchanged, finance summary over ALL rows even when paged); Phase G adds
  * durable rate limiting + pagers/stats on the remaining lists.
+ *
+ * OPERATIONAL NOTE (Phase G): the durable limiter now REALLY enforces
+ * (live-proven: register max 8/hour/IP fired a 429 at exactly the 9th
+ * attempt). This script registers 2 accounts per run — space consecutive
+ * runs accordingly or later runs will 429 on register by design, not by
+ * defect.
  */
 
 const BASE = process.env.BASE_URL ?? "http://127.0.0.1:3100";
