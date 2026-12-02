@@ -15,9 +15,10 @@ describe("buildHealthResponse", () => {
       ok: boolean;
       service: string;
       db: string;
+      rateLimitTable: string;
       checkedAt: string;
     };
-    expect(body).toMatchObject({ ok: true, service: "focusos", db: "ok" });
+    expect(body).toMatchObject({ ok: true, service: "focusos", db: "ok", rateLimitTable: "ok" });
     expect(Number.isNaN(new Date(body.checkedAt).getTime())).toBe(false);
     // No emails / user identifiers in the payload.
     expect(JSON.stringify(body)).not.toContain("@");
@@ -28,6 +29,7 @@ describe("buildHealthResponse", () => {
       $queryRaw: async () => {
         throw new Error("db down");
       },
+      rateLimitWindow: { count: async () => 0 },
     };
     const res = await buildHealthResponse(failing);
     expect(res.status).toBe(503);
@@ -35,5 +37,21 @@ describe("buildHealthResponse", () => {
     expect(body.ok).toBe(false);
     expect(body.db).toBe("error");
     expect(Number.isNaN(new Date(body.checkedAt).getTime())).toBe(false);
+  });
+
+  it("rateLimitTable reads error when the durable counter substrate fails but db works", async () => {
+    const partial: HealthProbe = {
+      $queryRaw: async () => [],
+      rateLimitWindow: {
+        count: async () => {
+          throw new Error("table missing");
+        },
+      },
+    };
+    const res = await buildHealthResponse(partial);
+    expect(res.status).toBe(200);
+    const body = (await res.json()) as { ok: boolean; db: string; rateLimitTable: string };
+    expect(body.db).toBe("ok");
+    expect(body.rateLimitTable).toBe("error");
   });
 });
