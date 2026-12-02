@@ -43,6 +43,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { ConfirmDialog } from "@/components/shared/confirm-dialog";
 import { EmptyState } from "@/components/shared/empty-state";
 import { PageHeader } from "@/components/shared/page-header";
+import { Pager, type PagerInfo } from "@/components/shared/pager";
 import { StatCard } from "@/components/shared/stat-card";
 import { api } from "@/components/shared/api-client";
 import { currencyLabel, formatDateTimeFa, formatFa } from "@/components/shared/format";
@@ -60,6 +61,8 @@ export default function FinancePage() {
   const [filterType, setFilterType] = React.useState("ALL");
   const [filterStatus, setFilterStatus] = React.useState("ALL");
   const [filterKind, setFilterKind] = React.useState("ALL");
+  const [financePage, setFinancePage] = React.useState(1);
+  const [financePager, setFinancePager] = React.useState<PagerInfo | null>(null);
   const [editTarget, setEditTarget] = React.useState<FinanceTx | null>(null);
   const [settleTarget, setSettleTarget] = React.useState<FinanceTx | null>(null);
   const [formOpen, setFormOpen] = React.useState(false);
@@ -78,34 +81,50 @@ export default function FinancePage() {
 
   const money = (n: number) => `${formatFa(n)} ${currencyLabel(currency)}`;
 
-  const load = React.useCallback(async () => {
-    setLoading(true);
-    try {
-      const res = await api<FinanceListResponse>("/api/finance");
-      setData(res);
-    } catch (error) {
-      toast.error(error instanceof Error ? error.message : "خطای شبکه — دوباره تلاش کنید");
-    } finally {
-      setLoading(false);
-    }
-  }, []);
-
-  React.useEffect(() => {
-    void load();
-    void api<ProjectsListResponse>("/api/projects")
-      .then((res) =>
-        setProjects((res.projects ?? []).map((p) => ({ id: p.id, title: p.title })))
-      )
-      .catch(() => setProjects([]));
-  }, [load]);
-
   const query = React.useMemo(() => {
     const params = new URLSearchParams();
     if (filterType !== "ALL") params.set("type", filterType);
     if (filterStatus !== "ALL") params.set("status", filterStatus);
     if (filterKind !== "ALL") params.set("kind", filterKind);
+    // Phase F: real pagination — the UI always requests a page so older
+    // transactions stay reachable without the backup export.
+    params.set("page", String(financePage));
+    params.set("pageSize", "50");
     return params.toString();
-  }, [filterType, filterStatus, filterKind]);
+  }, [filterType, filterStatus, filterKind, financePage]);
+
+  const applyResponse = React.useCallback((res: FinanceListResponse) => {
+    setData(res);
+    setFinancePager(
+      typeof res.page === "number"
+        ? {
+            page: res.page,
+            pageSize: typeof res.pageSize === "number" ? res.pageSize : 50,
+            hasMore: res.hasMore === true,
+          }
+        : null
+    );
+  }, []);
+
+  const load = React.useCallback(async () => {
+    setLoading(true);
+    try {
+      const res = await api<FinanceListResponse>(`/api/finance${query ? `?${query}` : ""}`);
+      applyResponse(res);
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "خطای شبکه — دوباره تلاش کنید");
+    } finally {
+      setLoading(false);
+    }
+  }, [query, applyResponse]);
+
+  React.useEffect(() => {
+    void api<ProjectsListResponse>("/api/projects")
+      .then((res) =>
+        setProjects((res.projects ?? []).map((p) => ({ id: p.id, title: p.title })))
+      )
+      .catch(() => setProjects([]));
+  }, []);
 
   // Refetch with filters applied (summary follows the filter).
   React.useEffect(() => {
@@ -113,7 +132,7 @@ export default function FinancePage() {
     setLoading(true);
     api<FinanceListResponse>(`/api/finance${query ? `?${query}` : ""}`)
       .then((res) => {
-        if (!cancelled) setData(res);
+        if (!cancelled) applyResponse(res);
       })
       .catch(() => undefined)
       .finally(() => {
@@ -122,7 +141,12 @@ export default function FinancePage() {
     return () => {
       cancelled = true;
     };
-  }, [query]);
+  }, [query, applyResponse]);
+
+  // Filter changes always jump back to page 1.
+  React.useEffect(() => {
+    setFinancePage(1);
+  }, [filterType, filterStatus, filterKind]);
 
   const submit = async () => {
     const amount = Number(form.amount);
@@ -232,7 +256,7 @@ export default function FinancePage() {
         }
       />
 
-      {data?.hasMore && (
+      {financePager === null && data?.hasMore && (
         <p className="rounded-lg border border-accent/50 bg-accent/10 px-4 py-2 text-sm">
           بیش از ۲۰۰ تراکنش مطابق فیلتر فعلی دارید؛ برای سبک‌ماندن پاسخ فقط موارد اخیر نمایش داده می‌شود و موارد قدیمی‌تر از خروجی پشتیبان (تنظیمات ← پشتیبان‌گیری) در دسترس‌اند.
         </p>
@@ -401,6 +425,10 @@ export default function FinancePage() {
           )}
         </CardContent>
       </Card>
+
+      {!loading && financePager !== null && (data?.transactions?.length ?? 0) > 0 && (
+        <Pager info={financePager} onPage={(p) => setFinancePage(p)} disabled={loading} />
+      )}
 
       {/* Create/edit dialog */}
       <Dialog

@@ -2,7 +2,7 @@
 
 import { z } from "zod";
 import { ApiError, jsonOk, withApi } from "@/lib/api/response";
-import { withHasMore } from "@/lib/api/pagination";
+import { withHasMore, pageQuery, pagedParams, pagedResult } from "@/lib/api/pagination";
 import { clientIp } from "@/lib/api/origin";
 import { idString, timeEntryCreateSchema } from "@/lib/validation/schemas";
 import { writeAudit } from "@/lib/audit";
@@ -19,6 +19,7 @@ const listQuerySchema = z.object({
     .string()
     .refine((v) => !Number.isNaN(Date.parse(v)), "تاریخ نامعتبر است")
     .optional(),
+  ...pageQuery,
 });
 
 export const GET = withApi({ auth: true }, async ({ req, user }) => {
@@ -28,6 +29,7 @@ export const GET = withApi({ auth: true }, async ({ req, user }) => {
     ...(query.from ? { gte: new Date(query.from) } : {}),
     ...(query.to ? { lte: new Date(query.to) } : {}),
   };
+  const paging = pagedParams(query);
   const rows = await db.timeEntry.findMany({
     where: {
       userId: user.id,
@@ -35,8 +37,13 @@ export const GET = withApi({ auth: true }, async ({ req, user }) => {
       ...(Object.keys(startedAt).length > 0 ? { startedAt } : {}),
     },
     orderBy: { startedAt: "desc" },
-    take: 101,
+    skip: paging?.skip,
+    take: paging ? paging.take : 101,
   });
+  if (paging) {
+    const { items: entries, page, pageSize, hasMore } = pagedResult(rows, paging);
+    return jsonOk({ entries, hasMore, page, pageSize });
+  }
   const { items: entries, hasMore } = withHasMore(rows, 100);
   return jsonOk({ entries, hasMore });
 });

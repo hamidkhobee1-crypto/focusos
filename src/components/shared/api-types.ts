@@ -473,6 +473,9 @@ export interface FinanceListResponse {
   summary: FinanceSummary;
   /** Phase E: true when more transactions exist beyond the latest 200. */
   hasMore?: boolean;
+  /** Phase F: present only when the request carried page/pageSize. */
+  page?: number;
+  pageSize?: number;
 }
 
 /* ------------------------------ Risks ------------------------------ */

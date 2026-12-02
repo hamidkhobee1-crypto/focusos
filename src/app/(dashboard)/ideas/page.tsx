@@ -44,6 +44,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { Badge } from "@/components/ui/badge";
 import { EmptyState } from "@/components/shared/empty-state";
 import { PageHeader } from "@/components/shared/page-header";
+import { Pager, type PagerInfo } from "@/components/shared/pager";
 import { StatusBadge } from "@/components/shared/status-badge";
 import { ConfirmDialog } from "@/components/shared/confirm-dialog";
 import { ApiClientError, api } from "@/components/shared/api-client";
@@ -176,6 +177,8 @@ function ideaToForm(idea: Idea): IdeaFormState {
 export default function IdeasPage() {
   const [ideas, setIdeas] = React.useState<Idea[]>([]);
   const [hasMoreIdeas, setHasMoreIdeas] = React.useState(false);
+  const [ideaPage, setIdeaPage] = React.useState(1);
+  const [ideaPager, setIdeaPager] = React.useState<PagerInfo | null>(null);
   const [loading, setLoading] = React.useState(true);
   const [searchInput, setSearchInput] = React.useState("");
   const q = useDebouncedValue(searchInput, 300);
@@ -220,14 +223,32 @@ export default function IdeasPage() {
       const params = new URLSearchParams();
       if (q.trim()) params.set("q", q.trim());
       if (statusFilter !== "ALL") params.set("status", statusFilter);
-      const data = await api<{ ideas: Idea[]; hasMore?: boolean }>(`/api/ideas${params.toString() ? `?${params.toString()}` : ""}`);
+      // Phase F: real pagination — the UI always requests a page so older
+      // records stay reachable without the backup export.
+      params.set("page", String(ideaPage));
+      params.set("pageSize", "50");
+      const data = await api<{ ideas: Idea[]; hasMore?: boolean; page?: number; pageSize?: number }>(`/api/ideas${params.toString() ? `?${params.toString()}` : ""}`);
       setIdeas(Array.isArray(data?.ideas) ? data.ideas : []);
       setHasMoreIdeas(data?.hasMore === true);
+      setIdeaPager(
+        typeof data?.page === "number"
+          ? {
+              page: data.page,
+              pageSize: typeof data.pageSize === "number" ? data.pageSize : 50,
+              hasMore: data?.hasMore === true,
+            }
+          : null
+      );
     } catch (error) {
       toast.error(error instanceof Error ? error.message : "خطای شبکه — دوباره تلاش کنید");
     } finally {
       setLoading(false);
     }
+  }, [q, statusFilter, ideaPage]);
+
+  // Filter changes always jump back to page 1.
+  React.useEffect(() => {
+    setIdeaPage(1);
   }, [q, statusFilter]);
 
   React.useEffect(() => {
@@ -578,7 +599,7 @@ export default function IdeasPage() {
         }
       />
 
-      {hasMoreIdeas && (
+      {ideaPager === null && hasMoreIdeas && (
         <p className="rounded-lg border border-accent/50 bg-accent/10 px-4 py-2 text-sm">
           در این فهرست بیش از ۲۰۰ ایده هست؛ برای سبک‌ماندن پاسخ فقط موارد اخیر نمایش داده می‌شود و موارد قدیمی‌تر از خروجی پشتیبان (تنظیمات ← پشتیبان‌گیری) در دسترس‌اند.
         </p>
@@ -814,6 +835,10 @@ export default function IdeasPage() {
             );
           })}
         </ul>
+      )}
+
+      {!loading && ideaPager !== null && visibleIdeas.length > 0 && (
+        <Pager info={ideaPager} onPage={(p) => setIdeaPage(p)} disabled={loading} />
       )}
 
       {/* Smart Intake: one sentence → review → save with provenance */}

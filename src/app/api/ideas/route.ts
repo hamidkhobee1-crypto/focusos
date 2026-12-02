@@ -3,8 +3,9 @@
 // independent scores + a deterministic bucket with its Persian reason.
 
 import { z } from "zod";
+import type { Prisma } from "@prisma/client";
 import { ApiError, jsonOk, withApi } from "@/lib/api/response";
-import { withHasMore } from "@/lib/api/pagination";
+import { withHasMore, pageQuery, pagedParams, pagedResult } from "@/lib/api/pagination";
 import { clientIp } from "@/lib/api/origin";
 import { ideaCreateSchema, ideaStatus } from "@/lib/validation/schemas";
 import { composeFieldSources, serializeFieldSources } from "@/lib/provenance";
@@ -16,41 +17,75 @@ import { db } from "@/lib/db";
 const listQuerySchema = z.object({
   q: z.string().trim().max(120).optional(),
   status: ideaStatus.optional(),
+  ...pageQuery,
 });
 
 export const GET = withApi({ auth: true }, async ({ req, user }) => {
   if (!user) throw new ApiError(401, "UNAUTHORIZED", "برای این عملیات باید وارد سیستم شوید.");
   const query = listQuerySchema.parse(Object.fromEntries(req.nextUrl.searchParams));
-  // SQLite connector has no case-insensitive `contains` — filter in JS after fetch.
+  // SQLite connector has no case-insensitive `contains` — default mode keeps
+  // the Phase E behavior (fetch a capped pool, filter q in JS after fetch).
+  // Paged mode (Phase F) filters q in SQL: for Persian text both are exact
+  // substring matching (no case folding), for ASCII both are case-insensitive.
+  const paging = pagedParams(query);
+  const q = query.q?.toLowerCase();
+  if (paging) {
+    // Paged mode: display rows are SQL-paged; the similarity pool stays the
+    // same capped candidate set as default mode so bucket semantics (merge
+    // candidate detection) do not change with page position.
+    const pool = await db.idea.findMany({
+      where: { userId: user.id, status: query.status ?? "BACKLOG" },
+      include: { score: true },
+      orderBy: { updatedAt: "desc" },
+      take: 201,
+    });
+    const rows = await db.idea.findMany({
+      where: {
+        userId: user.id,
+        status: query.status ?? "BACKLOG",
+        ...(query.q ? { title: { contains: query.q } } : {}),
+      },
+      include: { score: true },
+      orderBy: { updatedAt: "desc" },
+      skip: paging.skip,
+      take: paging.take,
+    });
+    const { items, page, pageSize, hasMore } = pagedResult(rows, paging);
+    const ideas = items.map((idea) => decorateIdea(idea, pool));
+    return jsonOk({ ideas, hasMore, page, pageSize });
+  }
   const rows = await db.idea.findMany({
     where: { userId: user.id, status: query.status ?? "BACKLOG" },
     include: { score: true },
     orderBy: { updatedAt: "desc" },
     take: 201,
   });
-  const { items, hasMore } = withHasMore(rows, 200);
-  const q = query.q?.toLowerCase();
-  const filtered = q ? items.filter((idea) => idea.title.toLowerCase().includes(q)) : items;
+  const filtered = q ? rows.filter((idea) => idea.title.toLowerCase().includes(q)) : rows;
+  const { items, hasMore } = withHasMore(filtered, 200);
 
   // Merge candidates: compute lexical similarity across the user's own ideas.
-  const ideas = filtered.map((idea) => {
-    const others = rows.filter((o) => o.id !== idea.id);
-    const top = others.reduce((max, o) => {
-      const s = similarityScore(idea.title, o.title);
-      return s > max ? s : max;
-    }, 0);
-    const unknownCriteria = parseStringArray(idea.score?.unknownCriteria ?? "[]");
-    const bucket = classifyBucket({
-      status: idea.status,
-      attractiveness: idea.score?.attractivenessScore ?? 0,
-      profileFit: idea.score?.profileFitScore ?? 0,
-      evidence: idea.score?.evidenceScore ?? 0,
-      topSimilarity: top,
-    });
-    return { ...idea, intelligence: { ...bucket, unknownCriteria } };
-  });
+  const ideas = items.map((idea) => decorateIdea(idea, rows));
   return jsonOk({ ideas, hasMore });
 });
+
+type IdeaRow = Prisma.IdeaGetPayload<{ include: { score: true } }>;
+
+function decorateIdea(idea: IdeaRow, pool: IdeaRow[]) {
+  const others = pool.filter((o) => o.id !== idea.id);
+  const top = others.reduce((max, o) => {
+    const s = similarityScore(idea.title, o.title);
+    return s > max ? s : max;
+  }, 0);
+  const unknownCriteria = parseStringArray(idea.score?.unknownCriteria ?? "[]");
+  const bucket = classifyBucket({
+    status: idea.status,
+    attractiveness: idea.score?.attractivenessScore ?? 0,
+    profileFit: idea.score?.profileFitScore ?? 0,
+    evidence: idea.score?.evidenceScore ?? 0,
+    topSimilarity: top,
+  });
+  return { ...idea, intelligence: { ...bucket, unknownCriteria } };
+}
 
 function similarityScore(a: string, b: string): number {
   // Lightweight inline lexical score for bucketing (same normalizer as the

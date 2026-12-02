@@ -46,6 +46,7 @@ import {
 } from "@/components/ui/dialog";
 import { EmptyState } from "@/components/shared/empty-state";
 import { PageHeader } from "@/components/shared/page-header";
+import { Pager, type PagerInfo } from "@/components/shared/pager";
 import { PriorityBadge } from "@/components/shared/priority-badge";
 import { StatusBadge } from "@/components/shared/status-badge";
 import { ConfirmDialog } from "@/components/shared/confirm-dialog";
@@ -81,6 +82,8 @@ function TasksPageInner() {
   const [projects, setProjects] = React.useState<Project[]>([]);
   const [tasks, setTasks] = React.useState<Task[]>([]);
   const [hasMoreTasks, setHasMoreTasks] = React.useState(false);
+  const [taskPage, setTaskPage] = React.useState(1);
+  const [taskPager, setTaskPager] = React.useState<PagerInfo | null>(null);
   const [loading, setLoading] = React.useState(true);
   const [projectIdFilter, setProjectIdFilter] = React.useState(searchParams.get("projectId") ?? "ALL");
   const [statusFilter, setStatusFilter] = React.useState("ALL");
@@ -120,14 +123,34 @@ function TasksPageInner() {
       if (statusFilter !== "ALL") params.set("status", statusFilter);
       if (priorityFilter !== "ALL") params.set("priority", priorityFilter);
       if (q.trim()) params.set("q", q.trim());
-      const data = await api<{ tasks: Task[]; hasMore?: boolean }>(`/api/tasks${params.toString() ? `?${params.toString()}` : ""}`);
+      // Phase F: real pagination — the UI always requests a page so older
+      // records stay reachable without the backup export.
+      params.set("page", String(taskPage));
+      params.set("pageSize", "50");
+      const data = await api<{ tasks: Task[]; hasMore?: boolean; page?: number; pageSize?: number; total?: number }>(`/api/tasks${params.toString() ? `?${params.toString()}` : ""}`);
       setTasks(Array.isArray(data?.tasks) ? data.tasks : []);
       setHasMoreTasks(data?.hasMore === true);
+      setTaskPager(
+        typeof data?.page === "number"
+          ? {
+              page: data.page,
+              pageSize: typeof data.pageSize === "number" ? data.pageSize : 50,
+              hasMore: data?.hasMore === true,
+              ...(typeof data.total === "number" ? { total: data.total } : {}),
+            }
+          : null
+      );
     } catch (error) {
       toast.error(error instanceof Error ? error.message : "خطای شبکه — دوباره تلاش کنید");
     } finally {
       setLoading(false);
     }
+  }, [projectIdFilter, statusFilter, priorityFilter, q, taskPage]);
+
+  // Filter changes always jump back to page 1 — the pager never hides on a
+  // page that no longer matches the active filters.
+  React.useEffect(() => {
+    setTaskPage(1);
   }, [projectIdFilter, statusFilter, priorityFilter, q]);
 
   React.useEffect(() => {
@@ -417,7 +440,7 @@ function TasksPageInner() {
         }
       />
 
-      {hasMoreTasks && (
+      {taskPager === null && hasMoreTasks && (
         <p className="rounded-lg border border-accent/50 bg-accent/10 px-4 py-2 text-sm">
           بیش از ۳۰۰ وظیفه دارید؛ برای سبک‌ماندن پاسخ فقط موارد اخیر نمایش داده می‌شود و موارد قدیمی‌تر از خروجی پشتیبان (تنظیمات ← پشتیبان‌گیری) در دسترس‌اند.
         </p>
@@ -633,6 +656,10 @@ function TasksPageInner() {
             );
           })}
         </div>
+      )}
+
+      {!loading && taskPager !== null && tasks.length > 0 && (
+        <Pager info={taskPager} onPage={(p) => setTaskPage(p)} disabled={loading} />
       )}
 
       <TaskFormDialog

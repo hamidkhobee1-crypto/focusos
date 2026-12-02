@@ -9,6 +9,9 @@
  * milestone -> task (+checklist, completion rule) -> focus session ->
  * real time entry -> daily plan -> report -> backup export/restore ->
  * logout -> re-login -> persistence -> IDOR isolation.
+ * Phase E adds audit trail + session revocation checks; Phase F adds real
+ * list pagination checks (paged envelope, honest hasMore, default envelope
+ * unchanged, finance summary over ALL rows even when paged).
  */
 
 const BASE = process.env.BASE_URL ?? "http://127.0.0.1:3100";
@@ -240,6 +243,24 @@ async function main() {
   ok("old password no longer works", res.status === 401);
   res = await deviceA.req("POST", "/api/auth/login", { email, password: newPassword });
   ok("new password works", res.status === 200);
+
+  // 11b) Phase F — real pagination on the main lists (this user owns exactly 2 tasks)
+  res = await user.req("GET", "/api/tasks");
+  ok("tasks default envelope unchanged (no page fields)", res.status === 200 && res.json?.data?.tasks?.length === 2 && !("page" in (res.json?.data ?? {})));
+  res = await user.req("GET", "/api/tasks?page=1&pageSize=1");
+  const paged1 = res.json?.data;
+  ok("tasks paged envelope + honest hasMore", res.status === 200 && paged1?.page === 1 && paged1?.pageSize === 1 && paged1?.total === 2 && paged1?.tasks?.length === 1 && paged1?.hasMore === true, `total=${paged1?.total}`);
+  const page1TaskId = paged1?.tasks?.[0]?.id;
+  res = await user.req("GET", "/api/tasks?page=2&pageSize=1");
+  ok("tasks page 2 holds the other row, hasMore false", res.json?.data?.tasks?.length === 1 && res.json?.data?.tasks?.[0]?.id !== page1TaskId && res.json?.data?.hasMore === false);
+  res = await user.req("GET", "/api/tasks?page=99&pageSize=1");
+  ok("tasks beyond end: empty, never fabricated", res.json?.data?.tasks?.length === 0 && res.json?.data?.hasMore === false);
+  res = await user.req("GET", "/api/finance?page=1&pageSize=1");
+  ok("finance paged keeps six-way summary over ALL rows", res.status === 200 && res.json?.data?.page === 1 && res.json?.data?.summary?.estimatedRevenue === 400000 && res.json?.data?.summary?.receivedRevenue === 0, JSON.stringify(res.json?.data?.summary));
+  res = await user.req("GET", "/api/ideas?page=1&pageSize=1");
+  ok("ideas paged envelope + hasMore", res.json?.data?.page === 1 && res.json?.data?.ideas?.length === 1);
+  res = await user.req("GET", `/api/ideas?page=1&pageSize=50&q=${encodeURIComponent("برنامه‌نویسی")}`);
+  ok("ideas paged q filter matches the seeded idea", res.json?.data?.ideas?.length === 1 && res.json?.data?.ideas?.[0]?.id === ideaId);
 
   // 12) security headers on a page response
   const page = await fetch(`${BASE}/login`, { headers: { Origin: ORIGIN } });

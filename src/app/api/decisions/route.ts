@@ -4,7 +4,7 @@
 
 import { z } from "zod";
 import { ApiError, jsonOk, withApi } from "@/lib/api/response";
-import { withHasMore } from "@/lib/api/pagination";
+import { withHasMore, pageQuery, pagedParams, pagedResult } from "@/lib/api/pagination";
 import { clientIp } from "@/lib/api/origin";
 import { decisionCreateSchema, idString } from "@/lib/validation/schemas";
 import { writeAudit } from "@/lib/audit";
@@ -13,11 +13,13 @@ import { db } from "@/lib/db";
 const listQuerySchema = z.object({
   projectId: idString.optional(),
   status: z.enum(["OPEN", "EVALUATED"]).optional(),
+  ...pageQuery,
 });
 
 export const GET = withApi({ auth: true }, async ({ req, user }) => {
   if (!user) throw new ApiError(401, "UNAUTHORIZED", "برای این عملیات باید وارد سیستم شوید.");
   const query = listQuerySchema.parse(Object.fromEntries(req.nextUrl.searchParams));
+  const paging = pagedParams(query);
   const rows = await db.decision.findMany({
     where: {
       userId: user.id,
@@ -25,8 +27,13 @@ export const GET = withApi({ auth: true }, async ({ req, user }) => {
       ...(query.status ? { status: query.status } : {}),
     },
     orderBy: { createdAt: "desc" },
-    take: 201,
+    skip: paging?.skip,
+    take: paging ? paging.take : 201,
   });
+  if (paging) {
+    const { items: decisions, page, pageSize, hasMore } = pagedResult(rows, paging);
+    return jsonOk({ decisions, hasMore, page, pageSize });
+  }
   const { items: decisions, hasMore } = withHasMore(rows, 200);
   return jsonOk({ decisions, hasMore });
 });

@@ -7,7 +7,7 @@
 
 import { z } from "zod";
 import { ApiError, jsonOk, withApi } from "@/lib/api/response";
-import { withHasMore } from "@/lib/api/pagination";
+import { withHasMore, pageQuery, pagedParams, pagedResult } from "@/lib/api/pagination";
 import { clientIp } from "@/lib/api/origin";
 import { financeTxCreateSchema, idString } from "@/lib/validation/schemas";
 import { summarizeFinance } from "@/modules/finance/calc";
@@ -19,6 +19,7 @@ const listQuerySchema = z.object({
   type: z.enum(["INCOME", "EXPENSE"]).optional(),
   status: z.enum(["PENDING", "COMPLETED"]).optional(),
   kind: z.enum(["ACTUAL", "ESTIMATED", "POTENTIAL"]).optional(),
+  ...pageQuery,
 });
 
 export const GET = withApi({ auth: true }, async ({ req, user }) => {
@@ -46,11 +47,17 @@ export const GET = withApi({ auth: true }, async ({ req, user }) => {
       amount: t.amount,
     }))
   );
+  const paging = pagedParams(query);
   const txRows = await db.financialTransaction.findMany({
     where,
     orderBy: { occurredAt: "desc" },
-    take: 201,
+    skip: paging?.skip,
+    take: paging ? paging.take : 201,
   });
+  if (paging) {
+    const { items: transactions, page, pageSize, hasMore } = pagedResult(txRows, paging);
+    return jsonOk({ transactions, summary, hasMore, page, pageSize });
+  }
   const { items: transactions, hasMore } = withHasMore(txRows, 200);
 
   return jsonOk({ transactions, summary, hasMore });

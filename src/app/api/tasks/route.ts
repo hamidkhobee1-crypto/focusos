@@ -2,7 +2,7 @@
 
 import { z } from "zod";
 import { ApiError, jsonOk, withApi } from "@/lib/api/response";
-import { withHasMore } from "@/lib/api/pagination";
+import { withHasMore, pageQuery, pagedParams } from "@/lib/api/pagination";
 import { idString, taskCreateSchema, taskPriority, taskStatus } from "@/lib/validation/schemas";
 import { db } from "@/lib/db";
 
@@ -12,6 +12,7 @@ const listQuerySchema = z.object({
   priority: taskPriority.optional(),
   milestoneId: idString.optional(),
   q: z.string().trim().max(200).optional(),
+  ...pageQuery,
 });
 
 const PRIORITY_ORDER: Record<string, number> = { CRITICAL: 0, HIGH: 1, MEDIUM: 2, LOW: 3 };
@@ -19,27 +20,47 @@ const PRIORITY_ORDER: Record<string, number> = { CRITICAL: 0, HIGH: 1, MEDIUM: 2
 export const GET = withApi({ auth: true }, async ({ req, user }) => {
   if (!user) throw new ApiError(401, "UNAUTHORIZED", "برای این عملیات باید وارد سیستم شوید.");
   const query = listQuerySchema.parse(Object.fromEntries(req.nextUrl.searchParams));
+  const where = {
+    userId: user.id,
+    ...(query.projectId ? { projectId: query.projectId } : {}),
+    ...(query.status ? { status: query.status } : {}),
+    ...(query.priority ? { priority: query.priority } : {}),
+    ...(query.milestoneId ? { milestoneId: query.milestoneId } : {}),
+    ...(query.q ? { title: { contains: query.q } } : {}),
+  };
+  const paging = pagedParams(query);
+  // Paged mode fetches the user's full matching set (no take cap): the list is
+  // priority-weighted in JS, so a SQL skip/take slice would interleave
+  // non-deterministic row order into pages. Single-user data volume keeps this
+  // honest and cheap; total is returned so the pager can show real bounds.
   const rows = await db.task.findMany({
-    where: {
-      userId: user.id,
-      ...(query.projectId ? { projectId: query.projectId } : {}),
-      ...(query.status ? { status: query.status } : {}),
-      ...(query.priority ? { priority: query.priority } : {}),
-      ...(query.milestoneId ? { milestoneId: query.milestoneId } : {}),
-      ...(query.q ? { title: { contains: query.q } } : {}),
-    },
+    where,
     include: { checklist: true, milestone: { select: { title: true } } },
-    take: 301,
+    ...(paging ? {} : { take: 301 }),
   });
+  const sortTasks = (list: typeof rows) =>
+    [...list].sort((a, b) => {
+      const pa = PRIORITY_ORDER[a.priority] ?? 99;
+      const pb = PRIORITY_ORDER[b.priority] ?? 99;
+      if (pa !== pb) return pa - pb;
+      const da = a.dueDate?.getTime() ?? Number.POSITIVE_INFINITY;
+      const dbTime = b.dueDate?.getTime() ?? Number.POSITIVE_INFINITY;
+      return da - dbTime;
+    });
+  if (paging) {
+    const sorted = sortTasks(rows);
+    const items = sorted.slice(paging.skip, paging.skip + paging.pageSize);
+    const hasMore = paging.skip + items.length < sorted.length;
+    return jsonOk({
+      tasks: items,
+      hasMore,
+      page: paging.page,
+      pageSize: paging.pageSize,
+      total: sorted.length,
+    });
+  }
   const { items, hasMore } = withHasMore(rows, 300);
-  const tasks = [...items].sort((a, b) => {
-    const pa = PRIORITY_ORDER[a.priority] ?? 99;
-    const pb = PRIORITY_ORDER[b.priority] ?? 99;
-    if (pa !== pb) return pa - pb;
-    const da = a.dueDate?.getTime() ?? Number.POSITIVE_INFINITY;
-    const dbTime = b.dueDate?.getTime() ?? Number.POSITIVE_INFINITY;
-    return da - dbTime;
-  });
+  const tasks = sortTasks(items);
   return jsonOk({ tasks, hasMore });
 });
 

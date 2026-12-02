@@ -9,7 +9,7 @@
 
 import { z } from "zod";
 import { ApiError, jsonOk, withApi } from "@/lib/api/response";
-import { withHasMore } from "@/lib/api/pagination";
+import { withHasMore, pageQuery, pagedParams, pagedResult } from "@/lib/api/pagination";
 import { clientIp } from "@/lib/api/origin";
 import { opportunityCreateSchema } from "@/lib/validation/schemas";
 import { writeAudit } from "@/lib/audit";
@@ -18,16 +18,23 @@ import { db } from "@/lib/db";
 
 const listQuerySchema = z.object({
   status: z.enum(["NEW", "REVIEWING", "ACTED", "DISMISSED"]).optional(),
+  ...pageQuery,
 });
 
 export const GET = withApi({ auth: true }, async ({ req, user }) => {
   if (!user) throw new ApiError(401, "UNAUTHORIZED", "برای این عملیات باید وارد شوید.");
   const query = listQuerySchema.parse(Object.fromEntries(req.nextUrl.searchParams));
+  const paging = pagedParams(query);
   const rows = await db.opportunity.findMany({
     where: { userId: user.id, ...(query.status ? { status: query.status } : {}) },
     orderBy: { updatedAt: "desc" },
-    take: 201,
+    skip: paging?.skip,
+    take: paging ? paging.take : 201,
   });
+  if (paging) {
+    const { items: opportunities, page, pageSize, hasMore } = pagedResult(rows, paging);
+    return jsonOk({ opportunities, search: { configured: searchConfigured() }, hasMore, page, pageSize });
+  }
   const { items: opportunities, hasMore } = withHasMore(rows, 200);
   return jsonOk({ opportunities, search: { configured: searchConfigured() }, hasMore });
 });
