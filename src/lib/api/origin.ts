@@ -67,7 +67,17 @@ export function assertSameOrigin(req: NextRequest): void {
 }
 
 export function clientIp(req: NextRequest): string {
+  // Phase G hardening: CF-Connecting-IP is set BY Cloudflare to the real
+  // connecting client address and cannot be spoofed by the client. XFF, by
+  // contrast, is client-controllable (and varies per request behind the
+  // edge) — trusting it first both defeated the durable rate limiter's
+  // bucketing (live-proven: fixed XFF enforced exactly at max, variable XFF
+  // never reached it) and let an attacker rotate the header to bypass every
+  // IP-based control. XFF remains the fallback for non-Cloudflare hosts
+  // (local dev, tunnels) where CF-Connecting-IP does not exist.
+  const cf = req.headers.get("cf-connecting-ip");
+  if (cf) return cf.trim();
   const fwd = req.headers.get("x-forwarded-for");
   if (fwd) return fwd.split(",")[0]!.trim();
-  return req.headers.get("cf-connecting-ip") ?? "local";
+  return "local";
 }
