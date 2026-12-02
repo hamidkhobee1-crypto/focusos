@@ -15,5 +15,15 @@
   "assets": {
     "directory": ".open-next/assets",
     "binding": "ASSETS"
+  },
+  // فاز I — Workers Logs (قلم ثبت‌شدهٔ جدول «در انتظار» فاز H):
+  // ثبت استثناهای واقعی برای ریشه‌یابی قطعی موج‌های 1101 به‌جای حدس.
+  // head_sampling_rate=1 چون ترافیک فعلی کوچک است و نمی‌خواهیم رخدادی از قلم بیفتد؛
+  // redact_query_string=true برای حریم خصوصی — رشتهٔ کوئری هرگز در لاگ نمی‌ماند
+  // (توکن یک‌بارمصرف و شناسه‌ها در URL می‌مانند؛ فقط مسیر و وضعیت ثبت می‌شود).
+  "observability": {
+    "enabled": true,
+    "head_sampling_rate": 1,
+    "redact_query_string": true
   }
 }
