@@ -18,7 +18,9 @@ export const dynamic = "force-dynamic";
 
 export interface HealthProbe {
   $queryRaw: (query: TemplateStringsArray) => Promise<unknown>;
-  rateLimitWindow: { count: (args?: unknown) => Promise<number> };
+  /** Untyped on purpose: only a bare count() is made through an explicit
+   * boundary cast below — the probe never mutates anything. */
+  rateLimitWindow: unknown;
 }
 
 export async function buildHealthResponse(prisma: HealthProbe): Promise<NextResponse> {
@@ -32,7 +34,10 @@ export async function buildHealthResponse(prisma: HealthProbe): Promise<NextResp
   }
   if (dbOk) {
     try {
-      await prisma.rateLimitWindow.count({ where: { count: { gte: 0 } } });
+      // Boundary cast: the probe only reads a bare count() — no args, no
+      // mutation — through the same typed delegate the limiter itself uses.
+      const counter = prisma.rateLimitWindow as { count: () => Promise<number> };
+      await counter.count();
       rateLimitTable = "ok";
     } catch {
       rateLimitTable = "error";
