@@ -45,6 +45,7 @@ import {
   TableRow,
 } from "@/components/ui/table";
 import { Skeleton } from "@/components/ui/skeleton";
+import { Pager } from "@/components/shared/pager";
 import { api } from "@/components/shared/api-client";
 import { useSettings } from "@/components/shared/settings-context";
 import { ConfirmDialog } from "@/components/shared/confirm-dialog";
@@ -116,11 +117,39 @@ const AUDIT_ACTION_LABELS: Record<string, string> = {
   "weekly_review.saved": "ذخیرهٔ مرور هفتگی",
   "backup.exported": "دریافت پشتیبان",
   "backup.restored": "بازیابی پشتیبان",
+  "settings.updated": "به‌روزرسانی تنظیمات",
+  "profile.saved": "ذخیرهٔ پروفایل",
 };
 
 function auditActionLabel(action: string): string {
   return AUDIT_ACTION_LABELS[action] ?? action;
 }
+
+/**
+ * Phase H — server-side filter options for the audit trail. Every entry is a
+ * REAL action prefix that exists in the codebase (writeAudit call sites);
+ * the API applies it with startsWith. Empty value = no filter.
+ */
+const AUDIT_FILTERS: ReadonlyArray<{ value: string; label: string }> = [
+  { value: "", label: "همهٔ رخدادها" },
+  { value: "auth.", label: "ورود و امنیت حساب" },
+  { value: "backup.", label: "پشتیبان‌گیری و بازیابی" },
+  { value: "settings.", label: "تنظیمات" },
+  { value: "profile.", label: "پروفایل" },
+  { value: "planner.", label: "برنامهٔ روزانه" },
+  { value: "focus.", label: "جلسه‌های تمرکز" },
+  { value: "task.", label: "وظایف" },
+  { value: "time_entry.", label: "ثبت زمان" },
+  { value: "idea.", label: "ایده‌ها" },
+  { value: "project.", label: "پروژه‌ها" },
+  { value: "finance.", label: "مالی" },
+  { value: "experiment.", label: "آزمایش‌ها" },
+  { value: "evidence.", label: "شواهد" },
+  { value: "risk.", label: "ریسک‌ها" },
+  { value: "decision.", label: "تصمیم‌ها" },
+  { value: "opportunity.", label: "فرصت‌ها" },
+  { value: "weekly_review.", label: "مرور هفتگی" },
+];
 
 async function downloadBlob(res: Response, fallbackName: string) {
   const blob = await res.blob();
@@ -186,11 +215,14 @@ export default function SettingsPage() {
   const [backups, setBackups] = React.useState<BackupRecord[]>([]);
   const [backupsLoading, setBackupsLoading] = React.useState(true);
 
-  // ── Audit trail (Phase E) ──
+  // ── Audit trail (Phase E) — Phase H: real page navigation, server-side
+  // action filter and an honest total from the API. ──
   const [auditEvents, setAuditEvents] = React.useState<AuditEventDto[]>([]);
   const [auditPage, setAuditPage] = React.useState(1);
   const [auditHasMore, setAuditHasMore] = React.useState(false);
   const [auditLoading, setAuditLoading] = React.useState(true);
+  const [auditTotal, setAuditTotal] = React.useState<number | null>(null);
+  const [auditFilter, setAuditFilter] = React.useState("");
 
   React.useEffect(() => {
     if (user) setName(user.name);
@@ -242,28 +274,36 @@ export default function SettingsPage() {
     void loadBackups();
   }, [loadBackups]);
 
-  const loadAudit = React.useCallback(async (page: number) => {
+  const loadAudit = React.useCallback(async (page: number, filter: string) => {
     setAuditLoading(true);
     try {
+      const suffix = filter ? `&action=${encodeURIComponent(filter)}` : "";
       const data = await api<{
         events: AuditEventDto[];
         page: number;
         pageSize: number;
         hasMore: boolean;
-      }>(`/api/audit?page=${page}&pageSize=15`);
-      setAuditEvents((prev) => (page === 1 ? data.events : [...prev, ...data.events]));
+        total?: number;
+      }>(`/api/audit?page=${page}&pageSize=15${suffix}`);
+      // Page-based navigation: each page replaces the table (no appending).
+      setAuditEvents(data.events);
       setAuditPage(data.page);
       setAuditHasMore(data.hasMore);
+      setAuditTotal(typeof data.total === "number" ? data.total : null);
     } catch {
-      if (page === 1) setAuditEvents([]);
+      setAuditEvents([]);
+      setAuditHasMore(false);
+      setAuditTotal(null);
     } finally {
       setAuditLoading(false);
     }
   }, []);
 
+  // Filter changes always return to page 1 — same server-side rule as the
+  // Phase F/G lists.
   React.useEffect(() => {
-    void loadAudit(1);
-  }, [loadAudit]);
+    void loadAudit(1, auditFilter);
+  }, [loadAudit, auditFilter]);
 
   const saveName = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -859,7 +899,8 @@ export default function SettingsPage() {
         </CardContent>
       </Card>
 
-      {/* Audit trail (Phase E) — read-only view of the user's own log */}
+      {/* Audit trail (Phase E) — Phase H: real page navigation + server-side
+          action filter + honest total. Read-only view of the user's own log */}
       <Card>
         <CardHeader className="pb-3">
           <CardTitle className="flex items-center gap-2 text-base">
@@ -871,10 +912,35 @@ export default function SettingsPage() {
           </CardDescription>
         </CardHeader>
         <CardContent>
+          <div className="mb-3 flex flex-wrap items-center gap-2">
+            <label htmlFor="audit-filter" className="text-sm text-muted-foreground">
+              فیلتر رخداد:
+            </label>
+            <Select
+              value={auditFilter || "__all__"}
+              onValueChange={(v) => setAuditFilter(v === "__all__" ? "" : v)}
+              disabled={auditLoading}
+            >
+              <SelectTrigger id="audit-filter" className="w-56">
+                <SelectValue aria-label="فیلتر دفتر رخدادها" />
+              </SelectTrigger>
+              <SelectContent>
+                {AUDIT_FILTERS.map((f) => (
+                  <SelectItem key={f.value || "__all__"} value={f.value || "__all__"}>
+                    {f.label}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          </div>
           {auditLoading && auditEvents.length === 0 ? (
             <Skeleton className="h-24 w-full" />
           ) : auditEvents.length === 0 ? (
-            <p className="text-sm text-muted-foreground">هنوز رخدادی ثبت نشده است؛ با کار کردن در سیستم، عملیات حساس این‌جا دیده می‌شود.</p>
+            <p className="text-sm text-muted-foreground">
+              {auditFilter
+                ? "با این فیلتر رخدادی یافت نشد؛ فیلتر دیگری برگزینید یا «همهٔ رخدادها» را انتخاب کنید."
+                : "هنوز رخدادی ثبت نشده است؛ با کار کردن در سیستم، عملیات حساس این‌جا دیده می‌شود."}
+            </p>
           ) : (
             <div className="space-y-3">
               <div className="max-h-96 overflow-y-auto rounded-lg border">
@@ -897,19 +963,18 @@ export default function SettingsPage() {
                   </TableBody>
                 </Table>
               </div>
-              {auditHasMore && (
-                <Button
-                  variant="outline"
-                  onClick={() => void loadAudit(auditPage + 1)}
-                  disabled={auditLoading}
-                  className="w-full"
-                >
-                  {auditLoading ? <Loader2 className="size-4 animate-spin" aria-hidden="true" /> : <ScrollText className="size-4" aria-hidden="true" />}
-                  نمایش رخدادهای قدیمی‌تر
-                </Button>
-              )}
+              <Pager
+                info={{
+                  page: auditPage,
+                  pageSize: 15,
+                  hasMore: auditHasMore,
+                  ...(auditTotal !== null ? { total: auditTotal } : {}),
+                }}
+                onPage={(p) => void loadAudit(p, auditFilter)}
+                disabled={auditLoading}
+              />
               <p className="text-xs text-muted-foreground">
-                این دفتر از طریق API قابل ویرایش یا حذف نیست؛ «نمایش رخدادهای قدیمی‌تر» صفحهٔ بعدی واقعی را بارگذاری می‌کند.
+                این دفتر از طریق API قابل ویرایش یا حذف نیست؛ صفحه‌بندی روی دادهٔ واقعی کار می‌کند — «صفحهٔ بعدی» فقط وقتی فعال است که صفحهٔ واقعی بعدی وجود داشته باشد و تعداد کل، شمارش واقعی رخدادهای منطبق با فیلتر است.
               </p>
             </div>
           )}

@@ -316,6 +316,23 @@ async function main() {
     res.json?.data?.hasMore === false
   );
 
+  // 11d) Phase H — audit honest total + server-side action filter
+  res = await user.req("GET", "/api/audit?page=1&pageSize=15");
+  const auditTotal = res.json?.data?.total;
+  ok(
+    "audit envelope carries honest total (real count, never fabricated)",
+    res.status === 200 && Number.isInteger(auditTotal) && auditTotal >= 1,
+    `total=${auditTotal}`
+  );
+  res = await user.req("GET", "/api/audit?page=1&pageSize=5&action=auth.");
+  ok(
+    "audit action filter scoped to auth.* and total follows the filter",
+    res.status === 200 && res.json?.data?.events?.length >= 1 &&
+    res.json?.data?.events?.every((e) => e.action.startsWith("auth.")) &&
+    Number.isInteger(res.json?.data?.total) && res.json?.data?.total <= auditTotal,
+    `filtered_total=${res.json?.data?.total}`
+  );
+
   // 12) security headers on a page response
   const page = await fetch(`${BASE}/login`, { headers: { Origin: ORIGIN } });
   ok("CSP header present", (page.headers.get("content-security-policy") ?? "").includes("default-src 'self'"));

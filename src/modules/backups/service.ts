@@ -71,6 +71,33 @@ type Delegate = {
   createMany: (args: { data: Record<string, unknown>[] }) => Promise<{ count: number }>;
 };
 
+/**
+ * Phase H — restore cost used to be O(total user data): for every collection
+ * in the backup the whole user id-set was loaded just to dedupe. The reads are
+ * now bounded by the backup itself: only the incoming ids are probed, in
+ * chunks small enough for SQLite variable limits. Semantics are unchanged —
+ * additive import, ownership-checked, one transaction.
+ */
+const DEDUPE_CHUNK = 400;
+
+function uniqIds(rows: Record<string, unknown>[]): string[] {
+  return [...new Set(rows.map((r) => r.id).filter((v): v is string => typeof v === "string" && v.length > 0))];
+}
+
+async function findExistingIds(
+  delegate: Delegate,
+  where: Record<string, unknown>,
+  ids: string[]
+): Promise<Set<string>> {
+  const existing = new Set<string>();
+  for (let i = 0; i < ids.length; i += DEDUPE_CHUNK) {
+    const chunk = ids.slice(i, i + DEDUPE_CHUNK);
+    const rows = await delegate.findMany({ where: { ...where, id: { in: chunk } }, select: { id: true } });
+    for (const row of rows) existing.add(row.id as string);
+  }
+  return existing;
+}
+
 function delegateOf(client: unknown, name: string): Delegate {
   return (client as Record<string, Delegate>)[name];
 }
@@ -230,66 +257,68 @@ export async function restoreBackup(userId: string, raw: unknown, ip?: string) {
     for (const name of DIRECT_COLLECTIONS) {
       const rows = data[name];
       if (!Array.isArray(rows)) continue;
-      const delegate = delegateOf(tx, DELEGATES[name]);
-      const existing = new Set(
-        (await delegate.findMany({ where: { userId }, select: { id: true } })).map((r) => r.id as string)
+      // Ownership filter first: only rows that claim the restoring user and
+      // carry a real id. Empty result → no read at all (was a full id scan).
+      const candidates = rows.filter(
+        (r) => isRow(r) && (r as { userId?: unknown }).userId === userId
       );
-      const owned = rows
-        .filter(
-          (r) =>
-            isRow(r) &&
-            (r as { userId?: unknown }).userId === userId &&
-            !existing.has((r as { id: string }).id)
-        )
+      if (candidates.length === 0) continue;
+      // Phase H: probe only the incoming ids (bounded by backup size,
+      // chunked) instead of loading every id the user owns in this collection.
+      const existing = await findExistingIds(delegateOf(tx, DELEGATES[name]), { userId }, uniqIds(candidates));
+      const owned = candidates
+        .filter((r) => !existing.has((r as { id: string }).id))
         .map((r) => coerceRowDates(r));
       if (owned.length === 0) continue;
       // NOTE: the LibSQL driver adapter does not support createMany(skipDuplicates) —
-      // dedup happens above via explicit existing-id filtering.
-      const res = await delegate.createMany({ data: owned });
+      // dedup happens above via the bounded existing-id probe.
+      const res = await delegateOf(tx, DELEGATES[name]).createMany({ data: owned });
       summary[name] = res.count;
     }
-    // indirect ownership: parent must belong to the user
-    const taskIds = new Set(
-      (await delegateOf(tx, "task").findMany({ where: { userId }, select: { id: true } })).map((r) => r.id as string)
-    );
-    const planIds = new Set(
-      (await delegateOf(tx, "dailyPlan").findMany({ where: { userId }, select: { id: true } })).map((r) => r.id as string)
-    );
-    const depRows = (Array.isArray(data.taskDependencies) ? data.taskDependencies : []) as Record<string, unknown>[];
-    const existingDeps = new Set(
-      (
-        await delegateOf(tx, "taskDependency").findMany({
-          where: { taskId: { in: [...taskIds] } },
-          select: { id: true },
-        })
-      ).map((r) => r.id as string)
-    );
-    const depOwned = depRows
-      .filter(
-        (r) => isRow(r) && taskIds.has(r.taskId as string) && !existingDeps.has((r as { id: string }).id)
-      )
-      .map((r) => coerceRowDates(r));
-    if (depOwned.length > 0) {
-      const res = await delegateOf(tx, "taskDependency").createMany({ data: depOwned });
-      summary.taskDependencies = res.count;
+    // indirect ownership: parent must belong to the user — and only the
+    // parents referenced in the backup are ever loaded (Phase H bounding).
+    const depRows = (Array.isArray(data.taskDependencies) ? data.taskDependencies : []).filter(isRow);
+    if (depRows.length > 0) {
+      const ownedTaskIds = await findExistingIds(
+        delegateOf(tx, "task"),
+        { userId },
+        uniqIds(depRows.map((r) => ({ id: r.taskId })))
+      );
+      const candidateDeps = depRows.filter((r) => ownedTaskIds.has(r.taskId as string));
+      const existingDeps = await findExistingIds(
+        delegateOf(tx, "taskDependency"),
+        // relation filter = my deps only, without loading the whole task list
+        { task: { userId } },
+        uniqIds(candidateDeps)
+      );
+      const depOwned = candidateDeps
+        .filter((r) => !existingDeps.has(r.id as string))
+        .map((r) => coerceRowDates(r));
+      if (depOwned.length > 0) {
+        const res = await delegateOf(tx, "taskDependency").createMany({ data: depOwned });
+        summary.taskDependencies = res.count;
+      }
     }
-    const itemRows = (Array.isArray(data.dailyPlanItems) ? data.dailyPlanItems : []) as Record<string, unknown>[];
-    const existingItems = new Set(
-      (
-        await delegateOf(tx, "dailyPlanItem").findMany({
-          where: { planId: { in: [...planIds] } },
-          select: { id: true },
-        })
-      ).map((r) => r.id as string)
-    );
-    const itemOwned = itemRows
-      .filter(
-        (r) => isRow(r) && planIds.has(r.planId as string) && !existingItems.has((r as { id: string }).id)
-      )
-      .map((r) => coerceRowDates(r));
-    if (itemOwned.length > 0) {
-      const res = await delegateOf(tx, "dailyPlanItem").createMany({ data: itemOwned });
-      summary.dailyPlanItems = res.count;
+    const itemRows = (Array.isArray(data.dailyPlanItems) ? data.dailyPlanItems : []).filter(isRow);
+    if (itemRows.length > 0) {
+      const ownedPlanIds = await findExistingIds(
+        delegateOf(tx, "dailyPlan"),
+        { userId },
+        uniqIds(itemRows.map((r) => ({ id: r.planId })))
+      );
+      const candidateItems = itemRows.filter((r) => ownedPlanIds.has(r.planId as string));
+      const existingItems = await findExistingIds(
+        delegateOf(tx, "dailyPlanItem"),
+        { plan: { userId } },
+        uniqIds(candidateItems)
+      );
+      const itemOwned = candidateItems
+        .filter((r) => !existingItems.has(r.id as string))
+        .map((r) => coerceRowDates(r));
+      if (itemOwned.length > 0) {
+        const res = await delegateOf(tx, "dailyPlanItem").createMany({ data: itemOwned });
+        summary.dailyPlanItems = res.count;
+      }
     }
   });
 

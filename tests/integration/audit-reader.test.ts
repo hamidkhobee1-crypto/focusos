@@ -51,6 +51,20 @@ describe("listAuditEvents — ownership, paging, filter", () => {
     expect(page1.page).toBe(1);
   });
 
+  it("Phase H: total counts ALL matching rows, not the page, and follows the filter", async () => {
+    const page1 = await listAuditEvents(userA.id, { page: 1, pageSize: 20 });
+    expect(page1.total).toBe(25);
+    const page2 = await listAuditEvents(userA.id, { page: 2, pageSize: 20 });
+    expect(page2.total).toBe(25); // total is over the whole matched set
+    const ideas = await listAuditEvents(userA.id, { pageSize: 5, action: "idea." });
+    expect(ideas.total).toBe(22);
+    expect(ideas.events).toHaveLength(5);
+    const auth = await listAuditEvents(userA.id, { pageSize: 100, action: "auth." });
+    expect(auth.total).toBe(3);
+    const b = await listAuditEvents(userB.id, { pageSize: 20 });
+    expect(b.total).toBe(2); // ownership holds for the count too
+  });
+
   it("page 2 holds the remainder and hasMore flips to false", async () => {
     const page2 = await listAuditEvents(userA.id, { page: 2, pageSize: 20 });
     expect(page2.events).toHaveLength(5);
