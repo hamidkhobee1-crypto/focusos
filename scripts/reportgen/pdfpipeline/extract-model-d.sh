@@ -20,7 +20,7 @@ src = src.replace(
     "function buildCoverR1(config) {\n  require('fs').writeFileSync(process.env.COVER_CFG, JSON.stringify(config, null, 1));",
     1)
 src = src.replace(
-    'const out = "/home/z/my-project/download/FocusOS-Phase-C-Delivery-Report.docx";',
+    'const out = "/home/z/my-project/download/FocusOS-Phase-D-Delivery-Report.docx";',
     'const out = process.env.STUB_OUT;', 1)
 open(f"{tmp}/gen-d-stub.js", "w").write(src)
 print("patched copy written")
