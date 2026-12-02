@@ -1,16 +1,18 @@
 // GET/POST /api/opportunities — رادار فرصت‌های درآمدی.
 //
-// Honest-by-design: FocusOS has no web-crawling research service, so every
-// opportunity here is either recorded manually by the user (with an optional
-// source URL) or imported by them from an external source they saw themselves.
-// The API never fabricates opportunities, sources, or credibility — empty list
-// means "no opportunities recorded yet", shown as an explicit empty state.
+// Honest-by-design: opportunities are recorded manually by the user, or
+// pre-filled from the optional real web-search adapter (proposal → user
+// review → explicit save). The API never fabricates opportunities, sources,
+// or credibility — empty list means "no opportunities recorded yet", shown
+// as an explicit empty state. `search.configured` (additive field) honestly
+// reports whether a search service secret was configured.
 
 import { z } from "zod";
 import { ApiError, jsonOk, withApi } from "@/lib/api/response";
 import { clientIp } from "@/lib/api/origin";
 import { opportunityCreateSchema } from "@/lib/validation/schemas";
 import { writeAudit } from "@/lib/audit";
+import { searchConfigured } from "@/lib/env";
 import { db } from "@/lib/db";
 
 const listQuerySchema = z.object({
@@ -25,7 +27,7 @@ export const GET = withApi({ auth: true }, async ({ req, user }) => {
     orderBy: { updatedAt: "desc" },
     take: 200,
   });
-  return jsonOk({ opportunities });
+  return jsonOk({ opportunities, search: { configured: searchConfigured() } });
 });
 
 export const POST = withApi({ auth: true }, async ({ req, user }) => {

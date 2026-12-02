@@ -1,7 +1,7 @@
 "use client";
 
 import * as React from "react";
-import { ExternalLink, Plus, Radar, RefreshCw, Trash2 } from "lucide-react";
+import { ExternalLink, Plus, Radar, RefreshCw, Search, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -32,9 +32,19 @@ import { api } from "@/components/shared/api-client";
 import { formatDateTimeFa } from "@/components/shared/format";
 import type { Idea } from "@/components/shared/api-types";
 
-/* ── Honest-by-design: FocusOS crawls nothing. Every opportunity below was
-   recorded by the user (optionally with the source URL they saw themselves).
-   An empty list is shown as an explicit empty state, never fake data. ── */
+/* ── Honest-by-design: FocusOS never fabricates opportunities. Items below
+   were recorded by the user, or pre-filled from the optional REAL web-search
+   adapter (proposal → user review → explicit save). The search card is
+   driven by the server's honest `search.configured` state — when no search
+   secret is configured, the disabled state is shown, never fake results. ── */
+
+interface OpportunityProposal {
+  title: string;
+  url: string;
+  snippet: string;
+}
+
+type SearchStatus = "idle" | "loading" | "ok" | "unconfigured" | "error";
 
 interface Opportunity {
   id: string;
@@ -94,6 +104,14 @@ function parseList(raw: string): string[] {
   }
 }
 
+function safeHost(url: string): string {
+  try {
+    return new URL(url).host;
+  } catch {
+    return "";
+  }
+}
+
 interface OpportunityForm {
   title: string;
   description: string;
@@ -148,6 +166,11 @@ export default function OpportunitiesPage() {
   const [form, setForm] = React.useState<OpportunityForm>(emptyForm);
   const [saving, setSaving] = React.useState(false);
   const [deleteTarget, setDeleteTarget] = React.useState<Opportunity | null>(null);
+  const [searchConfigured, setSearchConfigured] = React.useState<boolean | null>(null);
+  const [searchQuery, setSearchQuery] = React.useState("");
+  const [searchStatus, setSearchStatus] = React.useState<SearchStatus>("idle");
+  const [searchResults, setSearchResults] = React.useState<OpportunityProposal[]>([]);
+  const [searchMessage, setSearchMessage] = React.useState("");
 
   const load = React.useCallback(async () => {
     setLoading(true);
@@ -155,13 +178,14 @@ export default function OpportunitiesPage() {
       const params = new URLSearchParams();
       if (statusFilter !== "ALL") params.set("status", statusFilter);
       const [opp, ideaRes] = await Promise.all([
-        api<{ opportunities: Opportunity[] }>(
+        api<{ opportunities: Opportunity[]; search?: { configured?: boolean } }>(
           `/api/opportunities${params.toString() ? `?${params.toString()}` : ""}`
         ),
         api<{ ideas: Idea[] }>("/api/ideas"),
       ]);
       setItems(Array.isArray(opp?.opportunities) ? opp.opportunities : []);
       setIdeas(Array.isArray(ideaRes?.ideas) ? ideaRes.ideas : []);
+      setSearchConfigured(typeof opp?.search?.configured === "boolean" ? opp.search.configured : null);
     } catch (error) {
       toast.error(error instanceof Error ? error.message : "خطای شبکه — دوباره تلاش کنید");
     } finally {
@@ -245,6 +269,42 @@ export default function OpportunitiesPage() {
   const ideaTitle = (id: string | null) =>
     id ? ideas.find((i) => i.id === id)?.title ?? null : null;
 
+  const runSearch = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const q = searchQuery.trim();
+    if (q.length < 2) {
+      toast.error("عبارت جست‌وجو حداقل دو نویسه است.");
+      return;
+    }
+    setSearchStatus("loading");
+    try {
+      const res = await api<{ status: string; message?: string; results?: OpportunityProposal[] }>(
+        `/api/opportunities/search?q=${encodeURIComponent(q)}`
+      );
+      setSearchResults(Array.isArray(res?.results) ? res.results : []);
+      setSearchMessage(res?.message ?? "");
+      setSearchStatus(
+        res?.status === "ok" ? "ok" : res?.status === "unconfigured" ? "unconfigured" : "error"
+      );
+    } catch (error) {
+      setSearchStatus("error");
+      setSearchMessage(error instanceof Error ? error.message : "خطای شبکه — دوباره تلاش کنید");
+    }
+  };
+
+  const prefillFromResult = (r: OpportunityProposal) => {
+    setEditingId(null);
+    setForm({
+      ...emptyForm,
+      title: r.title.slice(0, 200),
+      description: r.snippet,
+      sourceUrl: r.url,
+      sourceType: "WEB",
+      credibility: "UNKNOWN",
+    });
+    setFormOpen(true);
+  };
+
   return (
     <div className="space-y-6">
       <PageHeader
@@ -278,10 +338,80 @@ export default function OpportunitiesPage() {
             ))}
           </SelectContent>
         </Select>
-        <p className="text-xs leading-6 text-muted-foreground">
-          سرویس جست‌وجوی وب در این نسخه فعال نیست؛ فرصت‌ها را دستی ثبت کنید یا از منبعی که خودتان دیده‌اید وارد کنید.
-        </p>
+        {searchConfigured ? (
+          <form onSubmit={runSearch} className="flex w-full gap-2 sm:flex-1">
+            <Input
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+              placeholder="جست‌وجوی واقعی وب برای فرصت‌ها…"
+              maxLength={200}
+              className="h-11"
+              dir="auto"
+              aria-label="عبارت جست‌وجو"
+            />
+            <Button type="submit" variant="outline" disabled={searchStatus === "loading"} className="h-11 shrink-0">
+              <Search className="size-4" aria-hidden="true" />
+              {searchStatus === "loading" ? "در حال جست‌وجو…" : "جست‌وجو"}
+            </Button>
+          </form>
+        ) : (
+          <p className="text-xs leading-6 text-muted-foreground">
+            سرویس جست‌وجوی وب پیکربندی نشده است؛ فرصت‌ها را دستی ثبت کنید یا از منبعی که خودتان دیده‌اید وارد کنید. فعال‌سازی فقط با Secret: ‏SEARCH_API_BASE و SEARCH_API_KEY.
+          </p>
+        )}
       </div>
+
+      {searchStatus === "ok" && searchResults.length > 0 ? (
+        <Card className="py-0">
+          <CardContent className="space-y-3 p-4">
+            <p className="text-xs leading-6 text-muted-foreground">
+              نتایج واقعی سرویس جست‌وجو هستند؛ هیچ نتیجه‌ای خودکار ذخیره نمی‌شود — با «پیش‌ثبت» وارد فرم شوید و خودتان تأیید کنید. اعتبار هر منبع را خودتان بسنجید.
+            </p>
+            <ul className="space-y-2">
+              {searchResults.map((r, i) => (
+                <li
+                  key={`${r.url}-${i}`}
+                  className="flex items-start justify-between gap-3 rounded-md border p-3"
+                >
+                  <div className="min-w-0 space-y-1">
+                    <a
+                      href={r.url}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="block truncate text-sm font-medium hover:underline"
+                      dir="auto"
+                    >
+                      {r.title}
+                    </a>
+                    {r.snippet ? (
+                      <p className="line-clamp-2 text-xs text-muted-foreground" dir="auto">
+                        {r.snippet}
+                      </p>
+                    ) : null}
+                    <p className="text-[11px] text-muted-foreground" dir="ltr">
+                      {safeHost(r.url)}
+                    </p>
+                  </div>
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    className="shrink-0"
+                    onClick={() => prefillFromResult(r)}
+                  >
+                    پیش‌ثبت
+                  </Button>
+                </li>
+              ))}
+            </ul>
+          </CardContent>
+        </Card>
+      ) : null}
+      {searchStatus === "unconfigured" && searchMessage ? (
+        <p className="text-xs leading-6 text-muted-foreground">{searchMessage}</p>
+      ) : null}
+      {searchStatus === "error" && searchMessage ? (
+        <p className="text-xs leading-6 text-destructive">{searchMessage}</p>
+      ) : null}
 
       {loading ? (
         <div className="space-y-3">

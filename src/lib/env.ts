@@ -15,6 +15,8 @@ export const env = {
   authSecret: process.env.AUTH_SECRET ?? "",
   aiProvider: process.env.AI_PROVIDER ?? "",
   aiApiKey: process.env.AI_API_KEY ?? "",
+  searchApiBase: process.env.SEARCH_API_BASE ?? "",
+  searchApiKey: process.env.SEARCH_API_KEY ?? "",
   focus: {
     sessionMaxAgeSeconds: 60 * 60 * 24 * 7, // 7 days
     cookieName: "fos_session",
@@ -40,4 +42,13 @@ export function authSecret(): string {
 
 export function aiConfigured(): boolean {
   return Boolean(env.aiProvider && env.aiApiKey);
+}
+
+/**
+ * Quick hint whether a web-search secret pair exists. The strict https/
+ * validation happens in resolveSearchProvider — this only drives the honest
+ * UI state (search card vs. explicit disabled message).
+ */
+export function searchConfigured(): boolean {
+  return Boolean(env.searchApiBase && env.searchApiKey);
 }
