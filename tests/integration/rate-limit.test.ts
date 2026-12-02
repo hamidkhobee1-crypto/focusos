@@ -53,15 +53,21 @@ describe("durable rate limit (Phase G)", () => {
   it("a new window resets the bucket (fixed-window semantics)", async () => {
     const key = `${PREFIX}:roll`;
     for (let i = 0; i < 2; i++) {
-      expect((await checkRateLimitDurable(key, 2, 120)).allowed).toBe(true);
+      expect((await checkRateLimitDurable(key, 2, 2_000)).allowed).toBe(true);
     }
-    expect((await checkRateLimitDurable(key, 2, 120)).allowed).toBe(false);
+    expect((await checkRateLimitDurable(key, 2, 2_000)).allowed).toBe(false);
     // Two full window sizes later the bucket MUST be fresh — deterministic
     // because the clock is pinned and advanced, not slept.
-    vi.setSystemTime(T0 + 260);
-    const fresh = await checkRateLimitDurable(key, 2, 120);
+    vi.setSystemTime(T0 + 4_200);
+    const fresh = await checkRateLimitDurable(key, 2, 2_000);
     expect(fresh.allowed).toBe(true);
     expect(fresh.remaining).toBe(1); // count=1 in the new window
+  });
+
+  it("rejects windows that are not second-granular (binding contract)", async () => {
+    await expect(checkRateLimitDurable(`${PREFIX}:subsec`, 3, 120)).rejects.toThrow(
+      /multiple of 1000/
+    );
   });
 
   it("keys are isolated from each other", async () => {
@@ -98,6 +104,25 @@ describe("durable rate limit (Phase G)", () => {
     const r = await enforceRateLimit(key, 10, 3_600_000, fullDurable);
     expect(r.allowed).toBe(false);
     expect(r.retryAfterSeconds).toBe(42);
+  });
+
+  it("circuit breaker: opens after consecutive failures, blocks fast, then recovers", async () => {
+    const key = `${PREFIX}:breaker`;
+    // Real DB call first — proves the durable path itself works.
+    expect((await checkRateLimitDurable(key, 10, 3_600_000)).allowed).toBe(true);
+    const state = (globalThis as Record<string, unknown>).__focusosDurableBreaker as
+      | { failures: number; openUntil: number }
+      | undefined;
+    expect(state).toBeDefined();
+    // Simulate the failure counter having just reached the threshold.
+    state!.failures = 3;
+    state!.openUntil = Date.now() + 60_000;
+    await expect(checkRateLimitDurable(key, 10, 3_600_000)).rejects.toThrow(/circuit open/);
+    // Cooldown over (clock pinned) → the real path runs again.
+    state!.openUntil = 0;
+    state!.failures = 0;
+    expect((await checkRateLimitDurable(key, 10, 3_600_000)).allowed).toBe(true);
+    expect(state!.failures).toBe(0);
   });
 
   it("in-memory limiter contract is unchanged", () => {

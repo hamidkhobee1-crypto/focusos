@@ -282,8 +282,9 @@ async function main() {
   ok("evidence created", res.status === 200, `got ${res.status}`);
   res = await user.req("GET", "/api/evidence?page=1&pageSize=1&type=NOTE");
   ok(
-    "evidence paged type filter: zero rows, stats still honest",
-    res.json?.data?.evidence?.length === 0 && res.json?.data?.stats?.total === 0,
+    "evidence paged type filter: exactly the completion NOTE (task completion stores one), stats honest",
+    res.json?.data?.evidence?.length === 1 && res.json?.data?.stats?.total === 1 &&
+    res.json?.data?.evidence?.[0]?.type === "NOTE",
     JSON.stringify(res.json?.data?.stats)
   );
   res = await user.req("GET", "/api/evidence?page=1&pageSize=1&type=LINK");

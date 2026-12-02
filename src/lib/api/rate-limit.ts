@@ -64,33 +64,102 @@ export function checkRateLimit(key: string, max: number, windowMs: number): Rate
 
 /**
  * L2 — durable fixed-window counter shared across isolates.
- * One atomic statement: inserts the bucket or, on conflict, increments the
- * count when the row already covers the current window, otherwise resets the
- * bucket to the new window. RETURNING gives the authoritative new count.
+ *
+ * Implementation note (Phase G, corrected): the first cut used one raw
+ * `INSERT … ON CONFLICT … RETURNING` via Prisma $queryRaw. That statement
+ * never came back through the web (fetch) libsql adapter against remote
+ * Turso — every call threw and the degradation path silently kept production
+ * on L1 only (verified live: zero 429s across 30+ attempts over an existing
+ * table). The counter is now built exclusively from the typed Prisma CRUD
+ * primitives every other endpoint already uses successfully in production:
+ *
+ *   1. updateMany({ key, windowStart }, count+1) — bumps the live bucket;
+ *   2. zero rows bumped → upsert() creates the bucket or resets a stale one;
+ *   3. findUnique() — the authoritative count (concurrent isolates may have
+ *      bumped further; reading slightly high fails safe — stricter, never
+ *      looser).
+ *
+ * `windowStart` is stored in SECONDS, not epoch-milliseconds: the
+ * Prisma/libsql parameter binding turns large JS numbers (epoch-ms ≈ 1.8e12)
+ * into REAL, which the INTEGER column rejects — the raw-SQL first cut died
+ * on exactly this remotely while passing locally. Seconds stay < 2^31 until
+ * 2038 and bind as INTEGER on every path. Consequently `windowMs` MUST be a
+ * multiple of 1000 — enforced with an explicit error, never silently.
+ *
+ * A small circuit breaker (3 consecutive failures → 60s cooldown) stops the
+ * hot path from hammering a broken DB route; enforceRateLimit's catch then
+ * degrades to L1 as designed.
  */
+
+const BREAKER_THRESHOLD = 3;
+const BREAKER_COOLDOWN_MS = 60_000;
+
+const globalForBreaker = globalThis as unknown as {
+  __focusosDurableBreaker?: { failures: number; openUntil: number };
+};
+
+const breaker: { failures: number; openUntil: number } =
+  globalForBreaker.__focusosDurableBreaker ??
+  (globalForBreaker.__focusosDurableBreaker = { failures: 0, openUntil: 0 });
+
 export async function checkRateLimitDurable(
   key: string,
   max: number,
   windowMs: number
 ): Promise<RateLimitResult> {
+  if (Date.now() < breaker.openUntil) {
+    throw new Error("durable rate-limit counter: circuit open (cooling down)");
+  }
+  try {
+    const result = await durableIncrement(key, max, windowMs);
+    breaker.failures = 0;
+    return result;
+  } catch (error) {
+    breaker.failures += 1;
+    if (breaker.failures >= BREAKER_THRESHOLD) {
+      breaker.openUntil = Date.now() + BREAKER_COOLDOWN_MS;
+    }
+    throw error;
+  }
+}
+
+async function durableIncrement(
+  key: string,
+  max: number,
+  windowMs: number
+): Promise<RateLimitResult> {
+  if (windowMs % 1000 !== 0) {
+    throw new Error(
+      "durable rate-limit counter: windowMs must be a multiple of 1000 (windowStart is stored in seconds)"
+    );
+  }
   const now = Date.now();
-  const windowStart = Math.floor(now / windowMs) * windowMs;
-  const rows = await db.$queryRaw<{ count: number }[]>`
-    INSERT INTO "RateLimitWindow" ("key", "windowStart", "count", "updatedAt")
-    VALUES (${key}, ${windowStart}, 1, ${new Date(now)})
-    ON CONFLICT("key") DO UPDATE SET
-      "count" = CASE WHEN "RateLimitWindow"."windowStart" = ${windowStart}
-                     THEN "RateLimitWindow"."count" + 1 ELSE 1 END,
-      "windowStart" = ${windowStart},
-      "updatedAt" = ${new Date(now)}
-    RETURNING "count"`;
-  const count = Number(rows[0]?.count ?? 1);
+  // Seconds, not ms — see the binding note above. Integer by construction.
+  const windowStart = Math.floor(now / windowMs) * (windowMs / 1000);
+  const bumped = await db.rateLimitWindow.updateMany({
+    where: { key, windowStart },
+    data: { count: { increment: 1 } },
+  });
+  if (bumped.count === 0) {
+    // No live bucket for this window: create it, or reset a stale bucket
+    // left over from an older window (the row is keyed by `${name}:${ip}`).
+    await db.rateLimitWindow.upsert({
+      where: { key },
+      create: { key, windowStart, count: 1 },
+      update: { windowStart, count: 1 },
+    });
+  }
+  const row = await db.rateLimitWindow.findUnique({
+    where: { key },
+    select: { windowStart: true, count: true },
+  });
+  const count = row && row.windowStart === windowStart ? row.count : 1;
   if (count > max) {
-    const windowEnd = windowStart + windowMs;
+    const windowEndMs = (windowStart + windowMs / 1000) * 1000;
     return {
       allowed: false,
       remaining: 0,
-      retryAfterSeconds: Math.max(1, Math.ceil((windowEnd - now) / 1000)),
+      retryAfterSeconds: Math.max(1, Math.ceil((windowEndMs - now) / 1000)),
     };
   }
   return { allowed: true, remaining: Math.max(0, max - count), retryAfterSeconds: 0 };
