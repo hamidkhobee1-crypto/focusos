@@ -157,7 +157,7 @@ export default function WeeklyReviewPage() {
       <PageHeader
         title="بازنگری هفتگی"
         description="یک رکورد صادقانه به‌ازای هر هفته: چه ساختی، چه شواهدی دارید و یاد گرفتید. خوراک حافظهٔ تصمیم‌ها."
-        voiceClip="reports"
+        voiceClip="weekly-review"
         actions={
           <Button variant="outline" onClick={() => void load()} disabled={loading} className="h-11">
             <RefreshCw className="size-4" aria-hidden="true" />

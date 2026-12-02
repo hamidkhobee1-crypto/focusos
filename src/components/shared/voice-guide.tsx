@@ -3,8 +3,8 @@
 /**
  * Persian voice guide player — pre-generated neural TTS clips shipped as
  * static assets (/audio/guides/<clip>.mp3). One shared Audio instance app-wide
- * so guides never overlap. Works on every device (plain MP3 playback), no
- * runtime TTS dependency.
+ * so guides never overlap (starting a new guide stops the previous one).
+ * Works on every device (plain MP3 playback), no runtime TTS dependency.
  */
 
 import * as React from "react";
@@ -13,22 +13,12 @@ import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 
-/** Clips shipped in public/audio/guides — keep in sync with generate_voice_guides.py. */
-export const VOICE_GUIDE_CLIPS = [
-  "dashboard",
-  "ideas",
-  "ideas-form",
-  "scoring",
-  "projects",
-  "tasks",
-  "planner",
-  "focus",
-  "reports",
-  "settings",
-  "help",
-] as const;
+// Single source of truth lives in the pure data module; re-exported here for
+// backward compatibility with existing imports.
+export { VOICE_GUIDE_CLIPS } from "@/lib/voice-guide-clips";
+export type { VoiceGuideClip } from "@/lib/voice-guide-clips";
 
-export type VoiceGuideClip = (typeof VOICE_GUIDE_CLIPS)[number];
+import type { VoiceGuideClip } from "@/lib/voice-guide-clips";
 
 let sharedAudio: HTMLAudioElement | null = null;
 

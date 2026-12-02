@@ -10,6 +10,7 @@
 import * as React from "react";
 import { Bot, RotateCcw, SendHorizontal, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { VoiceGuide } from "@/components/shared/voice-guide";
 import { Textarea } from "@/components/ui/textarea";
 import { cn } from "@/lib/utils";
 
@@ -136,6 +137,12 @@ export function AssistantWidget() {
                 راهنمای شما در FocusOS — ساده بپرسید، ساده جواب بگیرید
               </p>
             </div>
+            {/* Persian audio guide for the assistant itself — same shared player as page headers. */}
+            <VoiceGuide
+              clip="assistant"
+              compact
+              className="border-primary-foreground/40 bg-transparent text-primary-foreground hover:bg-primary-foreground/15 hover:text-primary-foreground"
+            />
             <Button
               variant="ghost"
               size="icon"
