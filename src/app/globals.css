@@ -44,6 +44,11 @@
 }
 
 :root {
+  /* Native browser controls (date/time inputs, selects, scrollbars) follow the
+     active palette: light for :root and light-family themes, dark when the
+     .dark class is present. Without this, Chrome paints dark calendar icons
+     and near-invisible date placeholders on the dark theme. */
+  color-scheme: light;
   --radius: 0.75rem;
   --background: #F1F2EF;
   --foreground: #303A38;
@@ -52,27 +57,27 @@
   --popover: #FFFFFF;
   --popover-foreground: #303A38;
   --primary: #688B78;
-  --primary-foreground: #FFFFFF;
+  --primary-foreground: #111714;
   --secondary: #B8C9BD;
   --secondary-foreground: #22312B;
   --muted: #E7E9E4;
   --muted-foreground: #5C6864;
   --accent: #C69B64;
-  --accent-foreground: #FFFFFF;
+  --accent-foreground: #251B0E;
   --destructive: #B4544A;
   --destructive-foreground: #FFFFFF;
   --border: #D9DDD6;
   --input: #D9DDD6;
   --ring: #688B78;
   --chart-1: #688B78;
-  --chart-2: #C69B64;
-  --chart-3: #B8C9BD;
+  --chart-2: #B38142;
+  --chart-3: #71937B;
   --chart-4: #8A9A5B;
   --chart-5: #303A38;
   --sidebar: #EBEDE8;
   --sidebar-foreground: #303A38;
   --sidebar-primary: #688B78;
-  --sidebar-primary-foreground: #FFFFFF;
+  --sidebar-primary-foreground: #111714;
   --sidebar-accent: #E0E4DE;
   --sidebar-accent-foreground: #303A38;
   --sidebar-border: #D9DDD6;
@@ -80,6 +85,7 @@
 }
 
 .dark {
+  color-scheme: dark;
   --background: #171C1B;
   --foreground: #E4E9E7;
   --card: #202725;
@@ -94,14 +100,14 @@
   --muted-foreground: #9AA8A3;
   --accent: #D0A877;
   --accent-foreground: #241B10;
-  --destructive: #C96B62;
-  --destructive-foreground: #FFFFFF;
-  --border: #2C3432;
-  --input: #2C3432;
+  --destructive: #D18079;
+  --destructive-foreground: #2A100D;
+  --border: #3F4A47;
+  --input: #3F4A47;
   --ring: #7FA893;
   --chart-1: #7FA893;
   --chart-2: #D0A877;
-  --chart-3: #31403A;
+  --chart-3: #628074;
   --chart-4: #8A9A5B;
   --chart-5: #E4E9E7;
   --sidebar: #1C2321;
@@ -110,7 +116,7 @@
   --sidebar-primary-foreground: #16201C;
   --sidebar-accent: #262F2C;
   --sidebar-accent-foreground: #E4E9E7;
-  --sidebar-border: #2C3432;
+  --sidebar-border: #3F4A47;
   --sidebar-ring: #7FA893;
 }
 
@@ -132,7 +138,7 @@
   --muted: #E1EBF2;
   --muted-foreground: #54707F;
   --accent: #E76F51;
-  --accent-foreground: #FFFFFF;
+  --accent-foreground: #2D0E06;
   --destructive: #B4544A;
   --destructive-foreground: #FFFFFF;
   --border: #D3E1EA;
@@ -140,8 +146,8 @@
   --ring: #23698F;
   --chart-1: #23698F;
   --chart-2: #E76F51;
-  --chart-3: #4EA0C4;
-  --chart-4: #8FB8A8;
+  --chart-3: #3E94BA;
+  --chart-4: #5F9681;
   --chart-5: #1C2B36;
   --sidebar: #E4EDF3;
   --sidebar-foreground: #1C2B36;
@@ -167,7 +173,7 @@
   --muted: #E5EDDF;
   --muted-foreground: #5D6E52;
   --accent: #C97B3D;
-  --accent-foreground: #FFFFFF;
+  --accent-foreground: #28180B;
   --destructive: #A94A3D;
   --destructive-foreground: #FFFFFF;
   --border: #D8E2CF;
@@ -175,7 +181,7 @@
   --ring: #3F6B44;
   --chart-1: #3F6B44;
   --chart-2: #C97B3D;
-  --chart-3: #7BA05B;
+  --chart-3: #749655;
   --chart-4: #2F4B33;
   --chart-5: #27331F;
   --sidebar: #E9F0E2;
@@ -196,7 +202,7 @@
   --popover: #FFFFFF;
   --popover-foreground: #3A2A20;
   --primary: #C25E3A;
-  --primary-foreground: #FFFFFF;
+  --primary-foreground: #080402;
   --secondary: #F1DCC8;
   --secondary-foreground: #6E3B22;
   --muted: #F2E6DA;
@@ -210,13 +216,13 @@
   --ring: #C25E3A;
   --chart-1: #C25E3A;
   --chart-2: #2F6F6A;
-  --chart-3: #E0A458;
+  --chart-3: #C27D24;
   --chart-4: #8C5383;
   --chart-5: #3A2A20;
   --sidebar: #F3E9DD;
   --sidebar-foreground: #3A2A20;
   --sidebar-primary: #C25E3A;
-  --sidebar-primary-foreground: #FFFFFF;
+  --sidebar-primary-foreground: #080402;
   --sidebar-accent: #EBDCC9;
   --sidebar-accent-foreground: #3A2A20;
   --sidebar-border: #E6D7C6;
@@ -245,7 +251,7 @@
   --ring: #7C5B33;
   --chart-1: #7C5B33;
   --chart-2: #50775A;
-  --chart-3: #C0913F;
+  --chart-3: #AD8239;
   --chart-4: #8C6E4A;
   --chart-5: #33291C;
   --sidebar: #EFE7D4;
@@ -274,9 +280,9 @@
   --accent: #E8B45A;
   --accent-foreground: #201503;
   --destructive: #D96A5F;
-  --destructive-foreground: #FFFFFF;
-  --border: #22304A;
-  --input: #22304A;
+  --destructive-foreground: #260D09;
+  --border: #2C3E5F;
+  --input: #2C3E5F;
   --ring: #6D9BEA;
   --chart-1: #6D9BEA;
   --chart-2: #E8B45A;
@@ -289,7 +295,7 @@
   --sidebar-primary-foreground: #0B1220;
   --sidebar-accent: #1A2539;
   --sidebar-accent-foreground: #E4EAF5;
-  --sidebar-border: #22304A;
+  --sidebar-border: #2C3E5F;
   --sidebar-ring: #6D9BEA;
 }
 
@@ -309,9 +315,9 @@
   --accent: #3FD9A6;
   --accent-foreground: #04241A;
   --destructive: #D96A5F;
-  --destructive-foreground: #FFFFFF;
-  --border: #272F4E;
-  --input: #272F4E;
+  --destructive-foreground: #260D09;
+  --border: #353F69;
+  --input: #353F69;
   --ring: #8F7FF0;
   --chart-1: #8F7FF0;
   --chart-2: #3FD9A6;
@@ -324,7 +330,7 @@
   --sidebar-primary-foreground: #100B22;
   --sidebar-accent: #1E2540;
   --sidebar-accent-foreground: #E7E9F4;
-  --sidebar-border: #272F4E;
+  --sidebar-border: #353F69;
   --sidebar-ring: #8F7FF0;
 }
 
