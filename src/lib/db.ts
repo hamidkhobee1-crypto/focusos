@@ -1,6 +1,7 @@
 import { PrismaClient } from "@prisma/client";
 import { PrismaLibSQL as PrismaLibSQLNode } from "@prisma/adapter-libsql";
 import { PrismaLibSQL as PrismaLibSQLWeb } from "@prisma/adapter-libsql/web";
+import { DB_QUERY_TIMEOUT_MS, withTimeout } from "@/lib/db-timeout";
 
 /**
  * FocusOS database client.
@@ -13,6 +14,14 @@ import { PrismaLibSQL as PrismaLibSQLWeb } from "@prisma/adapter-libsql/web";
  * workerd — the runtime cancels it with "Worker's code had hung" and the
  * request returns 500. The web build issues plain fetch() calls, which is
  * exactly what Cloudflare recommends for outbound HTTP.
+ *
+ * Issue #1 RCA hardening (2026-12-04): even the web adapter's fetches can
+ * stall, and an UNBOUNDED await is what produced the paired 500s — the hung
+ * request gets canceled by the runtime and its promise resolves inside the
+ * next request's context. Every model operation and raw query therefore
+ * races against DB_QUERY_TIMEOUT_MS below ($allOperations also covers
+ * $queryRaw/$executeRaw), so our requests always settle inside their own
+ * request context instead of hanging until the runtime cancels them.
  */
 
 type PrismaClientWithTx = PrismaClient & {
@@ -47,10 +56,25 @@ function createAdapter(): PrismaLibSQLNode {
 }
 
 function createPrismaClient(): PrismaClientWithTx {
-  return new PrismaClient({
+  const client = new PrismaClient({
     adapter: createAdapter(),
     log: ["warn", "error"],
-  }) as PrismaClientWithTx;
+  });
+  // Issue #1 hardening: bound every database operation with a hard deadline
+  // (see module docs). `query(args)` passes the untouched arguments through;
+  // a timed-out query rejects with DbTimeoutError, which endpoints surface
+  // through the standard error envelope instead of awaiting forever.
+  const bounded = client.$extends({
+    query: {
+      $allOperations({ operation, args, query }) {
+        return withTimeout(query(args), DB_QUERY_TIMEOUT_MS, `db:${operation}`);
+      },
+    },
+  });
+  // The extended client is structurally a superset of PrismaClient but TS
+  // cannot express that identity here; the cast keeps the public `db` type
+  // (and every call site) unchanged while the runtime wraps every operation.
+  return bounded as unknown as PrismaClientWithTx;
 }
 
 /**

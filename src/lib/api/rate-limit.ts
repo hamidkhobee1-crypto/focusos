@@ -15,10 +15,15 @@
  * be reached, requests are still bounded by the per-isolate window L1 and the
  * failure is logged — the deployment degrades to exactly the pre-Phase-G
  * behavior, never to an unlimited state, and never locks legitimate users
- * out because of an infrastructure hiccup.
+ * out because of an infrastructure hiccup. Since the Issue #1 RCA the
+ * contract also holds against HANGS, not just throws: the durable attempt is
+ * raced against DURABLE_LIMIT_TIMEOUT_MS, so a stalled Turso route degrades
+ * to L1 in bounded time instead of hanging the request until the Workers
+ * runtime cancels it as "hung" (the mechanism behind the paired 500s).
  */
 
 import { db } from "@/lib/db";
+import { DURABLE_LIMIT_TIMEOUT_MS, withTimeout } from "@/lib/db-timeout";
 
 interface Window {
   timestamps: number[];
@@ -111,7 +116,13 @@ export async function checkRateLimitDurable(
     throw new Error("durable rate-limit counter: circuit open (cooling down)");
   }
   try {
-    const result = await durableIncrement(key, max, windowMs);
+    // Bounded wait — a stall degrades to L1 via the catch below instead of
+    // hanging until the runtime's hang-cancellation (Issue #1 pairing).
+    const result = await withTimeout(
+      durableIncrement(key, max, windowMs),
+      DURABLE_LIMIT_TIMEOUT_MS,
+      "durable rate-limit counter"
+    );
     breaker.failures = 0;
     return result;
   } catch (error) {
