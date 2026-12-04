@@ -3,6 +3,7 @@ import path from "node:path";
 import { describe, expect, it } from "vitest";
 import {
   DEFAULT_THEME,
+  DARK_FAMILY_CLASS,
   THEME_PRESETS,
   THEME_VALUES,
   THEME_BOOT_SCRIPT,
@@ -60,12 +61,16 @@ describe("theme presets", () => {
     }
     // The base DARK palette has no custom class — it resolves via `.dark` itself.
     expect(getThemePreset("DARK")?.cssClass).toBeNull();
-    expect(htmlClassesFor("DARK", false)).toEqual(["dark"]);
-    // Every custom dark-family palette must carry `dark` + its own class.
+    // Every dark-family presentation carries the FocusOS-owned family class
+    // (decision #13) so tokens survive a foreign `dark` toggle.
     for (const p of THEME_PRESETS) {
-      if (p.cssClass && p.kind === "dark") {
-        expect(htmlClassesFor(p.value, false)).toContain("dark");
-        expect(htmlClassesFor(p.value, false)).toContain(p.cssClass);
+      const classes = htmlClassesFor(p.value, false);
+      if (p.kind === "dark") {
+        expect(classes).toContain("dark");
+        expect(classes).toContain(DARK_FAMILY_CLASS);
+        if (p.cssClass) expect(classes).toContain(p.cssClass);
+      } else if (p.value !== "SYSTEM") {
+        expect(classes).not.toContain(DARK_FAMILY_CLASS);
       }
     }
   });
@@ -81,12 +86,12 @@ describe("theme presets", () => {
 describe("htmlClassesFor", () => {
   it("SYSTEM follows the OS preference", () => {
     expect(htmlClassesFor("SYSTEM", false)).toEqual([]);
-    expect(htmlClassesFor("SYSTEM", true)).toEqual(["dark"]);
+    expect(htmlClassesFor("SYSTEM", true)).toEqual(["dark", "theme-dark"]);
   });
 
   it("LIGHT/DARK map to the base palettes", () => {
     expect(htmlClassesFor("LIGHT", false)).toEqual([]);
-    expect(htmlClassesFor("DARK", true)).toEqual(["dark"]);
+    expect(htmlClassesFor("DARK", true)).toEqual(["dark", "theme-dark"]);
   });
 
   it("light palettes carry only their own class", () => {
@@ -94,9 +99,9 @@ describe("htmlClassesFor", () => {
     expect(htmlClassesFor("SEPIA", true)).toEqual(["theme-sepia"]);
   });
 
-  it("dark palettes carry dark + their own class", () => {
-    expect(htmlClassesFor("MIDNIGHT", false)).toEqual(["dark", "theme-midnight"]);
-    expect(htmlClassesFor("AURORA", false)).toEqual(["dark", "theme-aurora"]);
+  it("dark palettes carry dark + the family class + their own class", () => {
+    expect(htmlClassesFor("MIDNIGHT", false)).toEqual(["dark", "theme-dark", "theme-midnight"]);
+    expect(htmlClassesFor("AURORA", false)).toEqual(["dark", "theme-dark", "theme-aurora"]);
   });
 });
 
@@ -128,6 +133,56 @@ describe("theme boot script", () => {
     }
     // No imports/template placeholders — must run as-is before paint.
     expect(THEME_BOOT_SCRIPT).not.toMatch(/\bimport\b|`/);
+  });
+
+  it("stamps theme-dark on every dark-family branch including the OS fallback", () => {
+    for (const branch of [
+      'DARK:["dark","theme-dark"]',
+      'MIDNIGHT:["dark","theme-dark","theme-midnight"]',
+      'AURORA:["dark","theme-dark","theme-aurora"]',
+      '?["dark","theme-dark"]:[]',
+    ]) {
+      expect(THEME_BOOT_SCRIPT).toContain(branch);
+    }
+  });
+});
+
+/**
+ * Regression lock (2026-12-04, decision #13): every dark-family presentation
+ * carries the FocusOS-owned `theme-dark` class and the stylesheet keys the
+ * dark token block off BOTH `.dark` and `.theme-dark`. `dark` is a shared
+ * ecosystem convention other code may toggle independently; if that ever
+ * happens, the palette and dark: utilities must still resolve.
+ */
+describe("theme-dark family class contract", () => {
+  const PROJECT_ROOT = path.resolve(__dirname, "..", "..");
+  const css = readFileSync(path.join(PROJECT_ROOT, "src/app/globals.css"), "utf8");
+
+  it("resolves dark tokens from theme-dark alone", () => {
+    expect(css).toMatch(/\.dark,\s*\.theme-dark\s*\{/);
+    expect(css).toContain("--background: #171C1B");
+    expect(css).toMatch(/\.dark,\s*\.theme-dark\s*\{[\s\S]*?color-scheme:\s*dark/);
+  });
+
+  it("extends the Tailwind dark: variant to theme-dark", () => {
+    expect(css).toContain("@custom-variant dark (&:is(.dark *, .theme-dark *));");
+  });
+
+  it("every palette defines the notice (toast) token set", () => {
+    const kinds = ["success", "info", "warning", "error"];
+    const props = ["bg", "border", "text"];
+    const blocks = [":root", ...[...css.matchAll(/(\.dark,\s*\.theme-dark|\.theme-[\w-]+)\s*\{/g)].map((m) => m[1])];
+    expect(blocks).toHaveLength(8);
+    for (const block of blocks) {
+      const escaped = block === ":root" ? ":root" : block.replace(".", "\\."); 
+      const m = css.match(new RegExp(`${escaped}\\s*\\{([\\s\\S]*?)\\}`));
+      expect(m, block).toBeTruthy();
+      for (const kind of kinds) {
+        for (const prop of props) {
+          expect(m![1]).toContain(`--notice-${kind}-${prop}:`);
+        }
+      }
+    }
   });
 });
 

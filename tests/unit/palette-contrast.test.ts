@@ -1,9 +1,11 @@
 /**
  * Palette contrast contract (2026-12-04) — locks the WCAG fixes of decision
- * record #12 into CI. Parses globals.css and asserts, for every palette:
+ * record #12 and the notice (toast) tokens of decision #13 into CI. Parses
+ * globals.css and asserts, for every palette:
  *  - all text pairs >= 4.5:1 (AA normal text)
  *  - destructive-as-text on card >= 4.5:1, destructive button label >= 4.5:1
  *  - every chart series >= 3:1 on its card
+ *  - notice text (toast text/bg) >= 4.5:1 — toasts carry real Persian text
  * Border/hairline pairs are intentionally NOT asserted (advisory per the
  * shadcn/GitHub-dark practice documented in the README decision record).
  */
@@ -27,18 +29,23 @@ function contrast(a: string, b: string): number {
 }
 
 function tokens(block: string): Record<string, string> {
-  const escaped = block.includes(":root") ? ":root" : block.replace(".", "\\.");
+  // Block names mirror the source selector (".dark, .theme-dark" spans two
+  // lines in globals.css) — dots are literal, whitespace is flexible.
+  const escaped = block.includes(":root")
+    ? ":root"
+    : block.replace(/\./g, "\\.").replace(/\s+/g, "\\s*");
   const m = CSS.match(new RegExp(`${escaped}\\s*\\{([\\s\\S]*?)\\}`));
   if (!m) throw new Error(`palette block ${block} not found`);
   return Object.fromEntries([...m[1].matchAll(/--([\w-]+):\s*(#[0-9A-Fa-f]{6})/g)].map(([, k, v]) => [k, v]));
 }
 
-// 8 CSS blocks = :root (implicit LIGHT + SYSTEM-light base) + the .dark base
-// + 6 curated classes; LIGHT/DARK presets intentionally have no dedicated class.
+// 8 CSS blocks = :root (implicit LIGHT + SYSTEM-light base) + the grouped dark
+// base (`.dark, .theme-dark`) + 6 curated classes; LIGHT/DARK presets
+// intentionally have no dedicated class (decision #13).
 
 const BLOCKS = [
   ":root",
-  ...[...CSS.matchAll(/(\.dark|\.theme-[\w-]+)\s*\{/g)].map((m) => m[1]),
+  ...[...CSS.matchAll(/(\.dark,\s*\.theme-dark|\.theme-[\w-]+)\s*\{/g)].map((m) => m[1].replace(/\s+/g, " ")),
 ];
 const TEXT_PAIRS: Array<[string, string]> = [
   ["foreground", "background"],
@@ -53,12 +60,17 @@ const TEXT_PAIRS: Array<[string, string]> = [
   ["sidebar-foreground", "sidebar"],
   ["sidebar-primary-foreground", "sidebar-primary"],
   ["sidebar-accent-foreground", "sidebar-accent"],
+  // notice (toast) tokens — decision #13: Sonner richColors read these.
+  ["notice-success-text", "notice-success-bg"],
+  ["notice-info-text", "notice-info-bg"],
+  ["notice-warning-text", "notice-warning-bg"],
+  ["notice-error-text", "notice-error-bg"],
 ];
 
 describe("palette contrast contract (WCAG 2.1 AA)", () => {
   it("globals.css exposes the documented palette blocks", () => {
     expect(BLOCKS).toContain(":root");
-    expect(BLOCKS).toContain(".dark");
+    expect(BLOCKS).toContain(".dark, .theme-dark");
     expect(BLOCKS).toContain(".theme-midnight");
     expect(BLOCKS).toContain(".theme-aurora");
     expect(BLOCKS).toHaveLength(8);
@@ -98,7 +110,7 @@ describe("palette contrast contract (WCAG 2.1 AA)", () => {
   }
 
   it("dark palette keeps the audited corrected values", () => {
-    const t = tokens(".dark");
+    const t = tokens(".dark, .theme-dark");
     expect(t.destructive).toBe("#D18079");
     expect(t["destructive-foreground"]).toBe("#2A100D");
     expect(t["chart-3"]).toBe("#628074");
@@ -107,6 +119,6 @@ describe("palette contrast contract (WCAG 2.1 AA)", () => {
 
   it("color-scheme follows the theme classes for native browser controls", () => {
     expect(CSS).toMatch(/:root\s*\{[^}]*color-scheme:\s*light/);
-    expect(CSS).toMatch(/\.dark\s*\{[^}]*color-scheme:\s*dark/);
+    expect(CSS).toMatch(/\.dark,\s*\.theme-dark\s*\{[^}]*color-scheme:\s*dark/);
   });
 });

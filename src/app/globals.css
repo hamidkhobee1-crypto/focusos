@@ -1,7 +1,7 @@
 @import "tailwindcss";
 @import "tw-animate-css";
 
-@custom-variant dark (&:is(.dark *));
+@custom-variant dark (&:is(.dark *, .theme-dark *));
 
 @theme inline {
   --color-background: var(--background);
@@ -82,9 +82,24 @@
   --sidebar-accent-foreground: #303A38;
   --sidebar-border: #D9DDD6;
   --sidebar-ring: #688B78;
+  /* notice (toast) semantics — read by Sonner richColors via sonner.tsx.
+     Defined per palette block; scoped to the palette, never on the element. */
+  --notice-success-bg: #E4EFE7;
+  --notice-success-border: #BDD4C6;
+  --notice-success-text: #22502F;
+  --notice-info-bg: #E4EDF2;
+  --notice-info-border: #BBD2E0;
+  --notice-info-text: #1F5578;
+  --notice-warning-bg: #F6EBD6;
+  --notice-warning-border: #E2CD9E;
+  --notice-warning-text: #6E4E12;
+  --notice-error-bg: #F4E1DE;
+  --notice-error-border: #DFB7B0;
+  --notice-error-text: #842E26;
 }
 
-.dark {
+.dark,
+.theme-dark {
   color-scheme: dark;
   --background: #171C1B;
   --foreground: #E4E9E7;
@@ -118,11 +133,24 @@
   --sidebar-accent-foreground: #E4E9E7;
   --sidebar-border: #3F4A47;
   --sidebar-ring: #7FA893;
+  --notice-success-bg: #20302B;
+  --notice-success-border: #3A554A;
+  --notice-success-text: #A3CFB2;
+  --notice-info-bg: #1F2C33;
+  --notice-info-border: #385260;
+  --notice-info-text: #9CC3D8;
+  --notice-warning-bg: #322B1C;
+  --notice-warning-border: #5C4F2C;
+  --notice-warning-text: #DFC487;
+  --notice-error-bg: #312420;
+  --notice-error-border: #5E4038;
+  --notice-error-text: #E3A79C;
 }
 
 /* ---------- curated palettes ---------- */
 /* Each palette fully redefines the token set; dark-family palettes are used
-   together with the `dark` class (htmlClassesFor) for dark: utilities. */
+   together with the `dark` + `theme-dark` classes (htmlClassesFor) for dark:
+   utilities. Dark tokens also resolve from `theme-dark` alone (decision #13). */
 
 .theme-ocean {
   --background: #EEF4F8;
@@ -157,6 +185,18 @@
   --sidebar-accent-foreground: #1C2B36;
   --sidebar-border: #D3E1EA;
   --sidebar-ring: #23698F;
+  --notice-success-bg: #E3EFE9;
+  --notice-success-border: #BAD6C8;
+  --notice-success-text: #235B3D;
+  --notice-info-bg: #DFEDF5;
+  --notice-info-border: #AFD2E7;
+  --notice-info-text: #14507B;
+  --notice-warning-bg: #F7EBD5;
+  --notice-warning-border: #E3CC9C;
+  --notice-warning-text: #6E4E12;
+  --notice-error-bg: #F4E1DE;
+  --notice-error-border: #DFB7B0;
+  --notice-error-text: #842E26;
 }
 
 .theme-forest {
@@ -192,6 +232,18 @@
   --sidebar-accent-foreground: #27331F;
   --sidebar-border: #D8E2CF;
   --sidebar-ring: #3F6B44;
+  --notice-success-bg: #E3EFE0;
+  --notice-success-border: #B9D5B4;
+  --notice-success-text: #28522C;
+  --notice-info-bg: #E4EDF2;
+  --notice-info-border: #B9D1DF;
+  --notice-info-text: #1F5578;
+  --notice-warning-bg: #F6EBD8;
+  --notice-warning-border: #E2CB9F;
+  --notice-warning-text: #6E4C12;
+  --notice-error-bg: #F4E1DE;
+  --notice-error-border: #DFB7B0;
+  --notice-error-text: #842E26;
 }
 
 .theme-sunset {
@@ -227,6 +279,18 @@
   --sidebar-accent-foreground: #3A2A20;
   --sidebar-border: #E6D7C6;
   --sidebar-ring: #C25E3A;
+  --notice-success-bg: #E4EFE8;
+  --notice-success-border: #BDD5C7;
+  --notice-success-text: #235C3D;
+  --notice-info-bg: #E4EDF2;
+  --notice-info-border: #B9D1DF;
+  --notice-info-text: #1F5578;
+  --notice-warning-bg: #F8E9D2;
+  --notice-warning-border: #E7CB97;
+  --notice-warning-text: #7A4F0E;
+  --notice-error-bg: #F4E1DE;
+  --notice-error-border: #DFB7B0;
+  --notice-error-text: #842E26;
 }
 
 .theme-sepia {
@@ -262,6 +326,18 @@
   --sidebar-accent-foreground: #33291C;
   --sidebar-border: #E0D5BF;
   --sidebar-ring: #7C5B33;
+  --notice-success-bg: #E5EFE5;
+  --notice-success-border: #BDD6BF;
+  --notice-success-text: #2A5531;
+  --notice-info-bg: #E6EEE9;
+  --notice-info-border: #C2D5C8;
+  --notice-info-text: #33584A;
+  --notice-warning-bg: #F4ECD4;
+  --notice-warning-border: #DFC99C;
+  --notice-warning-text: #64490F;
+  --notice-error-bg: #F4E1DE;
+  --notice-error-border: #DFB7B0;
+  --notice-error-text: #842E26;
 }
 
 .theme-midnight {
@@ -297,6 +373,18 @@
   --sidebar-accent-foreground: #E4EAF5;
   --sidebar-border: #2C3E5F;
   --sidebar-ring: #6D9BEA;
+  --notice-success-bg: #14292C;
+  --notice-success-border: #2B524D;
+  --notice-success-text: #93CFB8;
+  --notice-info-bg: #14263E;
+  --notice-info-border: #2D5480;
+  --notice-info-text: #A5C6EC;
+  --notice-warning-bg: #312710;
+  --notice-warning-border: #69511A;
+  --notice-warning-text: #E9C674;
+  --notice-error-bg: #301F1C;
+  --notice-error-border: #6C332B;
+  --notice-error-text: #EBA294;
 }
 
 .theme-aurora {
@@ -332,6 +420,18 @@
   --sidebar-accent-foreground: #E7E9F4;
   --sidebar-border: #353F69;
   --sidebar-ring: #8F7FF0;
+  --notice-success-bg: #12302B;
+  --notice-success-border: #2B5C4E;
+  --notice-success-text: #8EDFBF;
+  --notice-info-bg: #192140;
+  --notice-info-border: #38437B;
+  --notice-info-text: #AAB2EE;
+  --notice-warning-bg: #312710;
+  --notice-warning-border: #69511A;
+  --notice-warning-text: #E9C674;
+  --notice-error-bg: #301F1C;
+  --notice-error-border: #6C332B;
+  --notice-error-text: #EBA294;
 }
 
 @layer base {

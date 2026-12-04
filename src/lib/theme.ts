@@ -17,6 +17,16 @@
 /** Theme for users who have never picked one (client + boot script fallback). */
 export const DEFAULT_THEME: ThemeValue = "DARK";
 
+/**
+ * FocusOS-owned class carried by EVERY dark-family presentation (decision
+ * #13, 2026-12-04). `dark` is a shared ecosystem convention (Tailwind,
+ * shadcn, extensions) that other code may toggle independently; if that ever
+ * happens, the palette tokens and dark: variants must still resolve. CSS keys
+ * the dark tokens off `.dark, .theme-dark`, so either class alone suffices —
+ * both are applied together under normal operation.
+ */
+export const DARK_FAMILY_CLASS = "theme-dark";
+
 export const THEME_VALUES = [
   "SYSTEM",
   "LIGHT",
@@ -141,18 +151,19 @@ export function resolveBase(
 }
 
 /**
- * Full class list for <html>. Dark-family palettes carry `dark` so
- * Tailwind `dark:` utilities (charts, shadcn internals) keep working.
+ * Full class list for <html>. Dark-family presentations carry `dark` (Tailwind
+ * `dark:` utilities for charts, shadcn internals) plus the FocusOS-owned
+ * `theme-dark` (decision #13) — see DARK_FAMILY_CLASS.
  */
 export function htmlClassesFor(value: ThemeValue, prefersDark: boolean): string[] {
   // Explicit base palettes ignore the OS preference by definition.
   if (value === "LIGHT") return [];
-  if (value === "DARK") return ["dark"];
-  if (value === "SYSTEM") return prefersDark ? ["dark"] : [];
+  if (value === "DARK") return ["dark", DARK_FAMILY_CLASS];
+  if (value === "SYSTEM") return prefersDark ? ["dark", DARK_FAMILY_CLASS] : [];
   const preset = PRESET_BY_VALUE.get(value);
-  if (!preset) return prefersDark ? ["dark"] : [];
+  if (!preset) return prefersDark ? ["dark", DARK_FAMILY_CLASS] : [];
   if (preset.kind === "dark") {
-    return preset.cssClass ? ["dark", preset.cssClass] : ["dark"];
+    return ["dark", DARK_FAMILY_CLASS, ...(preset.cssClass ? [preset.cssClass] : [])];
   }
   return preset.cssClass ? [preset.cssClass] : [];
 }
@@ -166,7 +177,7 @@ export const THEME_STORAGE_KEY = "focusos.theme";
  */
 export const THEME_BOOT_SCRIPT = `(function(){try{
 var t=localStorage.getItem("${THEME_STORAGE_KEY}")||"${DEFAULT_THEME}";
-var m={LIGHT:[],DARK:["dark"],OCEAN:["theme-ocean"],FOREST:["theme-forest"],SUNSET:["theme-sunset"],SEPIA:["theme-sepia"],MIDNIGHT:["dark","theme-midnight"],AURORA:["dark","theme-aurora"]};
-var c=m[t]||((window.matchMedia&&window.matchMedia("(prefers-color-scheme: dark)").matches)?["dark"]:[]);
+var m={LIGHT:[],DARK:["dark","theme-dark"],OCEAN:["theme-ocean"],FOREST:["theme-forest"],SUNSET:["theme-sunset"],SEPIA:["theme-sepia"],MIDNIGHT:["dark","theme-dark","theme-midnight"],AURORA:["dark","theme-dark","theme-aurora"]};
+var c=m[t]||((window.matchMedia&&window.matchMedia("(prefers-color-scheme: dark)").matches)?["dark","theme-dark"]:[]);
 document.documentElement.className=c.join(" ");
 }catch(e){}})();`;
