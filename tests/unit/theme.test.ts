@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  DEFAULT_THEME,
   THEME_PRESETS,
   THEME_VALUES,
   THEME_BOOT_SCRIPT,
@@ -35,6 +36,18 @@ describe("theme presets", () => {
       expect(p.swatch).toHaveLength(3);
       for (const color of p.swatch) expect(color).toMatch(/^#[0-9A-Fa-f]{6}$/);
     }
+  });
+
+  it("is dark-first: users who never picked a theme get the low-glare DARK palette", () => {
+    expect(DEFAULT_THEME).toBe("DARK");
+    expect(getThemePreset(DEFAULT_THEME)?.kind).toBe("dark");
+    // The boot script (runs before paint) must fall back to the same default —
+    // otherwise first visitors with a light OS would see a light flash.
+    expect(THEME_BOOT_SCRIPT).toContain(`||"${DEFAULT_THEME}"`);
+    expect(THEME_BOOT_SCRIPT).toContain(`localStorage.getItem("${THEME_STORAGE_KEY}")||"${DEFAULT_THEME}"`);
+    // SYSTEM stays available as an explicit follow-the-device choice.
+    expect(resolveBase("SYSTEM", false)).toBe("light");
+    expect(resolveBase("SYSTEM", true)).toBe("dark");
   });
 
   it("has unique cssClasses and custom dark palettes carry the dark base", () => {

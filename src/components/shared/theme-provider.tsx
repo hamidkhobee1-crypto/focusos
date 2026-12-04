@@ -2,6 +2,7 @@
 
 import * as React from "react";
 import {
+  DEFAULT_THEME,
   THEME_STORAGE_KEY,
   htmlClassesFor,
   isThemeValue,
@@ -31,19 +32,21 @@ function applyTheme(value: ThemeValue): void {
 }
 
 export function ThemeProvider({ children }: { children: React.ReactNode }) {
-  // Server render + first client render: SYSTEM (the boot script already set
-  // the real classes on <html> before paint, so there is no visual flash).
-  const [theme, setThemeState] = React.useState<ThemeValue>("SYSTEM");
-  const [resolved, setResolved] = React.useState<"light" | "dark">("light");
+  // Server render + first client render: DARK (the dark-first default). The
+  // boot script already set the real classes on <html> before paint, so
+  // there is no visual flash; the effect below adopts the persisted choice.
+  const [theme, setThemeState] = React.useState<ThemeValue>(DEFAULT_THEME);
+  const [resolved, setResolved] = React.useState<"light" | "dark">("dark");
 
-  // Adopt the persisted choice once, then keep SYSTEM in sync with the OS.
+  // Adopt the persisted choice once (falling back to the dark-first default),
+  // then keep SYSTEM in sync with the OS.
   React.useEffect(() => {
-    let stored: ThemeValue = "SYSTEM";
+    let stored: ThemeValue = DEFAULT_THEME;
     try {
       const raw = window.localStorage.getItem(THEME_STORAGE_KEY);
       if (isThemeValue(raw)) stored = raw;
     } catch {
-      // Storage unavailable — SYSTEM default.
+      // Storage unavailable — dark-first default.
     }
     setThemeState(stored);
     setResolved(resolveBase(stored, prefersDark()));

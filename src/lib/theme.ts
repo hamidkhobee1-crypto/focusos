@@ -8,7 +8,14 @@
  *
  * Applying classes REPLACES the class list on <html> (the document element
  * carries only theme classes in FocusOS — nothing else must live there).
+ *
+ * Dark-first (2026-12-04): the DEFAULT for users who never picked a theme is
+ * the professional low-glare DARK palette — regardless of the OS preference.
+ * SYSTEM remains available as an explicit "follow the device" choice.
  */
+
+/** Theme for users who have never picked one (client + boot script fallback). */
+export const DEFAULT_THEME: ThemeValue = "DARK";
 
 export const THEME_VALUES = [
   "SYSTEM",
@@ -50,7 +57,7 @@ export const THEME_PRESETS: readonly ThemePreset[] = [
   {
     value: "LIGHT",
     label: "روشن",
-    description: "پیش‌فرض سبز مریم‌گلی",
+    description: "سبز مریم‌گلی روشن",
     kind: "light",
     cssClass: null,
     swatch: ["#F1F2EF", "#688B78", "#C69B64"],
@@ -58,7 +65,7 @@ export const THEME_PRESETS: readonly ThemePreset[] = [
   {
     value: "DARK",
     label: "تاریک",
-    description: "سبز تیره‌ی کم‌خیرگی",
+    description: "پیش‌فرض؛ سبز تیرهٔ کم‌خیرگی",
     kind: "dark",
     cssClass: null,
     swatch: ["#171C1B", "#7FA893", "#D0A877"],
@@ -158,7 +165,7 @@ export const THEME_STORAGE_KEY = "focusos.theme";
  * string on purpose — it must survive without modules or framework.
  */
 export const THEME_BOOT_SCRIPT = `(function(){try{
-var t=localStorage.getItem("${THEME_STORAGE_KEY}")||"SYSTEM";
+var t=localStorage.getItem("${THEME_STORAGE_KEY}")||"${DEFAULT_THEME}";
 var m={LIGHT:[],DARK:["dark"],OCEAN:["theme-ocean"],FOREST:["theme-forest"],SUNSET:["theme-sunset"],SEPIA:["theme-sepia"],MIDNIGHT:["dark","theme-midnight"],AURORA:["dark","theme-aurora"]};
 var c=m[t]||((window.matchMedia&&window.matchMedia("(prefers-color-scheme: dark)").matches)?["dark"]:[]);
 document.documentElement.className=c.join(" ");

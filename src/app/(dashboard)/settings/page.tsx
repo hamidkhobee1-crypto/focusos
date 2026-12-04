@@ -51,7 +51,7 @@ import { useSettings } from "@/components/shared/settings-context";
 import { ConfirmDialog } from "@/components/shared/confirm-dialog";
 import { currencyLabel, formatDateFa, formatFa } from "@/components/shared/format";
 import { cn } from "@/lib/utils";
-import { THEME_PRESETS, isThemeValue, type ThemeValue } from "@/lib/theme";
+import { DEFAULT_THEME, THEME_PRESETS, isThemeValue, type ThemeValue } from "@/lib/theme";
 import type { BackupRecord } from "@/components/shared/api-types";
 import type { AuditEventDto } from "@/lib/audit";
 
@@ -181,7 +181,7 @@ export default function SettingsPage() {
 
   const [name, setName] = React.useState("");
   const [nameBusy, setNameBusy] = React.useState(false);
-  const [themeValue, setThemeValue] = React.useState<ThemeValue>("SYSTEM");
+  const [themeValue, setThemeValue] = React.useState<ThemeValue>(DEFAULT_THEME);
   const [timezone, setTimezone] = React.useState("Asia/Tehran");
   const [tzBusy, setTzBusy] = React.useState(false);
   const [capacity, setCapacity] = React.useState("180");
@@ -231,7 +231,7 @@ export default function SettingsPage() {
   React.useEffect(() => {
     if (settings) {
       const normalized = settings.theme.toUpperCase();
-      const valid = isThemeValue(normalized) ? normalized : "SYSTEM";
+      const valid = isThemeValue(normalized) ? normalized : DEFAULT_THEME;
       setThemeValue(valid);
       // Adopt the server value only when it differs from what is already
       // applied — avoids a redundant PATCH (and audit row) on every visit.
