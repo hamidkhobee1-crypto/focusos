@@ -1,0 +1,44 @@
+name: Stability Sentinel (Monitor)
+
+# فاز J — نگهبان پایداری: بازبینی زمان‌بندی‌شدهٔ سلامت و استثناهای Worker.
+# مورد ثبت‌شدهٔ بخش ۸ گزارش فاز I: «هشدار خودکار روی استثناها».
+# - هر ۶ ساعت (cron) + اجرای دستی (workflow_dispatch).
+# - خروجی: صدا در صورت تمیز؛ Issue فقط در صورت یافتهٔ واقعی (بدون ساختگی).
+# - خطای پیکربندی (مثلاً نبود مجوز تله‌متری) Issue نمی‌سازد — run قرمز خودش نشانه است.
+# Secrets مورد نیاز: CLOUDFLARE_API_TOKEN (همان که deploy.yml استفاده می‌کند).
+# Variable مورد نیاز: APP_URL. دسترسی GH_TOKEN: issues:write (در همین فایل قفل شده).
+
+on:
+  schedule:
+    - cron: "0 */6 * * *"
+  workflow_dispatch:
+    inputs:
+      probe_url:
+        description: "بازنویسی اختیاری نشانی پروب — فقط برای رزمایش هشدار (fault-injection drill)"
+        required: false
+        type: string
+
+permissions:
+  contents: read
+  issues: write
+
+jobs:
+  sentinel:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Run stability sentinel
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GITHUB_REPOSITORY: ${{ github.repository }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          APP_URL: ${{ vars.APP_URL }}
+        run: |
+          ARGS="--gh-issues --strict-telemetry"
+          PROBE="${{ github.event.inputs.probe_url }}"
+          if [ -n "$PROBE" ]; then
+            ARGS="$ARGS --probe-url $PROBE"
+          fi
+          echo "sentinel args: $ARGS"
+          python3 scripts/monitor-worker.py $ARGS
