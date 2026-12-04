@@ -4,6 +4,10 @@ on:
   push:
     branches: [main]
   pull_request:
+  # فاز J — اجرای دستی: push ای که فایل workflow تازه اضافه کرد، CI را خودکار
+  # نینداخت (شاهد: فهرست runهای مخزن، 2026-12-04)؛ این trigger تضمین می‌کند
+  # درگاه کیفیت همیشه بدون وابستگی به event push قابل اجرا باشد.
+  workflow_dispatch:
 
 jobs:
   quality:
