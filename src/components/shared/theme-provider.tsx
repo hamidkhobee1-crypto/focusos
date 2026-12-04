@@ -49,6 +49,11 @@ export function ThemeProvider({ children }: { children: React.ReactNode }) {
       // Storage unavailable — dark-first default.
     }
     setThemeState(stored);
+    // Re-sync the <html> classes with the adopted value. Normally the boot
+    // script already set them pre-paint and this is a no-op; but if the script
+    // was ever blocked (CSP drift) or storage held a stale/invalid value, this
+    // guarantees the DOM always matches the resolved theme.
+    applyTheme(stored);
     setResolved(resolveBase(stored, prefersDark()));
 
     const media = window.matchMedia("(prefers-color-scheme: dark)");

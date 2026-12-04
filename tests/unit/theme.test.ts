@@ -1,3 +1,5 @@
+import { readFileSync } from "node:fs";
+import path from "node:path";
 import { describe, expect, it } from "vitest";
 import {
   DEFAULT_THEME,
@@ -126,5 +128,33 @@ describe("theme boot script", () => {
     }
     // No imports/template placeholders — must run as-is before paint.
     expect(THEME_BOOT_SCRIPT).not.toMatch(/\bimport\b|`/);
+  });
+});
+
+/**
+ * Regression lock (2026-12-04): the CSP in middleware.ts allows only
+ * nonce-authorized inline scripts ('strict-dynamic' ignores 'self'), and the
+ * boot script is inline. When it shipped without a nonce, the browser silently
+ * blocked it — <html> kept no theme class and the dark-first default never
+ * painted (first visitors saw the LIGHT palette). These source-level contract
+ * tests lock the middleware → layout → script nonce path in place.
+ */
+describe("theme boot script survives CSP (nonce contract)", () => {
+  const PROJECT_ROOT = path.resolve(__dirname, "..", "..");
+  const layoutSrc = readFileSync(path.join(PROJECT_ROOT, "src/app/layout.tsx"), "utf8");
+  const middlewareSrc = readFileSync(path.join(PROJECT_ROOT, "src/middleware.ts"), "utf8");
+
+  it("middleware forwards the nonce on request headers for server components", () => {
+    expect(middlewareSrc).toContain('requestHeaders.set("x-focusos-nonce"');
+    expect(middlewareSrc).toContain("NextResponse.next({ request: { headers: requestHeaders } })");
+    // strict-dynamic is exactly why the nonce stamp is mandatory: host
+    // allow-lists (including 'self') are ignored for parser-inserted scripts.
+    expect(middlewareSrc).toContain("'strict-dynamic'");
+  });
+
+  it("root layout stamps the boot script with the per-request nonce", () => {
+    expect(layoutSrc).toMatch(/headers\(\)\)\.get\("x-focusos-nonce"\)/);
+    expect(layoutSrc).toMatch(/<script\s+nonce=\{nonce\}/);
+    expect(layoutSrc).toContain("THEME_BOOT_SCRIPT");
   });
 });

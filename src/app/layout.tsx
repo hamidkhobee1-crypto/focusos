@@ -1,4 +1,5 @@
 import type { Metadata, Viewport } from "next";
+import { headers } from "next/headers";
 import localFont from "next/font/local";
 import { Toaster } from "@/components/ui/sonner";
 import { ThemeProvider } from "@/components/shared/theme-provider";
@@ -28,11 +29,17 @@ export const viewport: Viewport = {
   initialScale: 1,
 };
 
-export default function RootLayout({
+export default async function RootLayout({
   children,
 }: Readonly<{
   children: React.ReactNode;
 }>) {
+  // The middleware stamps this per-request nonce on the request headers.
+  // The inline boot script MUST carry it: the CSP allows only nonce-authorized
+  // inline scripts ('strict-dynamic' ignores 'self'), so an un-stamped script
+  // is silently blocked and the dark-first default never paints.
+  const nonce = (await headers()).get("x-focusos-nonce") ?? undefined;
+
   return (
     <html lang="fa" dir="rtl" suppressHydrationWarning>
       <body
@@ -40,6 +47,7 @@ export default function RootLayout({
       >
         {/* Applies the persisted theme class BEFORE first paint — no flash. */}
         <script
+          nonce={nonce}
           dangerouslySetInnerHTML={{ __html: THEME_BOOT_SCRIPT }}
           suppressHydrationWarning
         />

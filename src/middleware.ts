@@ -57,6 +57,14 @@ export async function middleware(req: NextRequest): Promise<NextResponse> {
   const hasValidSession = Boolean(await verifySession(req.cookies.get(SESSION_COOKIE)?.value));
   const isProd = process.env.NODE_ENV === "production";
 
+  // The nonce is generated per request; it travels BOTH ways:
+  //  - on the request headers, so server components (root layout) can read it
+  //    via headers() and stamp the inline theme boot script — without the
+  //    nonce attribute, the CSP below BLOCKS that script and the dark-first
+  //    default never applies (found live: <html> rendered with no theme class);
+  //  - on the response CSP, so Next propagates it to its own scripts.
+  const nonce = crypto.randomUUID().replace(/-/g, "");
+
   let response: NextResponse;
   const isProtected = PROTECTED_PREFIXES.some((p) => pathname === p || pathname.startsWith(p + "/"));
   const isAuthPage = AUTH_PAGES.includes(pathname);
@@ -72,10 +80,11 @@ export async function middleware(req: NextRequest): Promise<NextResponse> {
     url.search = "";
     response = NextResponse.redirect(url);
   } else {
-    response = NextResponse.next();
+    const requestHeaders = new Headers(req.headers);
+    requestHeaders.set("x-focusos-nonce", nonce);
+    response = NextResponse.next({ request: { headers: requestHeaders } });
   }
 
-  const nonce = crypto.randomUUID().replace(/-/g, "");
   response.headers.set("Content-Security-Policy", buildCsp(nonce, isProd));
   response.headers.set("X-Content-Type-Options", "nosniff");
   response.headers.set("X-Frame-Options", "DENY");
