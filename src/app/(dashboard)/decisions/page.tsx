@@ -328,7 +328,10 @@ export default function DecisionsPage() {
       <Dialog open={formOpen} onOpenChange={setFormOpen}>
         <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-lg">
           <DialogHeader>
-            <DialogTitle>ثبت تصمیم جدید</DialogTitle>
+            <DialogTitle className="flex flex-wrap items-center gap-2">
+              ثبت تصمیم جدید
+              <VoiceGuide clip="decisions-form" compact />
+            </DialogTitle>
             <DialogDescription>
               گزینه‌های بررسی‌شده و دلیل انتخاب را صادقانه بنویسید — این سابقه مبنای یادگیری بعدی است.
             </DialogDescription>
@@ -437,7 +440,10 @@ export default function DecisionsPage() {
       <Dialog open={evaluateTarget !== null} onOpenChange={(open) => !open && setEvaluateTarget(null)}>
         <DialogContent className="sm:max-w-lg">
           <DialogHeader>
-            <DialogTitle>ارزیابی نتیجه واقعی</DialogTitle>
+            <DialogTitle className="flex flex-wrap items-center gap-2">
+              ارزیابی نتیجه واقعی
+              <VoiceGuide clip="decisions-form" compact />
+            </DialogTitle>
             <DialogDescription>
               تصمیم: {evaluateTarget?.title}
               {evaluateTarget?.expectedOutcome

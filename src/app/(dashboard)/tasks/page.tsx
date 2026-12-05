@@ -46,6 +46,7 @@ import {
 } from "@/components/ui/dialog";
 import { EmptyState } from "@/components/shared/empty-state";
 import { PageHeader } from "@/components/shared/page-header";
+import { VoiceGuide } from "@/components/shared/voice-guide";
 import { Pager, type PagerInfo } from "@/components/shared/pager";
 import { PriorityBadge } from "@/components/shared/priority-badge";
 import { StatusBadge } from "@/components/shared/status-badge";
@@ -703,9 +704,10 @@ function TasksPageInner() {
       }}>
         <DialogContent className="max-h-[85vh] overflow-y-auto sm:max-w-lg">
           <DialogHeader>
-            <DialogTitle className="flex items-center gap-2">
+            <DialogTitle className="flex flex-wrap items-center gap-2">
               <Sparkles className="size-4 text-primary" aria-hidden="true" />
               پیشنهاد وظایف با هوش مصنوعی
+              <VoiceGuide clip="tasks-form" compact />
             </DialogTitle>
             <DialogDescription>
               پروژه را انتخاب کنید؛ چند وظیفه‌ی کوچکِ قابل‌انجام پیشنهاد می‌شود و هر کدام را خواستید اضافه کنید.

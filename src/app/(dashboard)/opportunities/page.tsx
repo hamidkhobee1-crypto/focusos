@@ -528,7 +528,10 @@ export default function OpportunitiesPage() {
       <Dialog open={formOpen} onOpenChange={setFormOpen}>
         <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-2xl">
           <DialogHeader>
-            <DialogTitle>{editingId ? "ویرایش فرصت" : "ثبت فرصت جدید"}</DialogTitle>
+            <DialogTitle className="flex flex-wrap items-center gap-2">
+              {editingId ? "ویرایش فرصت" : "ثبت فرصت جدید"}
+              <VoiceGuide clip="opportunities-form" compact />
+            </DialogTitle>
             <DialogDescription>
               اگر منبع اینترنتی دارید آدرس را بنویسید؛ بدون منبع هم می‌توانید ثبت کنید (سطح اعتماد «نامشخص»).
             </DialogDescription>

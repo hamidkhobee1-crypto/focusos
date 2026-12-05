@@ -24,6 +24,7 @@ import {
 import { Separator } from "@/components/ui/separator";
 import { Textarea } from "@/components/ui/textarea";
 import { api } from "@/components/shared/api-client";
+import { VoiceGuide } from "@/components/shared/voice-guide";
 import {
   PRIORITY_LABELS,
   OPEN_TASK_STATUSES,
@@ -232,7 +233,10 @@ export function TaskFormDialog({
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-2xl">
         <DialogHeader>
-          <DialogTitle>{task ? "ویرایش وظیفه" : "وظیفه جدید"}</DialogTitle>
+          <DialogTitle className="flex flex-wrap items-center gap-2">
+            {task ? "ویرایش وظیفه" : "وظیفه جدید"}
+            <VoiceGuide clip="tasks-form" compact />
+          </DialogTitle>
           <DialogDescription>وظیفه‌ی کوچک و مشخص بسازید؛ معیار پذیرش را از ابتدا تعریف کنید.</DialogDescription>
         </DialogHeader>
         <form onSubmit={submit} className="space-y-4">

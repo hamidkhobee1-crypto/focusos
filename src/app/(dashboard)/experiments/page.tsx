@@ -327,7 +327,10 @@ export default function ExperimentsPage() {
       <Dialog open={formOpen} onOpenChange={setFormOpen}>
         <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-lg">
           <DialogHeader>
-            <DialogTitle>{editing ? "ویرایش آزمایش" : "تعریف آزمایش جدید"}</DialogTitle>
+            <DialogTitle className="flex flex-wrap items-center gap-2">
+              {editing ? "ویرایش آزمایش" : "تعریف آزمایش جدید"}
+              <VoiceGuide clip="experiments-form" compact />
+            </DialogTitle>
             <DialogDescription>
               نتیجه آزمایش (تأییدشده/ردشده/نامشخص) فقط بر اساس شواهد واقعی و با تصمیم خودتان ثبت می‌شود.
             </DialogDescription>

@@ -442,7 +442,10 @@ export default function FinancePage() {
       >
         <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-lg">
           <DialogHeader>
-            <DialogTitle>{editTarget ? "ویرایش تراکنش" : "ثبت تراکنش مالی"}</DialogTitle>
+            <DialogTitle className="flex flex-wrap items-center gap-2">
+              {editTarget ? "ویرایش تراکنش" : "ثبت تراکنش مالی"}
+              <VoiceGuide clip="finance-form" compact />
+            </DialogTitle>
             <DialogDescription>
               مبلغ به ریال و به‌صورت عدد صحیح ثبت می‌شود. تراکنش «در انتظار» فقط پس از تسویه واقعی وارد سود می‌شود.
             </DialogDescription>

@@ -356,7 +356,10 @@ export default function RisksPage() {
       <Dialog open={formOpen} onOpenChange={setFormOpen}>
         <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-lg">
           <DialogHeader>
-            <DialogTitle>{editing ? "ویرایش ریسک" : "ثبت ریسک جدید"}</DialogTitle>
+            <DialogTitle className="flex flex-wrap items-center gap-2">
+              {editing ? "ویرایش ریسک" : "ثبت ریسک جدید"}
+              <VoiceGuide clip="risks-form" compact />
+            </DialogTitle>
             <DialogDescription>
               احتمال و اثر هرکدام از ۱ (کم) تا ۵ (بسیار زیاد) نمره‌دهی می‌شوند.
             </DialogDescription>

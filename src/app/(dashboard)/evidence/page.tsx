@@ -279,7 +279,10 @@ export default function EvidencePage() {
       <Dialog open={formOpen} onOpenChange={setFormOpen}>
         <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-lg">
           <DialogHeader>
-            <DialogTitle>ثبت مدرک جدید</DialogTitle>
+            <DialogTitle className="flex flex-wrap items-center gap-2">
+              ثبت مدرک جدید
+              <VoiceGuide clip="evidence-form" compact />
+            </DialogTitle>
             <DialogDescription>
               منبع بیرونی را با نشانی و تاریخ ثبت کنید؛ شواهد، مبنای اعتبارسنجی و تصمیم‌های آینده است.
             </DialogDescription>

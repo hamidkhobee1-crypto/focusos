@@ -15,6 +15,7 @@ import {
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { ApiClientError, api } from "@/components/shared/api-client";
+import { VoiceGuide } from "@/components/shared/voice-guide";
 import type { CompleteTaskResponse, Task } from "@/components/shared/api-types";
 
 interface CompleteTaskDialogProps {
@@ -110,7 +111,10 @@ export function CompleteTaskDialog({ open, onOpenChange, task, onCompleted }: Co
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="sm:max-w-lg">
         <DialogHeader>
-          <DialogTitle>تکمیل وظیفه</DialogTitle>
+          <DialogTitle className="flex flex-wrap items-center gap-2">
+            تکمیل وظیفه
+            <VoiceGuide clip="tasks-form" compact />
+          </DialogTitle>
           <DialogDescription>
             ثبت نتیجه‌ی واقعی وظیفه «{task.title}»؛ در صورت پر بودن فیلدها شواهد به‌صورت خودکار ساخته می‌شود.
           </DialogDescription>

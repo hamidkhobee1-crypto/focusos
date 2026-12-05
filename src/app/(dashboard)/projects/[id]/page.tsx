@@ -828,7 +828,10 @@ export default function ProjectDetailPage({ params }: { params: Promise<{ id: st
       <Dialog open={milestoneOpen} onOpenChange={setMilestoneOpen}>
         <DialogContent className="sm:max-w-md">
           <DialogHeader>
-            <DialogTitle>Milestone جدید</DialogTitle>
+            <DialogTitle className="flex flex-wrap items-center gap-2">
+              Milestone جدید
+              <VoiceGuide clip="project-detail-form" compact />
+            </DialogTitle>
             <DialogDescription>نقطه‌ی عطف قابل بررسی با موعد مشخص.</DialogDescription>
           </DialogHeader>
           <form onSubmit={addMilestone} className="space-y-4">
@@ -875,7 +878,10 @@ export default function ProjectDetailPage({ params }: { params: Promise<{ id: st
       <Dialog open={deliverableOpen} onOpenChange={setDeliverableOpen}>
         <DialogContent className="sm:max-w-md">
           <DialogHeader>
-            <DialogTitle>تحویل‌دادنی جدید</DialogTitle>
+            <DialogTitle className="flex flex-wrap items-center gap-2">
+              تحویل‌دادنی جدید
+              <VoiceGuide clip="project-detail-form" compact />
+            </DialogTitle>
             <DialogDescription>خروجی مشخصی که در پایان باید تحویل شود.</DialogDescription>
           </DialogHeader>
           <form onSubmit={addDeliverable} className="space-y-4">
@@ -932,7 +938,10 @@ export default function ProjectDetailPage({ params }: { params: Promise<{ id: st
       <Dialog open={evidenceOpen} onOpenChange={setEvidenceOpen}>
         <DialogContent className="sm:max-w-md">
           <DialogHeader>
-            <DialogTitle>افزودن شواهد</DialogTitle>
+            <DialogTitle className="flex flex-wrap items-center gap-2">
+              افزودن شواهد
+              <VoiceGuide clip="project-detail-form" compact />
+            </DialogTitle>
             <DialogDescription>مستندسازی پیشرفت واقعی پروژه.</DialogDescription>
           </DialogHeader>
           <form onSubmit={addEvidence} className="space-y-4">

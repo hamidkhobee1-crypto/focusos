@@ -34,6 +34,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { Badge } from "@/components/ui/badge";
 import { EmptyState } from "@/components/shared/empty-state";
 import { PageHeader } from "@/components/shared/page-header";
+import { VoiceGuide } from "@/components/shared/voice-guide";
 import { StatusBadge } from "@/components/shared/status-badge";
 import { api } from "@/components/shared/api-client";
 import { ProjectActionButtons } from "@/components/projects/project-actions";
@@ -243,7 +244,10 @@ export default function ProjectsPage() {
       <Dialog open={createOpen} onOpenChange={setCreateOpen}>
         <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-2xl">
           <DialogHeader>
-            <DialogTitle>پروژه جدید</DialogTitle>
+            <DialogTitle className="flex flex-wrap items-center gap-2">
+              پروژه جدید
+              <VoiceGuide clip="projects-form" compact />
+            </DialogTitle>
             <DialogDescription>
               استراتژی خروج را از روز اول مشخص کنید: شرط ادامه، شرط بازنگری و شرط توقف.
             </DialogDescription>

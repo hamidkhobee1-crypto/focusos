@@ -1,6 +1,7 @@
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
+import { VOICE_GUIDE_CLIPS } from "@/lib/voice-guide-clips";
 
 /**
  * Exception-free voice-guide contract (README decision #15): EVERY page of
@@ -69,6 +70,53 @@ describe("exception-free voice guide coverage (decision #15)", () => {
     for (const rel of Object.keys(INDIRECT_COVERAGE)) {
       const source = readFileSync(path.join(PROJECT_ROOT, rel), "utf8");
       expect(DIRECT.test(source), `${rel} now has direct coverage — remove it from INDIRECT_COVERAGE`).toBe(false);
+    }
+  });
+});
+
+/**
+ * Form-level contract (decision #16): every create/edit dialog across the app
+ * carries a compact in-place voice guide that narrates its real fields. Each
+ * wired file is pinned to its expected form clip (and minimum occurrence, so
+ * multi-dialog files cannot silently lose one). The `<VoiceGuide` check uses
+ * the exact clip string — a renamed or dropped clip fails the build.
+ */
+const FORM_DIALOG_COVERAGE: Record<string, { clip: string; min: number }> = {
+  "src/app/(dashboard)/projects/page.tsx": { clip: "projects-form", min: 1 },
+  "src/app/(dashboard)/projects/[id]/page.tsx": { clip: "project-detail-form", min: 3 },
+  "src/components/projects/project-actions.tsx": { clip: "projects", min: 1 },
+  "src/app/(dashboard)/tasks/page.tsx": { clip: "tasks-form", min: 1 },
+  "src/components/tasks/task-form-dialog.tsx": { clip: "tasks-form", min: 1 },
+  "src/components/tasks/time-log-dialog.tsx": { clip: "tasks-form", min: 1 },
+  "src/components/tasks/complete-task-dialog.tsx": { clip: "tasks-form", min: 1 },
+  "src/app/(dashboard)/planner/page.tsx": { clip: "planner-form", min: 2 },
+  "src/app/(dashboard)/experiments/page.tsx": { clip: "experiments-form", min: 1 },
+  "src/app/(dashboard)/decisions/page.tsx": { clip: "decisions-form", min: 2 },
+  "src/app/(dashboard)/evidence/page.tsx": { clip: "evidence-form", min: 1 },
+  "src/app/(dashboard)/finance/page.tsx": { clip: "finance-form", min: 1 },
+  "src/app/(dashboard)/opportunities/page.tsx": { clip: "opportunities-form", min: 1 },
+  "src/app/(dashboard)/risks/page.tsx": { clip: "risks-form", min: 1 },
+};
+
+describe("form-dialog voice guide coverage (decision #16)", () => {
+  it("pins every create/edit dialog file to its exact form clip", () => {
+    const failures: string[] = [];
+    for (const [rel, { clip, min }] of Object.entries(FORM_DIALOG_COVERAGE)) {
+      const source = readFileSync(path.join(PROJECT_ROOT, rel), "utf8");
+      const count = source.split(`<VoiceGuide clip="${clip}"`).length - 1;
+      if (count < min) failures.push(`${rel}: expected >=${min} of <VoiceGuide clip="${clip}">, found ${count}`);
+    }
+    expect(failures, failures.join("\n")).toEqual([]);
+  });
+
+  it("every -form clip declared in the component list is wired at least once", () => {
+    const wired = new Set(
+      Object.values(FORM_DIALOG_COVERAGE).map(({ clip }) => clip),
+    );
+    wired.add("ideas-form"); // covered by the ideas create/edit dialog (not scanned here)
+    const declared = VOICE_GUIDE_CLIPS.filter((c) => c.endsWith("-form"));
+    for (const clip of declared) {
+      expect(wired.has(clip), `clip "${clip}" is declared but wired nowhere`).toBe(true);
     }
   });
 });

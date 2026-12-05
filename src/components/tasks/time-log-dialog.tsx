@@ -16,6 +16,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { api } from "@/components/shared/api-client";
 import { formatFa } from "@/components/shared/format";
+import { VoiceGuide } from "@/components/shared/voice-guide";
 import type { Task } from "@/components/shared/api-types";
 
 interface TimeLogDialogProps {
@@ -67,7 +68,10 @@ export function TimeLogDialog({ open, onOpenChange, task, onSaved }: TimeLogDial
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="sm:max-w-sm">
         <DialogHeader>
-          <DialogTitle>ثبت زمان دستی</DialogTitle>
+          <DialogTitle className="flex flex-wrap items-center gap-2">
+            ثبت زمان دستی
+            <VoiceGuide clip="tasks-form" compact />
+          </DialogTitle>
           <DialogDescription>زمان صرف‌شده روی «{task.title}» را ثبت کنید.</DialogDescription>
         </DialogHeader>
         <form onSubmit={submit} className="space-y-4">

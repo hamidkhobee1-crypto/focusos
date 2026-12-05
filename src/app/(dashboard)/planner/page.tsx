@@ -40,6 +40,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { Badge } from "@/components/ui/badge";
 import { EmptyState } from "@/components/shared/empty-state";
 import { PageHeader } from "@/components/shared/page-header";
+import { VoiceGuide } from "@/components/shared/voice-guide";
 import { ConfirmDialog } from "@/components/shared/confirm-dialog";
 import { api } from "@/components/shared/api-client";
 import { extractPlan } from "@/components/shared/plan-utils";
@@ -401,7 +402,10 @@ export default function PlannerPage() {
       <Dialog open={manualOpen} onOpenChange={setManualOpen}>
         <DialogContent className="sm:max-w-sm">
           <DialogHeader>
-            <DialogTitle>افزودن مورد دستی</DialogTitle>
+            <DialogTitle className="flex flex-wrap items-center gap-2">
+              افزودن مورد دستی
+              <VoiceGuide clip="planner-form" compact />
+            </DialogTitle>
             <DialogDescription>موردی خارج از پیشنهادهای سیستم به برنامه امروز اضافه کنید.</DialogDescription>
           </DialogHeader>
           <form onSubmit={addManualItem} className="space-y-4">
@@ -442,7 +446,10 @@ export default function PlannerPage() {
       <Dialog open={moveTarget !== null} onOpenChange={(open) => !open && setMoveTarget(null)}>
         <DialogContent className="sm:max-w-sm">
           <DialogHeader>
-            <DialogTitle>انتقال به فردا</DialogTitle>
+            <DialogTitle className="flex flex-wrap items-center gap-2">
+              انتقال به فردا
+              <VoiceGuide clip="planner-form" compact />
+            </DialogTitle>
             <DialogDescription>
               ثبت دلیل انتقال الزامی است تا الگوی بهانه‌ها پیدا شود.
             </DialogDescription>

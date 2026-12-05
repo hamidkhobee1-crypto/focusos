@@ -17,6 +17,7 @@ import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { ConfirmDialog } from "@/components/shared/confirm-dialog";
 import { ApiClientError, api } from "@/components/shared/api-client";
+import { VoiceGuide } from "@/components/shared/voice-guide";
 import type { Project } from "@/components/shared/api-types";
 
 function extractActiveTitle(details: unknown): string {
@@ -155,7 +156,10 @@ export function ProjectActionButtons({ project, onChanged, compact = false }: Pr
       <Dialog open={pauseOpen} onOpenChange={setPauseOpen}>
         <DialogContent className="sm:max-w-md">
           <DialogHeader>
-            <DialogTitle>توقف پروژه</DialogTitle>
+            <DialogTitle className="flex flex-wrap items-center gap-2">
+              توقف پروژه
+              <VoiceGuide clip="projects" compact />
+            </DialogTitle>
             <DialogDescription>
               ثبت دلیل توقف الزامی است؛ این دلیل در کارت پروژه نمایش داده می‌شود.
             </DialogDescription>
