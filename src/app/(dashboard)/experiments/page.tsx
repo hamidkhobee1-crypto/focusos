@@ -35,6 +35,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { ConfirmDialog } from "@/components/shared/confirm-dialog";
 import { EmptyState } from "@/components/shared/empty-state";
 import { PageHeader } from "@/components/shared/page-header";
+import { VoiceGuide } from "@/components/shared/voice-guide";
 import { Pager, type PagerInfo } from "@/components/shared/pager";
 import { api } from "@/components/shared/api-client";
 import { formatDateFa } from "@/components/shared/format";
@@ -199,6 +200,7 @@ export default function ExperimentsPage() {
     <div className="space-y-6">
       <PageHeader
         title="اعتبارسنجی بازار"
+        voiceClip="experiments"
         description="هر آزمایش شامل فرضیه، روش، معیار موفقیت و هزینه است. نتیجه فقط با تصمیم خودِ شما ثبت می‌شود — نه بر اساس نظر هوش مصنوعی."
         actions={
           <>

@@ -6,6 +6,7 @@ import { useRouter } from "next/navigation";
 import { Loader2 } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
+import { VoiceGuide } from "@/components/shared/voice-guide";
 import {
   Card,
   CardContent,
@@ -61,8 +62,13 @@ export default function RegisterPage() {
   return (
     <Card>
       <CardHeader>
-        <CardTitle>ساخت حساب</CardTitle>
-        <CardDescription>سیستم اجرای شخصی خود را راه‌اندازی کنید.</CardDescription>
+        <div className="flex items-start justify-between gap-2">
+          <div className="space-y-1.5">
+            <CardTitle>ساخت حساب</CardTitle>
+            <CardDescription>سیستم اجرای شخصی خود را راه‌اندازی کنید.</CardDescription>
+          </div>
+          <VoiceGuide clip="register" compact className="mt-1" />
+        </div>
       </CardHeader>
       <CardContent>
         <form onSubmit={submit} className="space-y-4" noValidate>

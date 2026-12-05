@@ -19,6 +19,7 @@ import {
 } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
+import { VoiceGuide } from "@/components/shared/voice-guide";
 import {
   Card,
   CardContent,
@@ -399,6 +400,7 @@ export default function ProjectDetailPage({ params }: { params: Promise<{ id: st
           ) : null}
         </div>
         <div className="flex flex-wrap gap-2">
+          <VoiceGuide clip="project-detail" />
           <Button variant="outline" onClick={() => void refetch()} className="h-11">
             <RefreshCw className="size-4" aria-hidden="true" />
             به‌روزرسانی

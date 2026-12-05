@@ -35,6 +35,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { ConfirmDialog } from "@/components/shared/confirm-dialog";
 import { EmptyState } from "@/components/shared/empty-state";
 import { PageHeader } from "@/components/shared/page-header";
+import { VoiceGuide } from "@/components/shared/voice-guide";
 import { Pager, type PagerInfo } from "@/components/shared/pager";
 import { api } from "@/components/shared/api-client";
 import { formatDateTimeFa } from "@/components/shared/format";
@@ -171,6 +172,7 @@ export default function EvidencePage() {
     <div className="space-y-6">
       <PageHeader
         title="مرکز اسناد و شواهد"
+        voiceClip="evidence"
         description="هر ادعای بیرونی باید مدرک داشته باشد: لینک، یادداشت، گزارش یا نتیجه آزمایش. مدارک را به پروژه متصل کنید تا تحلیل‌ها قابل استناد شوند."
         actions={
           <>

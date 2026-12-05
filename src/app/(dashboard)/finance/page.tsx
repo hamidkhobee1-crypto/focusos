@@ -43,6 +43,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { ConfirmDialog } from "@/components/shared/confirm-dialog";
 import { EmptyState } from "@/components/shared/empty-state";
 import { PageHeader } from "@/components/shared/page-header";
+import { VoiceGuide } from "@/components/shared/voice-guide";
 import { Pager, type PagerInfo } from "@/components/shared/pager";
 import { StatCard } from "@/components/shared/stat-card";
 import { api } from "@/components/shared/api-client";
@@ -241,6 +242,7 @@ export default function FinancePage() {
     <div className="space-y-6">
       <PageHeader
         title="مدیریت مالی"
+        voiceClip="finance"
         description="درآمد بالقوه، دریافت‌شده و هزینه واقعی هرگز با هم ادغام نمی‌شوند؛ سود خالص فقط از درآمد دریافت‌شده محاسبه می‌شود."
         actions={
           <>

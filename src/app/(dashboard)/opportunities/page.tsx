@@ -28,6 +28,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { ConfirmDialog } from "@/components/shared/confirm-dialog";
 import { EmptyState } from "@/components/shared/empty-state";
 import { PageHeader } from "@/components/shared/page-header";
+import { VoiceGuide } from "@/components/shared/voice-guide";
 import { Pager, type PagerInfo } from "@/components/shared/pager";
 import { api } from "@/components/shared/api-client";
 import { formatDateTimeFa } from "@/components/shared/format";
@@ -331,6 +332,7 @@ export default function OpportunitiesPage() {
     <div className="space-y-6">
       <PageHeader
         title="رادار فرصت‌های درآمدی"
+        voiceClip="opportunities"
         description="فرصت‌هایی که خودتان می‌بینید را با منبع و سطح اعتماد ثبت کنید؛ سیستم هرگز فرصت یا منبع جعلی نمی‌سازد."
         actions={
           <div className="flex gap-2">

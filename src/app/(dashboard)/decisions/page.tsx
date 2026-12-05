@@ -35,6 +35,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { ConfirmDialog } from "@/components/shared/confirm-dialog";
 import { EmptyState } from "@/components/shared/empty-state";
 import { PageHeader } from "@/components/shared/page-header";
+import { VoiceGuide } from "@/components/shared/voice-guide";
 import { Pager, type PagerInfo } from "@/components/shared/pager";
 import { api } from "@/components/shared/api-client";
 import { formatDateFa } from "@/components/shared/format";
@@ -190,6 +191,7 @@ export default function DecisionsPage() {
     <div className="space-y-6">
       <PageHeader
         title="تاریخچه تصمیم‌ها"
+        voiceClip="decisions"
         description="هر تصمیم با گزینه‌های بررسی‌شده، دلیل، شواهد موجود در زمان تصمیم و پیش‌بینی نتیجه ثبت می‌شود؛ بعداً نتیجه واقعی کنار پیش‌بینی قرار می‌گیرد."
         actions={
           <>

@@ -43,6 +43,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { ConfirmDialog } from "@/components/shared/confirm-dialog";
 import { EmptyState } from "@/components/shared/empty-state";
 import { PageHeader } from "@/components/shared/page-header";
+import { VoiceGuide } from "@/components/shared/voice-guide";
 import { Pager, type PagerInfo } from "@/components/shared/pager";
 import { api } from "@/components/shared/api-client";
 import { formatDateTimeFa } from "@/components/shared/format";
@@ -213,6 +214,7 @@ export default function RisksPage() {
     <div className="space-y-6">
       <PageHeader
         title="مدیریت ریسک"
+        voiceClip="risks"
         description="هر ریسک با احتمال و اثر ۱ تا ۵ ثبت می‌شود؛ برای هر ریسک باید راهکار کاهش و برنامه اضطراری مشخص باشد."
         actions={
           <>

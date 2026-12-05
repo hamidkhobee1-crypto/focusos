@@ -6,6 +6,7 @@ import { useRouter, useSearchParams } from "next/navigation";
 import { Loader2 } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
+import { VoiceGuide } from "@/components/shared/voice-guide";
 import {
   Card,
   CardContent,
@@ -49,8 +50,13 @@ function LoginForm() {
   return (
     <Card>
       <CardHeader>
-        <CardTitle>ورود</CardTitle>
-        <CardDescription>برای ادامه به حساب خود وارد شوید.</CardDescription>
+        <div className="flex items-start justify-between gap-2">
+          <div className="space-y-1.5">
+            <CardTitle>ورود</CardTitle>
+            <CardDescription>برای ادامه به حساب خود وارد شوید.</CardDescription>
+          </div>
+          <VoiceGuide clip="login" compact className="mt-1" />
+        </div>
       </CardHeader>
       <CardContent>
         <form onSubmit={submit} className="space-y-4" noValidate>

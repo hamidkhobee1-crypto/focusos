@@ -27,6 +27,7 @@ import {
 import { Skeleton } from "@/components/ui/skeleton";
 import { EmptyState } from "@/components/shared/empty-state";
 import { PageHeader } from "@/components/shared/page-header";
+import { VoiceGuide } from "@/components/shared/voice-guide";
 import { useSettings } from "@/components/shared/settings-context";
 import { currencyLabel, formatDateTimeFa, formatFa } from "@/components/shared/format";
 
@@ -128,7 +129,7 @@ export default function ProfilePage() {
   if (!settings) {
     return (
       <div className="space-y-4">
-        <PageHeader title="پروفایل عملیاتی" />
+        <PageHeader title="پروفایل عملیاتی" voiceClip="profile" />
         <EmptyState
           icon={CircleHelp}
           title="دریافت پروفایل ناموفق بود"
@@ -228,6 +229,7 @@ export default function ProfilePage() {
     <div className="space-y-4">
       <PageHeader
         title="پروفایل عملیاتی"
+        voiceClip="profile"
         description="این پروفایل مبنای تحلیل «تناسب با شرایط شما» است — خالی یعنی نامشخص؛ هرگز جعلی پر نمی‌شود."
         actions={
           <>
