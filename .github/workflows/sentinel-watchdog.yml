@@ -64,7 +64,8 @@ jobs:
         run: |
           set -euo pipefail
           DISPATCH_AT=$(date -u +%s)
-          gh workflow run monitor.yml --ref main
+          # با مسیر کامل API — gh workflow run نام فایل را از checkout محلی حل می‌کند و این job عمداً checkout ندارد
+          gh api "repos/$REPO/actions/workflows/monitor.yml/dispatches" -f ref=main
           echo "dispatched_at=$DISPATCH_AT" >> "$GITHUB_OUTPUT"
           echo "sentinel جبرانی dispatch شد."
 
