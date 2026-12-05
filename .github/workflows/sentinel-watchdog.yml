@@ -1,0 +1,102 @@
+name: Sentinel Watchdog
+
+# تصمیم #۱۷ README — نگهبانِ نگهبان: پوشش پیوستهٔ sentinel روی رفتار best-effort
+# زمان‌بند GitHub. cron شش‌ساعتهٔ monitor.yml گاهی اسلات را از دست می‌دهد
+# (شواهد ثبت‌شده در تصمیم #۱۴). این watchdog دو بار در روز (۰۳:۴۵ و ۱۵:۴۵ UTC —
+# بین اسلات‌های monitor) تازگی آخرین اجرای موفق sentinel را می‌سنجد؛ اگر بیش از
+# ۸ ساعت از آخرین موفقیت گذشته باشد، خودش یک اجرای جبرانی dispatch می‌کند و تا
+# نتیجهٔ کامل آن (سقف ~۷ دقیقه) صبر می‌کند. شکست اجرای جبرانی = run قرمز؛ خود
+# sentinel هم در صورت یافتهٔ واقعی Issue می‌سازد. dispatch اضافیِ ناشی از تأخیرِ
+# صرفِ زمان‌بند بی‌خطر است — پروب read-only است و اثری روی داده‌ها ندارد.
+# اجرای دستی با ورودی stale_hours (مثلاً 0) برای رزمایش مسیر جبرانی باز است —
+# همان الگوی fault-injection که monitor.yml با probe_url دارد.
+# دسترسی GH_TOKEN: actions: write (فقط برای dispatch، در همین فایل قفل شده).
+
+on:
+  schedule:
+    - cron: "45 3,15 * * *"
+  workflow_dispatch:
+    inputs:
+      stale_hours:
+        description: "بازنویسی آستانهٔ تازگی (ساعت) برای رزمایش — خالی = پیش‌فرض ۸"
+        required: false
+        type: string
+
+permissions:
+  contents: read
+  actions: write
+
+jobs:
+  watchdog:
+    runs-on: ubuntu-latest
+    steps:
+      - name: سنجش تازگی آخرین اجرای موفق sentinel
+        id: check
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          STALE_HOURS="${{ github.event.inputs.stale_hours || '8' }}"
+          case "$STALE_HOURS" in ''|*[!0-9]*) echo "آستانهٔ نامعتبر: $STALE_HOURS (باید عدد باشد)"; exit 1;; esac
+          LAST_OK=$(gh api "repos/$REPO/actions/workflows/monitor.yml/runs?status=success&per_page=1" --jq '.workflow_runs[0].created_at // ""')
+          if [ -z "$LAST_OK" ]; then
+            echo "هیچ اجرای موفق sentinel ثبت نشده است — اجرای جبرانی لازم است."
+            echo "stale=true" >> "$GITHUB_OUTPUT"
+          else
+            AGE_H=$(( ( $(date -u +%s) - $(date -u -d "$LAST_OK" +%s) ) / 3600 ))
+            echo "آخرین اجرای موفق sentinel: $LAST_OK (~$AGE_H ساعت پیش)"
+            if [ "$AGE_H" -gt "$STALE_HOURS" ]; then
+              echo "sentinel $AGE_H ساعت است موفق نشده (آستانهٔ $STALE_HOURS) — اجرای جبرانی لازم است."
+              echo "stale=true" >> "$GITHUB_OUTPUT"
+            else
+              echo "sentinel تازه است — نیازی به اجرای جبرانی نیست."
+              echo "stale=false" >> "$GITHUB_OUTPUT"
+            fi
+          fi
+
+      - name: dispatch اجرای جبرانی sentinel (فقط اگر کهنه بود)
+        if: steps.check.outputs.stale == 'true'
+        id: dispatch
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          DISPATCH_AT=$(date -u +%s)
+          gh workflow run monitor.yml --ref main
+          echo "dispatched_at=$DISPATCH_AT" >> "$GITHUB_OUTPUT"
+          echo "sentinel جبرانی dispatch شد."
+
+      - name: انتظار برای نتیجهٔ اجرای جبرانی (سقف ~۷ دقیقه)
+        if: steps.dispatch.outputs.dispatched_at != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          DISPATCH_AT: ${{ steps.dispatch.outputs.dispatched_at }}
+        run: |
+          set -euo pipefail
+          sleep 15
+          for i in $(seq 1 13); do
+            ROW=$(gh api "repos/$REPO/actions/workflows/monitor.yml/runs?per_page=1" --jq '.workflow_runs[0] | [.id, .created_at, .status, .conclusion] | @tsv')
+            RUN_ID=$(echo "$ROW" | cut -f1)
+            CREATED=$(echo "$ROW" | cut -f2)
+            STATUS=$(echo "$ROW" | cut -f3)
+            CONCLUSION=$(echo "$ROW" | cut -f4)
+            CREATED_TS=$(date -u -d "$CREATED" +%s)
+            if [ "$CREATED_TS" -ge "$DISPATCH_AT" ]; then
+              echo "اجرای جبرانی sentinel: run #$RUN_ID (status=$STATUS, conclusion=$CONCLUSION)"
+              if [ "$STATUS" = "completed" ]; then
+                if [ "$CONCLUSION" = "success" ]; then
+                  echo "اجرای جبرانی موفق — پوشش sentinel برقرار است."
+                  exit 0
+                fi
+                echo "اجرای جبرانی ناموفق بود — run قرمز؛ خود sentinel در صورت یافتهٔ واقعی Issue می‌سازد."
+                exit 1
+              fi
+            else
+              echo "poll $i: هنوز اجرای جدیدی پس از dispatch دیده نشده…"
+            fi
+            sleep 30
+          done
+          echo "مهلت انتظار تمام شد؛ اجرای جبرانی همچنان در جریان است و نتیجه‌اش مستقل ارزیابی می‌شود (پروب read-only است)."
