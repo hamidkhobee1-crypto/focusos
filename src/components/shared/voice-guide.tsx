@@ -5,13 +5,27 @@
  * static assets (/audio/guides/<clip>.mp3). One shared Audio instance app-wide
  * so guides never overlap (starting a new guide stops the previous one).
  * Works on every device (plain MP3 playback), no runtime TTS dependency.
+ *
+ * Caption (decision #21): while ANY guide plays, <VoiceGuideCaptionBar/> —
+ * mounted once in the root layout — shows that clip's exact narration text
+ * in a fixed bar at the bottom of the screen, so the guide stays usable when
+ * audio cannot be heard (noise, muted devices, deaf users) and the user can
+ * keep working while listening. The caption follows the shared playback
+ * owner, not the button that started it; a popover anchored to the button
+ * was tried first and REJECTED in real-browser verification — a 320px panel
+ * anchored next to the header covers the neighboring primary action (the
+ * "ثبت تصمیم" button became unclickable while playing).
  */
 
 import * as React from "react";
 import { Square, Volume2 } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
-import { voiceGuidePlayback } from "@/lib/voice-guide-playback";
+import {
+  voiceGuidePlayback,
+  type PlaybackState,
+} from "@/lib/voice-guide-playback";
+import { VOICE_GUIDE_TRANSCRIPTS } from "@/lib/voice-guide-transcripts";
 import { cn } from "@/lib/utils";
 
 // Single source of truth lives in the pure data module; re-exported here for
@@ -50,8 +64,8 @@ export function VoiceGuide({ clip, compact = false, className }: VoiceGuideProps
   // or stops a guide, this button flips immediately instead of drifting into
   // a stale "playing" visual state (decision #20).
   React.useEffect(() => {
-    return voiceGuidePlayback.subscribe((owner) => {
-      setPlaying(owner === instanceId);
+    return voiceGuidePlayback.subscribe((state) => {
+      setPlaying(state?.token === instanceId);
     });
   }, [instanceId]);
 
@@ -79,7 +93,7 @@ export function VoiceGuide({ clip, compact = false, className }: VoiceGuideProps
       voiceGuidePlayback.stop(instanceId);
       return;
     }
-    voiceGuidePlayback.start(instanceId);
+    voiceGuidePlayback.start(instanceId, clip);
     audio.src = `/audio/guides/${clip}.mp3`;
     audio.onended = () => voiceGuidePlayback.stop(instanceId);
     audio.onerror = () => {
@@ -112,5 +126,64 @@ export function VoiceGuide({ clip, compact = false, className }: VoiceGuideProps
       )}
       {!compact ? <span className="text-sm">راهنمای صوتی</span> : null}
     </Button>
+  );
+}
+
+/**
+ * Global "now playing" caption bar (decision #21) — mount ONCE in the root
+ * layout. Follows the shared playback owner wherever a guide was started
+ * (page header, dialog form, help index, auth cards), shows the exact
+ * narration transcript of the playing clip, and offers a stop button.
+ * Fixed to the viewport bottom so it never covers neighboring controls;
+ * z-index sits above Radix overlays (z-50) so the caption remains readable
+ * while a dialog is open, below Sonner toasts.
+ */
+export function VoiceGuideCaptionBar() {
+  const [state, setState] = React.useState<PlaybackState | null>(null);
+
+  React.useEffect(() => {
+    return voiceGuidePlayback.subscribe(setState);
+  }, []);
+
+  const stop = React.useCallback(() => {
+    const audio = getAudio();
+    if (audio) {
+      audio.pause();
+      audio.currentTime = 0;
+    }
+    voiceGuidePlayback.reset();
+  }, []);
+
+  if (!state) return null;
+  const text = VOICE_GUIDE_TRANSCRIPTS[state.clip as VoiceGuideClip];
+
+  return (
+    <div
+      role="status"
+      aria-live="polite"
+      dir="rtl"
+      className="fixed inset-x-0 bottom-0 z-[60] border-t bg-background/95 backdrop-blur supports-[backdrop-filter]:bg-background/85"
+    >
+      <div className="mx-auto flex w-full max-w-3xl items-start gap-3 px-4 py-2.5">
+        <Volume2 className="mt-1 size-4 shrink-0 text-primary" aria-hidden="true" />
+        <div className="min-w-0 flex-1">
+          <p className="text-xs font-medium text-muted-foreground">
+            راهنمای صوتی در حال پخش — متن
+          </p>
+          <p className="mt-0.5 max-h-24 overflow-y-auto text-sm leading-6">{text}</p>
+        </div>
+        <Button
+          type="button"
+          variant="outline"
+          size="sm"
+          onClick={stop}
+          aria-label="توقف راهنمای صوتی"
+          className="shrink-0"
+        >
+          <Square className="size-3.5" aria-hidden="true" />
+          توقف
+        </Button>
+      </div>
+    </div>
   );
 }
