@@ -75,13 +75,23 @@ describe("exception-free voice guide coverage (decision #15)", () => {
 });
 
 /**
- * Form-level contract (decision #16): every create/edit dialog across the app
- * carries a compact in-place voice guide that narrates its real fields. Each
- * wired file is pinned to its expected form clip (and minimum occurrence, so
- * multi-dialog files cannot silently lose one). The `<VoiceGuide` check uses
- * the exact clip string — a renamed or dropped clip fails the build.
+ * Form-level contract (decision #16, hardened by #18): every create/edit
+ * dialog across the app carries a compact in-place voice guide that narrates
+ * its real fields. #18 makes the list self-discovering: the scan walks every
+ * .tsx under src/ for input-capable dialog surfaces (`<DialogContent` /
+ * `<SheetContent`) and requires each discovered file to be pinned to its
+ * exact form clip (with minimum occurrence, so multi-dialog files cannot
+ * silently lose one) or to live in the explicit, self-guarding
+ * DIALOG_EXCLUSIONS map (primitives and non-form surfaces). A brand-new
+ * dialog without a clip, a renamed or dropped clip, and a stale pin all
+ * fail the build. AlertDialog surfaces are not scanned by design: the
+ * pattern carries no inputs, only cancel/confirm actions — one-click
+ * destructive confirms are deliberately out of scope (decision #16), and
+ * confirm-dialog is kept in the exclusion map so it cannot silently grow a
+ * voice button without being reclassified.
  */
 const FORM_DIALOG_COVERAGE: Record<string, { clip: string; min: number }> = {
+  "src/app/(dashboard)/ideas/page.tsx": { clip: "ideas-form", min: 1 },
   "src/app/(dashboard)/projects/page.tsx": { clip: "projects-form", min: 1 },
   "src/app/(dashboard)/projects/[id]/page.tsx": { clip: "project-detail-form", min: 3 },
   "src/components/projects/project-actions.tsx": { clip: "projects", min: 1 },
@@ -98,7 +108,42 @@ const FORM_DIALOG_COVERAGE: Record<string, { clip: string; min: number }> = {
   "src/app/(dashboard)/risks/page.tsx": { clip: "risks-form", min: 1 },
 };
 
-describe("form-dialog voice guide coverage (decision #16)", () => {
+/** Dialog/Sheet files that are not business forms, each with the reason.
+ * Self-guarding like INDIRECT_COVERAGE: if one ever renders a voice guide
+ * it must leave this map and be pinned to a real clip instead. */
+const DIALOG_EXCLUSIONS: Record<string, string> = {
+  "src/components/ui/command.tsx": "shadcn command-palette primitive — not a business form",
+  "src/components/ui/sidebar.tsx": "shadcn sidebar Sheet primitive — not a business form",
+  "src/components/shared/app-shell.tsx": "mobile navigation drawer — navigation chrome, not a form; every destination it links to carries its own page-level guide",
+  "src/components/shared/confirm-dialog.tsx": "one-click destructive confirm, no inputs — deliberately out of scope (decision #16)",
+};
+
+const DIALOG_SURFACE = /<DialogContent|<SheetContent/;
+
+function listSourceFiles(dir: string, acc: string[] = []): string[] {
+  for (const entry of readdirSync(dir)) {
+    const full = path.join(dir, entry);
+    if (statSync(full).isDirectory()) {
+      listSourceFiles(full, acc);
+    } else if (entry.endsWith(".tsx")) {
+      acc.push(full);
+    }
+  }
+  return acc;
+}
+
+describe("form-dialog voice guide coverage (decisions #16 + #18)", () => {
+  const dialogFiles = listSourceFiles(path.join(PROJECT_ROOT, "src"))
+    .map((p) => path.relative(PROJECT_ROOT, p))
+    .filter((rel) => DIALOG_SURFACE.test(readFileSync(path.join(PROJECT_ROOT, rel), "utf8")));
+
+  it("discovers the real dialog surfaces (guards against an empty scan)", () => {
+    expect(dialogFiles.length).toBeGreaterThanOrEqual(16);
+    expect(dialogFiles).toContain("src/app/(dashboard)/ideas/page.tsx");
+    expect(dialogFiles).toContain("src/components/tasks/task-form-dialog.tsx");
+    expect(dialogFiles).toContain("src/components/shared/app-shell.tsx");
+  });
+
   it("pins every create/edit dialog file to its exact form clip", () => {
     const failures: string[] = [];
     for (const [rel, { clip, min }] of Object.entries(FORM_DIALOG_COVERAGE)) {
@@ -109,11 +154,31 @@ describe("form-dialog voice guide coverage (decision #16)", () => {
     expect(failures, failures.join("\n")).toEqual([]);
   });
 
+  it("every discovered dialog is pinned or explicitly excluded — no silent escapes", () => {
+    const pinned = new Set(Object.keys(FORM_DIALOG_COVERAGE));
+    const excluded = new Set(Object.keys(DIALOG_EXCLUSIONS));
+    const missing = dialogFiles.filter((rel) => !pinned.has(rel) && !excluded.has(rel));
+    expect(missing, `dialog files without any voice coverage: ${missing.join(", ")}`).toEqual([]);
+  });
+
+  it("pins stay honest: every pinned file still renders a dialog surface", () => {
+    const discovered = new Set(dialogFiles);
+    for (const rel of Object.keys(FORM_DIALOG_COVERAGE)) {
+      expect(discovered.has(rel), `${rel} is pinned but no longer renders a dialog — remove the stale pin`).toBe(true);
+    }
+  });
+
+  it("exclusion map stays honest: no excluded file has gained a voice button", () => {
+    for (const rel of Object.keys(DIALOG_EXCLUSIONS)) {
+      const source = readFileSync(path.join(PROJECT_ROOT, rel), "utf8");
+      expect(DIRECT.test(source), `${rel} now renders a voice guide — remove it from DIALOG_EXCLUSIONS and pin it`).toBe(false);
+    }
+  });
+
   it("every -form clip declared in the component list is wired at least once", () => {
     const wired = new Set(
       Object.values(FORM_DIALOG_COVERAGE).map(({ clip }) => clip),
     );
-    wired.add("ideas-form"); // covered by the ideas create/edit dialog (not scanned here)
     const declared = VOICE_GUIDE_CLIPS.filter((c) => c.endsWith("-form"));
     for (const clip of declared) {
       expect(wired.has(clip), `clip "${clip}" is declared but wired nowhere`).toBe(true);

@@ -109,6 +109,17 @@ def cmd_logs(run_id: str):
     print("saved", dest, len(data), "bytes")
 
 
+def cmd_issues():
+    data = api(f"/repos/{REPO}/issues?state=open&per_page=20")
+    real = [i for i in data if "pull_request" not in i]
+    if not real:
+        print("no open issues")
+        return
+    for i in real:
+        labels = ",".join(l["name"] for l in i["labels"])
+        print(f"#{i['number']} [{labels}] {i['title']} ({i['created_at']})")
+
+
 def main():
     cmd = sys.argv[1]
     if cmd == "vars":
@@ -125,6 +136,8 @@ def main():
         cmd_dispatch(sys.argv[2])
     elif cmd == "logs":
         cmd_logs(sys.argv[2])
+    elif cmd == "issues":
+        cmd_issues()
     else:
         raise SystemExit(f"unknown command: {cmd}")
 
