@@ -43,3 +43,30 @@ describe("shipped Persian voice guides", () => {
     }
   });
 });
+
+/**
+ * The in-app voice-guide index — the «فهرست کامل راهنماهای صوتی» table on the
+ * help page — reads from a local literal list (VOICE_GUIDE_SECTIONS) whose
+ * unknown ids are compile-guarded by `as const satisfies`, but whose
+ * completeness is not: a clip added to the module would silently stay out of
+ * the index and users would never find its guide (decision #18's class of
+ * silent drift, index flavour). This pins the two together (decision #19):
+ * the help page must list exactly the declared clips — none missing, none
+ * duplicated. Unknown ids already fail typecheck; this test keeps that true
+ * at runtime too, so both halves of the contract hold.
+ */
+const HELP_PAGE = path.resolve(__dirname, "../../src/app/(dashboard)/help/page.tsx");
+
+describe("in-app voice-guide index stays in lockstep with the clip list (decision #19)", () => {
+  const source = readFileSync(HELP_PAGE, "utf8");
+  const listed = [...source.matchAll(/clip: "([a-z0-9-]+)"/g)].map((m) => m[1]);
+
+  it("the help page still declares its voice-guide index (guards against refactor drift)", () => {
+    expect(listed.length, "no clip entries found on the help page — did VOICE_GUIDE_SECTIONS move?").toBeGreaterThan(0);
+  });
+
+  it("lists exactly the declared clips — none missing, none duplicated", () => {
+    expect(new Set(listed).size, "duplicate entries in the help voice-guide index").toBe(listed.length);
+    expect([...listed].sort()).toEqual([...VOICE_GUIDE_CLIPS].sort());
+  });
+});
