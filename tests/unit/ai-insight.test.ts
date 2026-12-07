@@ -24,6 +24,7 @@ import {
   formatWeeklyReviewInsightData,
   insightSchema,
   insightSectionSchema,
+  sanitizeInsightOutput,
 } from "@/lib/ai/insight";
 
 /* --------------------------- section registry pin --------------------------- */
@@ -286,5 +287,31 @@ describe("section data formatters", () => {
     expect(lines[0]).toContain("Asia/Tehran");
     expect(lines[1]).toContain("6 ساعت");
     expect(lines[3]).toContain("task.completed");
+  });
+});
+
+/* ------------------------- script hygiene (decision #31) ------------------------- */
+
+describe("sanitizeInsightOutput (decision #31)", () => {
+  it("strips the stray CJK glyph observed live in an insight summary", () => {
+    const sanitized = sanitizeInsightOutput({
+      summary: "دادهها نشاندهنده缺 فعالیت است. هیچ شواهدی ثبت نشده است.",
+      points: ["وظایف تکمیلشده در ۷ روز گذشته: ۰", "تعداد شواهد: ۰"],
+      actions: ["یک وظیفه کوچک ثبت کنید", "اولین جلسه تمرکز را شروع کنید"],
+    });
+    expect(sanitized.summary).toBe("دادهها نشاندهنده فعالیت است. هیچ شواهدی ثبت نشده است.");
+    expect(sanitized.summary).not.toMatch(/[\u4E00-\u9FFF]/);
+    expect(sanitized.points[0]).toContain("۷ روز");
+  });
+
+  it("keeps Latin terms and Persian digits intact in points and actions", () => {
+    const sanitized = sanitizeInsightOutput({
+      summary: "روند هفته با استفاده از ابزارهای NO-CODE جلو رفته است.",
+      points: ["نرخ تبدیل ۲۰٪ بود", "بازده ROI مثبت است"],
+      actions: ["۳ جلسه تمرکز ثبت کن", "یک آزمایش IRONSEED اجرا کن"],
+    });
+    expect(sanitized.summary).toContain("NO-CODE");
+    expect(sanitized.points[0]).toContain("۲۰٪");
+    expect(sanitized.actions[1]).toContain("IRONSEED");
   });
 });

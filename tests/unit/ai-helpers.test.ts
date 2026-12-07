@@ -14,6 +14,7 @@ import {
   parseModelJson,
   scoreSuggestionSchema,
   snapTo5,
+  stripForeignScript,
   taskSuggestionSchema,
 } from "@/lib/ai/helpers";
 
@@ -98,7 +99,7 @@ describe("normalizeDigits + coerceNumber", () => {
   });
 });
 
-/* ---------------------------------- snapTo5 ---------------------------------- */
+/* ------------------------------- snapTo5 ---------------------------------- */
 
 describe("snapTo5", () => {
   it("snaps to the nearest multiple of 5", () => {
@@ -118,6 +119,45 @@ describe("snapTo5", () => {
   it("returns 0 for non-finite numbers", () => {
     expect(snapTo5(Number.NaN)).toBe(0);
     expect(snapTo5(Number.POSITIVE_INFINITY)).toBe(0);
+  });
+});
+
+/* ---------------------------- stripForeignScript ---------------------------- */
+
+describe("stripForeignScript (decision #31)", () => {
+  it("removes a stray CJK glyph from Persian prose — the observed live defect", () => {
+    expect(stripForeignScript("این دادهها نشاندهنده缺 فعالیت در این دوره است.")).toBe(
+      "این دادهها نشاندهنده فعالیت در این دوره است."
+    );
+  });
+
+  it("strips kana, hangul, CJK punctuation and fullwidth forms", () => {
+    expect(stripForeignScript("こんにちはabc")).toBe("abc");
+    expect(stripForeignScript("안녕하세요")).toBe("");
+    expect(stripForeignScript("تست， نهایی")).toBe("تست نهایی");
+    expect(stripForeignScript("مبلغ ۵۰۰")).toBe("مبلغ ۵۰۰");
+  });
+
+  it("keeps Latin terms, Persian digits, ZWNJ and punctuation", () => {
+    const text = "بازده ROI بالاست؛ رشد ۲۰٪ در هفته‌ی اول.";
+    expect(stripForeignScript(text)).toBe(text);
+  });
+
+  it("collapses the double spaces a removal can leave and trims ends", () => {
+    expect(stripForeignScript("سلام 缺 دنیا")).toBe("سلام دنیا");
+    expect(stripForeignScript("  缺  ")).toBe("");
+  });
+
+  it("normalizeScoreSuggestion runs the hygiene on reasons, rationale and texts", () => {
+    const normalized = normalizeScoreSuggestion({
+      ...validScoreSuggestion,
+      revenue: { score: 75, reason: "حاشیه 缺 سود بالاست." },
+      rationale: "جمع‌بندی缺 مهم.",
+      strengths: "مزیت 缺 اول.",
+    });
+    expect(normalized.revenue.reason).toBe("حاشیه سود بالاست.");
+    expect(normalized.rationale).toBe("جمع‌بندی مهم.");
+    expect(normalized.strengths).toBe("مزیت اول.");
   });
 });
 
@@ -331,6 +371,33 @@ describe("scoreSuggestionSchema + normalizeScoreSuggestion", () => {
       expect(content).toContain(key);
     }
     expect(content).toContain("هیچ فیلدی را خالی");
+  });
+
+  it("demands professional sentence quality in the system prompt (decision #30)", () => {
+    const { content } = buildScoreSuggestionMessages({
+      title: "t",
+      description: "",
+      problem: "",
+      targetCustomer: "",
+      revenueModel: "",
+      capitalNotes: "",
+      difficultyNotes: "",
+      riskNotes: "",
+      category: "",
+    })[0];
+    // Full-sentence rule — no telegraphic keyword lists.
+    expect(content).toContain("جمله‌ی کامل");
+    expect(content).toContain("تله‌گرافیک ممنوع");
+    // No verbatim echo of the user's own input.
+    expect(content).toContain("کپی نکن");
+    // Every score reason must justify the number itself.
+    expect(content).toContain("منطقِ همان عدد");
+    // competitiveEdge anchor: differentiation + defensibility, not just
+    // "no competitors today".
+    expect(content).toContain("دفاع‌پذیری");
+    // Risks carry consequence + mitigation; the next action is measurable.
+    expect(content).toContain("راه کاهش");
+    expect(content).toContain("قابل‌اندازه‌گیری");
   });
 });
 

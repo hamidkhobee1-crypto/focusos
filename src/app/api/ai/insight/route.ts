@@ -19,6 +19,7 @@ import {
   formatWeeklyReviewInsightData,
   insightSchema,
   insightSectionSchema,
+  sanitizeInsightOutput,
 } from "@/lib/ai/insight";
 import { runModelJson } from "@/lib/ai/run";
 import { aiUnavailableError } from "@/lib/ai/errors";
@@ -257,6 +258,6 @@ export const POST = withApi(
     const result = await runModelJson(buildInsightMessages(section, lines), insightSchema);
     if ("failure" in result) throw aiUnavailableError(result.failure);
 
-    return jsonOk({ insight: result.data, source: result.model, section });
+    return jsonOk({ insight: sanitizeInsightOutput(result.data), source: result.model, section });
   }
 );

@@ -15,7 +15,7 @@
 
 import { z } from "zod";
 import { hardenSystemPrompt, sanitizeUntrustedText } from "@/lib/ai/guard";
-import type { LlmMessage } from "@/lib/ai/helpers";
+import { stripForeignScript, type LlmMessage } from "@/lib/ai/helpers";
 
 /** Every section that carries the AI icon — one entry per dashboard page. */
 export const INSIGHT_SECTIONS = {
@@ -46,6 +46,20 @@ export const insightSchema = z.object({
 });
 
 export type Insight = z.infer<typeof insightSchema>;
+
+/**
+ * Decision #31 — post-parse script hygiene. The served model may leak a stray
+ * foreign glyph into Persian prose (observed live: «缺 فعالیت»); CJK/kana/
+ * hangul glyphs are stripped from every rendered string after validation
+ * (so the schema min-lengths still gate the raw model output).
+ */
+export function sanitizeInsightOutput(insight: Insight): Insight {
+  return {
+    summary: stripForeignScript(insight.summary),
+    points: insight.points.map((p) => stripForeignScript(p)),
+    actions: insight.actions.map((a) => stripForeignScript(a)),
+  };
+}
 
 const INSIGHT_SYSTEM = `تو تحلیلگر عملیاتی FocusOS هستی. با داده‌های واقعیِ ثبت‌شدهٔ کاربر در بخش «{section}» یک تحلیل کوتاه، صادقانه و کاربردی می‌دهی.
 

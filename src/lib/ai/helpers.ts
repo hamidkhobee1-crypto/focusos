@@ -121,6 +121,24 @@ export function snapTo5(value: number): number {
   return Math.min(100, Math.max(0, snapped));
 }
 
+/**
+ * Decision #31 — script hygiene for Persian AI output. The served model
+ * occasionally leaks a single foreign glyph into Persian prose (observed live
+ * on production: «缺 فعالیت» inside an insight summary). CJK/kana/hangul/
+ * fullwidth characters never belong in Persian product copy — strip them
+ * while keeping Latin terms, digits, ZWNJ and punctuation intact.
+ * Pure + unit-tested.
+ */
+const FOREIGN_SCRIPT_RE =
+  /[\u1100-\u11FF\u3000-\u303F\u3040-\u30FF\u3100-\u312F\u3400-\u4DBF\u4E00-\u9FFF\uAC00-\uD7AF\uF900-\uFAFF\uFF00-\uFFEF]/g;
+
+export function stripForeignScript(text: string): string {
+  return text
+    .replace(FOREIGN_SCRIPT_RE, "")
+    .replace(/\s{2,}/g, " ")
+    .trim();
+}
+
 /* --------------------------- idea form autofill --------------------------- */
 
 export const ideaAutofillInputSchema = z.object({
@@ -280,10 +298,11 @@ export type NormalizedScoreSuggestion = Omit<ScoreSuggestion, ScoreTextKey> &
 export function normalizeScoreSuggestion(raw: ScoreSuggestion): NormalizedScoreSuggestion {
   const out = { ...raw } as NormalizedScoreSuggestion;
   for (const key of SCORE_KEYS) {
-    out[key] = { score: snapTo5(raw[key].score), reason: raw[key].reason.trim() };
+    out[key] = { score: snapTo5(raw[key].score), reason: stripForeignScript(raw[key].reason) };
   }
+  out.rationale = stripForeignScript(out.rationale);
   for (const key of SCORE_TEXT_KEYS) {
-    out[key] = (raw[key] ?? "").trim().slice(0, SCORE_TEXT_MAX[key]);
+    out[key] = stripForeignScript((raw[key] ?? "").trim()).slice(0, SCORE_TEXT_MAX[key]);
   }
   return out;
 }
@@ -298,22 +317,27 @@ const SCORE_SYSTEM = `تو مشاور امتیازدهی ایده در FocusOS �
 - automation (خودکارسازی): سهم کار قابل خودکارسازی.
 - customerReach (دسترسی به مشتری): آسانی رسیدن به اولین مشتری.
 - testSpeed (سرعت آزمون): زودتر توانستن ایده را در دنیای واقعی آزمود.
-- competitiveEdge (مزیت رقابتی): چرا کاربر به‌جای گزینه‌های موجود این را انتخاب کند.
+- competitiveEdge (مزیت رقابتی): تمایز و دفاع‌پذیری؛ «نبود رقیبِ فعلی» به‌تنهایی امتیاز بالا نمی‌آورد اگر کپی‌کردن آن برای دیگری آسان است.
 
-قواعد:
+قواعد کیفی (شکستن آن‌ها یعنی خروجی حرفه‌ای نیست):
+- همه‌ی فیلدهای متنی را با جمله‌ی کامل فارسی بنویس؛ فهرستِ چند کلمه‌ی جدا‌شده با ویرگول و تکه‌های تله‌گرافیک ممنوع است.
+- هیچ جمله‌ای را عیناً از ورودی کاربر کپی نکن؛ قضاوت تحلیلی خودت را بنویس.
+- هر reason باید منطقِ همان عدد را بگوید: چه عاملی این عدد را بالا یا پایین آورده، نه توصیف دوباره‌ی ایده.
+
+قواعد خروجی:
 - خروجی فقط JSON معتبر، بدون \`\`\` و بدون متن اضافه، دقیقاً این ساختار:
 {"revenue":{"score":75,"reason":"..."},"problemIntensity":{"score":70,"reason":"..."},"technicalFeasibility":{"score":80,"reason":"..."},"lowCapital":{"score":85,"reason":"..."},"automation":{"score":45,"reason":"..."},"customerReach":{"score":60,"reason":"..."},"testSpeed":{"score":70,"reason":"..."},"competitiveEdge":{"score":40,"reason":"..."},"rationale":"...","strengths":"...","weaknesses":"...","costEstimate":"...","timeEstimate":"...","assumptions":"...","missingInfo":"...","risks":"...","nextResearchAction":"..."}
 - score عددی مضرب ۵ بین ۰ تا ۱۰۰.
 - reason یک جمله‌ی فارسی کوتاه و مشخص (حداکثر ~۱۵ کلمه) که چرا این عدد.
 - rationale دو تا سه جمله فارسی: جمع‌بندی + اگر اطلاعاتی کم است، صریح بگو قبل از تصمیم چه چیزی را تحقیق کند.
-- strengths: ۱ تا ۳ مزیت واقعی و مشخص این ایده (نه کلی‌گویی مثل «تقاضای بالا»).
-- weaknesses: ۱ تا ۳ نقطه‌ضعف صادقانه و واقع‌بینانه.
-- costEstimate: برآورد هزینه‌ی شروع با عدد تقریبی به تومان و برای چه چیزی (مثلاً «حدود ۱۵ میلیون تومان برای مواد اولیه و ساخت سایت»).
+- strengths: دو مزیت واقعی و مشخص، هر کدام یک جمله‌ی کامل با چرایی و اثرش (نه کلی‌گویی مثل «تقاضای بالا»).
+- weaknesses: دو نقطه‌ضعف صادقانه و واقع‌بینانه، هر کدام یک جمله‌ی کامل با پیامدش.
+- costEstimate: برآورد هزینه‌ی شروع با عدد تقریبی به تومان و نامِ بزرگ‌ترین قلم هزینه (مثلاً «حدود ۱۵ میلیون تومان که ۱۰ میلیونش مواد اولیه است»).
 - timeEstimate: برآورد زمان تا اولین نتیجه‌ی ملموس (مثلاً «۴ تا ۶ هفته تا اولین فروش»).
-- assumptions: فرضیات اثبات‌نشده‌ای که امتیازها به آن‌ها وابسته‌اند (حداکثر ۳ مورد).
-- missingInfo: چیزهایی که معلوم نیست و باید تحقیق شود.
-- risks: مهم‌ترین ریسک‌ها (حداکثر ۳ مورد).
-- nextResearchAction: دقیقاً یک اقدام تحقیقی کوچک و مشخص برای هفته‌ی آینده (با فعل شروع شود).
+- assumptions: تا سه فرض اثبات‌نشده که امتیازها به آن‌ها وابسته‌اند؛ هر فرض نامِ معیارِ وابسته را هم بگوید (مثلاً «دسترسی به مشتری فرض می‌کند اینستاگرام کانال جذب است»).
+- missingInfo: چیزهایی که معلوم نیست و کجا می‌شود فهمید (منبع یا روش).
+- risks: تا سه ریسک، هر کدام با پیامد و یک راه کاهش کوتاه.
+- nextResearchAction: دقیقاً یک اقدام تحقیقی کوچک برای هفته‌ی آینده با الگوی «فعل + تعداد/گروه مشخص + روش + معیار قابل‌اندازه‌گیری» (مثلاً «با ۱۰ دوچرخه‌سوار گروه هدف مصاحبه‌ی ۱۰ دقیقه‌ای انجام بده و نرخ علاقه به اشتراک ماهانه را ثبت کن»).
 - همه‌ی متن‌های متنی فارسی، مشخص و حداکثر ~۲ جمله؛ هیچ فیلدی را خالی یا با علامت سؤال پر نکن.
 - اگر ایده اطلاعات کمی دارد، فیلدها را با حدسِ معقول و محافظه‌کارانه پر کن و در missingInfo صریح بنویس چه چیزی معلوم نیست.
 - تحلیل تو مدرک بازار نیست؛ فقط پیشنهاد قابل ویرایش است.`;
