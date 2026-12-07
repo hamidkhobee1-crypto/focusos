@@ -3,7 +3,7 @@
 import * as React from "react";
 import Link from "next/link";
 import { FolderKanban, Loader2, Plus, RefreshCw } from "lucide-react";
-import { toast } from "sonner";
+import { toast } from "@/lib/toast";
 import { Button } from "@/components/ui/button";
 import {
   Card,

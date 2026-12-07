@@ -4,7 +4,9 @@
  * Persian voice guide player — pre-generated neural TTS clips shipped as
  * static assets (/audio/guides/<clip>.mp3). One shared Audio instance app-wide
  * so guides never overlap (starting a new guide stops the previous one).
- * Works on every device (plain MP3 playback), no runtime TTS dependency.
+ * Works on every device (plain MP3 playback); the guides themselves have no
+ * runtime TTS dependency — runtime TTS serves only the DYNAMIC feedback
+ * announcements (decision #22), never the guides.
  *
  * Caption (decision #21): while ANY guide plays, <VoiceGuideCaptionBar/> —
  * mounted once in the root layout — shows that clip's exact narration text
@@ -15,12 +17,20 @@
  * was tried first and REJECTED in real-browser verification — a 320px panel
  * anchored next to the header covers the neighboring primary action (the
  * "ثبت تصمیم" button became unclickable while playing).
+ *
+ * Coordination with spoken feedback (decision #22): starting a guide cancels
+ * any in-flight announcement, and the announcement layer halts this player
+ * before speaking — one voice at a time, in both directions. The shared
+ * Audio handle lives in lib/guide-audio.ts so the announcer can halt it
+ * without importing this component (no import cycle).
  */
 
 import * as React from "react";
 import { Square, Volume2 } from "lucide-react";
-import { toast } from "sonner";
+import { toast } from "@/lib/toast";
 import { Button } from "@/components/ui/button";
+import { getSharedAudio, haltSharedGuide } from "@/lib/guide-audio";
+import { voiceAnnouncer } from "@/lib/voice-announce";
 import {
   voiceGuidePlayback,
   type PlaybackState,
@@ -34,17 +44,6 @@ export { VOICE_GUIDE_CLIPS } from "@/lib/voice-guide-clips";
 export type { VoiceGuideClip } from "@/lib/voice-guide-clips";
 
 import type { VoiceGuideClip } from "@/lib/voice-guide-clips";
-
-let sharedAudio: HTMLAudioElement | null = null;
-
-function getAudio(): HTMLAudioElement | null {
-  if (typeof window === "undefined") return null;
-  if (!sharedAudio) {
-    sharedAudio = new Audio();
-    sharedAudio.preload = "none";
-  }
-  return sharedAudio;
-}
 
 interface VoiceGuideProps {
   clip: VoiceGuideClip;
@@ -75,7 +74,7 @@ export function VoiceGuide({ clip, compact = false, className }: VoiceGuideProps
   React.useEffect(() => {
     return () => {
       if (!voiceGuidePlayback.canStop(instanceId)) return;
-      const audio = getAudio();
+      const audio = getSharedAudio();
       if (audio && !audio.paused) {
         audio.pause();
         audio.currentTime = 0;
@@ -85,7 +84,7 @@ export function VoiceGuide({ clip, compact = false, className }: VoiceGuideProps
   }, [instanceId]);
 
   const toggle = () => {
-    const audio = getAudio();
+    const audio = getSharedAudio();
     if (!audio) return;
     if (voiceGuidePlayback.isPlaying(instanceId)) {
       audio.pause();
@@ -93,6 +92,9 @@ export function VoiceGuide({ clip, compact = false, className }: VoiceGuideProps
       voiceGuidePlayback.stop(instanceId);
       return;
     }
+    // One voice at a time (decision #22): a starting guide cancels any
+    // in-flight spoken announcement before its own audio begins.
+    voiceAnnouncer.cancel();
     voiceGuidePlayback.start(instanceId, clip);
     audio.src = `/audio/guides/${clip}.mp3`;
     audio.onended = () => voiceGuidePlayback.stop(instanceId);
@@ -146,12 +148,7 @@ export function VoiceGuideCaptionBar() {
   }, []);
 
   const stop = React.useCallback(() => {
-    const audio = getAudio();
-    if (audio) {
-      audio.pause();
-      audio.currentTime = 0;
-    }
-    voiceGuidePlayback.reset();
+    haltSharedGuide();
   }, []);
 
   if (!state) return null;
