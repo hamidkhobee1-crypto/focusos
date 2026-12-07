@@ -16,6 +16,7 @@ import {
   Settings2,
   Timer,
   UserRound,
+  Volume2,
   Wallet,
 } from "lucide-react";
 import { toast } from "@/lib/toast";
@@ -51,6 +52,12 @@ import { useSettings } from "@/components/shared/settings-context";
 import { ConfirmDialog } from "@/components/shared/confirm-dialog";
 import { currencyLabel, formatDateFa, formatFa } from "@/components/shared/format";
 import { cn } from "@/lib/utils";
+import { Switch } from "@/components/ui/switch";
+import {
+  applyVoiceFeedbackPref,
+  writeVoiceFeedbackPref,
+} from "@/lib/voice-feedback-pref";
+import { setVoiceFeedbackEnabled } from "@/lib/voice-announce";
 import { DEFAULT_THEME, THEME_PRESETS, isThemeValue, type ThemeValue } from "@/lib/theme";
 import type { BackupRecord } from "@/components/shared/api-types";
 import type { AuditEventDto } from "@/lib/audit";
@@ -182,6 +189,10 @@ export default function SettingsPage() {
   const [name, setName] = React.useState("");
   const [nameBusy, setNameBusy] = React.useState(false);
   const [themeValue, setThemeValue] = React.useState<ThemeValue>(DEFAULT_THEME);
+  // Per-device spoken-feedback preference (decision #23) — local, not a
+  // server setting: audio capability differs per device. Default ON (the
+  // voice contract) until the stored pref says otherwise.
+  const [voiceFeedback, setVoiceFeedback] = React.useState(true);
   const [timezone, setTimezone] = React.useState("Asia/Tehran");
   const [tzBusy, setTzBusy] = React.useState(false);
   const [capacity, setCapacity] = React.useState("180");
@@ -372,6 +383,28 @@ export default function SettingsPage() {
   const changeTheme = (value: ThemeValue) => {
     setThemeValue(value);
     setTheme(value); // provider applies instantly, persists locally + server
+  };
+
+  // Applied on mount so the switch reflects the real device pref, and so a
+  // pref set earlier on this device gates announcements from the first page.
+  React.useEffect(() => {
+    setVoiceFeedback(
+      applyVoiceFeedbackPref(window.localStorage, setVoiceFeedbackEnabled),
+    );
+  }, []);
+
+  // Toast BEFORE the flag flips (decision #23): the wrapper announces while
+  // the flag is still live, so turning the feedback OFF speaks one final
+  // confirmation — a graceful goodbye — and turning it ON confirms audibly.
+  const changeVoiceFeedback = (enabled: boolean) => {
+    toast.success(
+      enabled
+        ? "پاسخ صوتی پیام‌ها روشن شد"
+        : "پاسخ صوتی پیام‌ها خاموش شد",
+    );
+    setVoiceFeedback(enabled);
+    setVoiceFeedbackEnabled(enabled);
+    writeVoiceFeedbackPref(window.localStorage, enabled);
   };
 
   const saveTimezone = async () => {
@@ -744,6 +777,29 @@ export default function SettingsPage() {
           <p className="mt-3 text-xs text-muted-foreground">
             تم انتخابی بلافاصله اعمال می‌شود و در حساب شما ذخیره می‌گردد؛ «سیستم» با حالت روشن/تاریک دستگاه هماهنگ می‌ماند.
           </p>
+        </CardContent>
+      </Card>
+
+      {/* Spoken feedback (decision #23) */}
+      <Card>
+        <CardHeader className="pb-3">
+          <CardTitle className="flex items-center gap-2 text-base">
+            <Volume2 className="size-4" aria-hidden="true" />
+            پاسخ صوتی پیام‌ها
+          </CardTitle>
+          <CardDescription>
+            خواندن فارسی پیام‌های موفقیت و خطا با صدای دستگاه. راهنماهای صوتی صفحه‌ها مستقل از این تنظیم همیشه فعال‌اند.
+          </CardDescription>
+        </CardHeader>
+        <CardContent className="flex items-center justify-between gap-4">
+          <p className="text-sm text-muted-foreground">
+            این تنظیم روی همین دستگاه ذخیره می‌شود؛ اگر دستگاه صدای فارسی نداشته باشد، پیام‌ها فقط نمایش داده می‌شوند.
+          </p>
+          <Switch
+            checked={voiceFeedback}
+            onCheckedChange={changeVoiceFeedback}
+            aria-label="پاسخ صوتی پیام‌ها"
+          />
         </CardContent>
       </Card>
 

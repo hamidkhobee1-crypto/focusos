@@ -4,6 +4,7 @@ import localFont from "next/font/local";
 import { Toaster } from "@/components/ui/sonner";
 import { ThemeProvider } from "@/components/shared/theme-provider";
 import { VoiceGuideCaptionBar } from "@/components/shared/voice-guide";
+import { VoiceFeedbackPrefSync } from "@/components/shared/voice-feedback-pref-sync";
 import { THEME_BOOT_SCRIPT } from "@/lib/theme";
 import "./globals.css";
 
@@ -58,6 +59,10 @@ export default async function RootLayout({
               unless a guide is actually playing; works on every route,
               including the guest auth pages outside the app shell. */}
           <VoiceGuideCaptionBar />
+          {/* Per-device spoken-feedback preference (decision #23) — applies
+              before anything can announce, on every route including the
+              guest pages. */}
+          <VoiceFeedbackPrefSync />
           <Toaster position="top-center" richColors />
         </ThemeProvider>
       </body>
