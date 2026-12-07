@@ -11,6 +11,7 @@ import { ApiError } from "@/lib/api/api-error";
 import { enforceRateLimit } from "@/lib/api/rate-limit";
 import { assertSameOrigin, clientIp } from "@/lib/api/origin";
 import { getSessionUser, type SessionUser } from "@/lib/auth/guards";
+import { DbTimeoutError } from "@/lib/db-timeout";
 
 export { ApiError };
 
@@ -80,6 +81,19 @@ export function withApi<P = Record<string, string>>(
       }
       if (error instanceof ZodError) {
         return jsonError(400, "VALIDATION_ERROR", "ورودی نامعتبر است.", error.issues);
+      }
+      // Decision #29: a bounded DB wait that expired is an INFRASTRUCTURE blip
+      // (known Turso substrate behaviour since Issue #1), not a code bug —
+      // answer an honest retryable 503 instead of a misleading 500. Production
+      // smoke (2026-12-07) showed these arrive as rare one-offs under burst
+      // traffic and vanish on the immediate retry.
+      if (error instanceof DbTimeoutError) {
+        console.error("[api] db timeout:", error.timedOutOperation);
+        return jsonError(
+          503,
+          "DB_TIMEOUT",
+          "پایگاه داده موقتاً پاسخگو نیست؛ چند لحظه بعد دوباره تلاش کنید."
+        );
       }
       console.error("[api] unhandled error:", error);
       return jsonError(500, "INTERNAL_ERROR", "خطای غیرمنتظره در سرور رخ داد.");
