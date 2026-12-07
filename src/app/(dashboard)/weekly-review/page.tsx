@@ -29,6 +29,7 @@ import { Badge } from "@/components/ui/badge";
 import { Skeleton } from "@/components/ui/skeleton";
 import { ConfirmDialog } from "@/components/shared/confirm-dialog";
 import { PageHeader } from "@/components/shared/page-header";
+import { AiInsightButton } from "@/components/shared/ai-insight-button";
 import { EmptyState } from "@/components/shared/empty-state";
 import { api } from "@/components/shared/api-client";
 import { useSettings } from "@/components/shared/settings-context";
@@ -159,10 +160,13 @@ export default function WeeklyReviewPage() {
         description="یک رکورد صادقانه به‌ازای هر هفته: چه ساختی، چه شواهدی دارید و یاد گرفتید. خوراک حافظهٔ تصمیم‌ها."
         voiceClip="weekly-review"
         actions={
-          <Button variant="outline" onClick={() => void load()} disabled={loading} className="h-11">
-            <RefreshCw className="size-4" aria-hidden="true" />
-            به‌روزرسانی
-          </Button>
+          <>
+            <AiInsightButton section="weekly-review" />
+            <Button variant="outline" onClick={() => void load()} disabled={loading} className="h-11">
+              <RefreshCw className="size-4" aria-hidden="true" />
+              به‌روزرسانی
+            </Button>
+          </>
         }
       />
 

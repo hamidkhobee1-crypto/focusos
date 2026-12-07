@@ -34,7 +34,7 @@ import type {
   Idea,
   IdeaScoreResponse,
 } from "@/components/shared/api-types";
-import type { ScoreSuggestion } from "@/lib/ai/helpers";
+import { SCORE_TEXT_KEYS, type ScoreSuggestion } from "@/lib/ai/helpers";
 import { cn } from "@/lib/utils";
 
 const ZERO_SCORES: CriterionScores = {
@@ -118,6 +118,18 @@ export default function ScoringPage() {
   const [switchTarget, setSwitchTarget] = React.useState<{ projectId: string; activeTitle: string } | null>(null);
   const [suggesting, setSuggesting] = React.useState(false);
   const [suggestion, setSuggestion] = React.useState<ScoreSuggestion | null>(null);
+  const [autofilled, setAutofilled] = React.useState<ReadonlySet<string>>(new Set());
+  const autofillTimer = React.useRef<number | null>(null);
+
+  /** Highlight the fields the AI just drafted for a few seconds (#24). */
+  const flashFields = React.useCallback((keys: readonly string[]) => {
+    if (autofillTimer.current !== null) window.clearTimeout(autofillTimer.current);
+    setAutofilled(new Set(keys));
+    autofillTimer.current = window.setTimeout(() => {
+      setAutofilled(new Set());
+      autofillTimer.current = null;
+    }, 5000);
+  }, []);
 
   const loadIdeas = React.useCallback(async () => {
     setLoading(true);
@@ -144,17 +156,22 @@ export default function ScoringPage() {
     setScoreLoading(true);
     try {
       const res = await api<IdeaScoreResponse>(`/api/ideas/${idea.id}/score`);
-      setScores({ ...ZERO_SCORES, ...(res.score ?? {}) });
+      // The persisted row (criteria + the 9 texts) lives INSIDE res.score —
+      // the GET envelope is { score: row | null }. Reading the texts at the
+      // top level used to silently wipe saved fields on every re-select
+      // (decision #24, bug fix).
+      const row = res.score;
+      setScores({ ...ZERO_SCORES, ...(row ?? {}) });
       setTexts({
-        strengths: res.strengths ?? "",
-        weaknesses: res.weaknesses ?? "",
-        costEstimate: res.costEstimate ?? "",
-        timeEstimate: res.timeEstimate ?? "",
-        assumptions: res.assumptions ?? "",
-        missingInfo: res.missingInfo ?? "",
-        risks: res.risks ?? "",
-        nextResearchAction: res.nextResearchAction ?? "",
-        rationale: res.rationale ?? "",
+        strengths: row?.strengths ?? "",
+        weaknesses: row?.weaknesses ?? "",
+        costEstimate: row?.costEstimate ?? "",
+        timeEstimate: row?.timeEstimate ?? "",
+        assumptions: row?.assumptions ?? "",
+        missingInfo: row?.missingInfo ?? "",
+        risks: row?.risks ?? "",
+        nextResearchAction: row?.nextResearchAction ?? "",
+        rationale: row?.rationale ?? "",
       });
       if (res.breakdown && res.breakdown.length > 0) setResult(res);
     } catch {
@@ -165,8 +182,9 @@ export default function ScoringPage() {
     }
   };
 
-  /** AI suggests all 8 scores (+ per-criterion reason); sliders stay fully
-   *  editable and the rationale lands in its text field for review. */
+  /** AI drafts the full profile: all 8 scores (+ per-criterion reason) AND
+   *  the 8 analytical review fields + rationale (decision #24). Everything
+   *  stays editable; non-empty AI texts overwrite, the rest are kept. */
   const suggestScores = async () => {
     if (!selected || suggesting) return;
     setSuggesting(true);
@@ -186,9 +204,22 @@ export default function ScoringPage() {
         testSpeed: res.suggestion.testSpeed.score,
         competitiveEdge: res.suggestion.competitiveEdge.score,
       }));
-      setTexts((prev) => ({ ...prev, rationale: res.suggestion.rationale }));
+      const drafted: string[] = [];
+      setTexts((prev) => {
+        const next = { ...prev };
+        for (const key of SCORE_TEXT_KEYS) {
+          const value = (res.suggestion[key] ?? "").trim();
+          if (value) {
+            next[key] = value;
+            drafted.push(key);
+          }
+        }
+        next.rationale = res.suggestion.rationale;
+        return next;
+      });
+      flashFields([...drafted, "rationale"]);
       setSuggestion(res.suggestion);
-      toast.success("پیشنهاد هوش مصنوعی اعمال شد — می‌توانید هر عدد را تنظیم کنید.");
+      toast.success("پیشنهاد هوش مصنوعی اعمال شد — امتیازها و همه‌ی فیلدهای تحلیلی پر شدند؛ می‌توانید ویرایش کنید.");
     } catch (error) {
       toast.error(error instanceof Error ? error.message : "خطای شبکه — دوباره تلاش کنید");
     } finally {
@@ -261,7 +292,7 @@ export default function ScoringPage() {
     router.push(`/projects/${target}`);
   };
 
-  const tier = result ? scoreTier(result.finalScore) : null;
+  const tier = result ? scoreTier(result.finalScore ?? 0) : null;
   const independent = result?.independent;
   const unknownKeys = result?.unknownCriteria ?? [];
 
@@ -315,7 +346,7 @@ export default function ScoringPage() {
                       <div className="flex h-6 items-center justify-between gap-2">
                         <span className="min-w-0 flex-1 truncate text-sm font-medium">{idea.title}</span>
                         {idea.score ? (
-                          <Badge variant="secondary">{formatFa(Math.round(idea.score.finalScore * 10) / 10)}</Badge>
+                          <Badge variant="secondary">{formatFa(Math.round((idea.score.finalScore ?? 0) * 10) / 10)}</Badge>
                         ) : (
                           <Badge variant="outline" className="text-muted-foreground">بدون امتیاز</Badge>
                         )}
@@ -426,6 +457,7 @@ export default function ScoringPage() {
                         value={texts[f.key]}
                         onChange={(e) => setTexts((prev) => ({ ...prev, [f.key]: e.target.value }))}
                         rows={2}
+                        className={autofilled.has(f.key) ? "ring-2 ring-primary/60" : undefined}
                       />
                     </div>
                   ))}
@@ -441,7 +473,7 @@ export default function ScoringPage() {
                     onClick={() => void suggestScores()}
                     disabled={suggesting}
                     className="h-11 flex-1 sm:flex-none"
-                    title="هشت امتیاز پیشنهادی با دلیل هر معیار"
+                    title="امتیازها و همه‌ی فیلدهای تحلیلی پیشنهاد می‌شود"
                   >
                     {suggesting ? (
                       <Loader2 className="size-4 animate-spin" aria-hidden="true" />
@@ -456,10 +488,10 @@ export default function ScoringPage() {
                   <div className="space-y-4 rounded-xl border bg-muted/40 p-4">
                     <div className="flex items-center gap-4">
                       <p className="text-4xl font-bold tabular-nums">
-                        {formatFa(Math.round(result.finalScore * 10) / 10)}
+                        {formatFa(Math.round((result.finalScore ?? 0) * 10) / 10)}
                       </p>
                       <div className="flex-1 space-y-1">
-                        <Progress value={result.finalScore} aria-label="امتیاز نهایی" />
+                        <Progress value={result.finalScore ?? 0} aria-label="امتیاز نهایی" />
                         <p
                           className={cn(
                             "text-xs font-medium",
@@ -503,7 +535,7 @@ export default function ScoringPage() {
                     </div>
 
                     <ul className="space-y-2">
-                      {result.breakdown.map((b) => (
+                      {(result.breakdown ?? []).map((b) => (
                         <li key={b.key} className="space-y-1">
                           <div className="flex items-center justify-between text-xs">
                             <span className="font-medium">

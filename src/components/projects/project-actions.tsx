@@ -2,7 +2,8 @@
 
 import * as React from "react";
 import Link from "next/link";
-import { Eye, Loader2, PauseCircle, PlayCircle, Archive } from "lucide-react";
+import { usePathname, useRouter } from "next/navigation";
+import { Eye, Loader2, PauseCircle, PlayCircle, Archive, Trash2 } from "lucide-react";
 import { toast } from "@/lib/toast";
 import { Button } from "@/components/ui/button";
 import {
@@ -45,12 +46,15 @@ interface ProjectActionButtonsProps {
  * projects list and the project detail header. Renders its own dialogs.
  */
 export function ProjectActionButtons({ project, onChanged, compact = false }: ProjectActionButtonsProps) {
+  const pathname = usePathname();
+  const router = useRouter();
   const [pauseOpen, setPauseOpen] = React.useState(false);
   const [pauseReason, setPauseReason] = React.useState("");
   const [pauseBusy, setPauseBusy] = React.useState(false);
   const [switchTitle, setSwitchTitle] = React.useState<string | null>(null);
   const [busy, setBusy] = React.useState(false);
   const [archiveOpen, setArchiveOpen] = React.useState(false);
+  const [deleteOpen, setDeleteOpen] = React.useState(false);
 
   const activate = async (confirmSwitch: boolean) => {
     setBusy(true);
@@ -108,10 +112,24 @@ export function ProjectActionButtons({ project, onChanged, compact = false }: Pr
     }
   };
 
+  // Soft archive keeps everything; the HARD delete (DELETE /api/projects/[id])
+  // is the separate destructive flow below (decision #25).
   const archive = async () => {
-    await api(`/api/projects/${project.id}`, { method: "DELETE" });
+    await api(`/api/projects/${project.id}`, {
+      method: "PATCH",
+      body: JSON.stringify({ status: "ARCHIVED" }),
+    });
     toast.success("پروژه آرشیو شد");
     await onChanged();
+  };
+
+  const deleteProject = async () => {
+    await api(`/api/projects/${project.id}`, { method: "DELETE" });
+    toast.success("پروژه برای همیشه حذف شد");
+    setDeleteOpen(false);
+    await onChanged();
+    // On the detail page the project no longer exists after this point.
+    if (pathname.startsWith(`/projects/${project.id}`)) router.push("/projects");
   };
 
   const sizeClass = compact ? "h-8 text-xs" : "h-11";
@@ -151,6 +169,14 @@ export function ProjectActionButtons({ project, onChanged, compact = false }: Pr
             آرشیو
           </Button>
         ) : null}
+        <Button
+          variant="ghost"
+          onClick={() => setDeleteOpen(true)}
+          className={`${sizeClass} text-destructive hover:text-destructive`}
+        >
+          <Trash2 className="size-4" aria-hidden="true" />
+          حذف
+        </Button>
       </div>
 
       <Dialog open={pauseOpen} onOpenChange={setPauseOpen}>
@@ -203,6 +229,27 @@ export function ProjectActionButtons({ project, onChanged, compact = false }: Pr
         confirmLabel="آرشیو"
         destructive
         onConfirm={archive}
+      />
+
+      <ConfirmDialog
+        open={deleteOpen}
+        onOpenChange={setDeleteOpen}
+        title="حذف کامل پروژه"
+        description={
+          <div className="space-y-2 leading-6">
+            <p>
+              پروژه «{project.title}» به‌طور دائمی حذف می‌شود. این کار برگشت‌پذیر نیست:
+            </p>
+            <ul className="list-inside list-disc space-y-1">
+              <li>اهداف، فازها، Milestoneها، تحویل‌دادنی‌ها، وظایف، شواهد و ریسک‌های این پروژه حذف می‌شوند.</li>
+              <li>تراکنش‌های مالی، تصمیم‌ها و آزمایش‌های متصل فقط جدا می‌شوند و تاریخچه‌شان باقی می‌ماند.</li>
+            </ul>
+            <p>اگر فقط می‌خواهید پروژه از فهرست فعال خارج شود، از «آرشیو» استفاده کنید.</p>
+          </div>
+        }
+        confirmLabel="حذف دائمی"
+        destructive
+        onConfirm={deleteProject}
       />
     </>
   );

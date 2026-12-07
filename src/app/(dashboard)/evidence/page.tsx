@@ -35,6 +35,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { ConfirmDialog } from "@/components/shared/confirm-dialog";
 import { EmptyState } from "@/components/shared/empty-state";
 import { PageHeader } from "@/components/shared/page-header";
+import { AiInsightButton } from "@/components/shared/ai-insight-button";
 import { VoiceGuide } from "@/components/shared/voice-guide";
 import { Pager, type PagerInfo } from "@/components/shared/pager";
 import { api } from "@/components/shared/api-client";
@@ -176,6 +177,7 @@ export default function EvidencePage() {
         description="هر ادعای بیرونی باید مدرک داشته باشد: لینک، یادداشت، گزارش یا نتیجه آزمایش. مدارک را به پروژه متصل کنید تا تحلیل‌ها قابل استناد شوند."
         actions={
           <>
+            <AiInsightButton section="evidence" />
             <Button variant="outline" onClick={() => void load()} disabled={loading} className="h-11">
               <RefreshCw className="size-4" aria-hidden="true" />
               به‌روزرسانی

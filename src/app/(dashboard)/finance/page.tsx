@@ -43,6 +43,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { ConfirmDialog } from "@/components/shared/confirm-dialog";
 import { EmptyState } from "@/components/shared/empty-state";
 import { PageHeader } from "@/components/shared/page-header";
+import { AiInsightButton } from "@/components/shared/ai-insight-button";
 import { VoiceGuide } from "@/components/shared/voice-guide";
 import { Pager, type PagerInfo } from "@/components/shared/pager";
 import { StatCard } from "@/components/shared/stat-card";
@@ -246,6 +247,7 @@ export default function FinancePage() {
         description="درآمد بالقوه، دریافت‌شده و هزینه واقعی هرگز با هم ادغام نمی‌شوند؛ سود خالص فقط از درآمد دریافت‌شده محاسبه می‌شود."
         actions={
           <>
+            <AiInsightButton section="finance" />
             <Button variant="outline" onClick={() => void load()} disabled={loading} className="h-11">
               <RefreshCw className="size-4" aria-hidden="true" />
               به‌روزرسانی

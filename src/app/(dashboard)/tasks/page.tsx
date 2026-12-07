@@ -424,7 +424,7 @@ function TasksPageInner() {
         description="وظایف کوچکِ متصل به پروژه‌ها؛ هر وظیفه معیار پذیرش و زمان تخمینی دارد."
         voiceClip="tasks"
         actions={
-          <div className="flex gap-2">
+          <div className="flex flex-wrap gap-2">
             <Button variant="outline" onClick={() => void loadTasks()} disabled={loading} className="h-11">
               <RefreshCw className="size-4" aria-hidden="true" />
               به‌روزرسانی

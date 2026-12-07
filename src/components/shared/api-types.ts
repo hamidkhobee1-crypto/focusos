@@ -132,12 +132,8 @@ export interface IndependentScores {
   evidence: number;
 }
 
-export interface IdeaScoreResponse {
-  score: CriterionScores;
-  breakdown: ScoreBreakdownItem[];
-  finalScore: number;
-  independent?: IndependentScores;
-  unknownCriteria?: string[];
+/** The 9 review text fields stored on an IdeaScore row. */
+export interface IdeaScoreTexts {
   strengths?: string;
   weaknesses?: string;
   costEstimate?: string;
@@ -147,6 +143,17 @@ export interface IdeaScoreResponse {
   risks?: string;
   nextResearchAction?: string;
   rationale?: string;
+}
+
+export interface IdeaScoreResponse extends IdeaScoreTexts {
+  /** The persisted IdeaScore row (GET) or the recomputed upsert result (PUT).
+   *  GET returns null when the idea has never been scored. The 9 texts live
+   *  INSIDE this object — never at the top level (decision #24). */
+  score: (CriterionScores & IdeaScoreTexts) | null;
+  breakdown?: ScoreBreakdownItem[];
+  finalScore?: number;
+  independent?: IndependentScores;
+  unknownCriteria?: string[];
 }
 
 /* ------------------------------ Projects ------------------------------ */

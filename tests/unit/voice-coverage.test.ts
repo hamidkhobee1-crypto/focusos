@@ -116,6 +116,7 @@ const DIALOG_EXCLUSIONS: Record<string, string> = {
   "src/components/ui/sidebar.tsx": "shadcn sidebar Sheet primitive — not a business form",
   "src/components/shared/app-shell.tsx": "mobile navigation drawer — navigation chrome, not a form; every destination it links to carries its own page-level guide",
   "src/components/shared/confirm-dialog.tsx": "one-click destructive confirm, no inputs — deliberately out of scope (decision #16)",
+  "src/components/shared/ai-insight-button.tsx": "AI analyst result dialog (decision #26) — no static form fields to narrate; its dynamic content is spoken at runtime through the voice announcer (decision #22), so a pre-generated MP3 would be the wrong instrument",
 };
 
 const DIALOG_SURFACE = /<DialogContent|<SheetContent/;

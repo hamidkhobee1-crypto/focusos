@@ -34,6 +34,7 @@ import {
 import { Textarea } from "@/components/ui/textarea";
 import { EmptyState } from "@/components/shared/empty-state";
 import { PageHeader } from "@/components/shared/page-header";
+import { AiInsightButton } from "@/components/shared/ai-insight-button";
 import { ConfirmDialog } from "@/components/shared/confirm-dialog";
 import { StatCard } from "@/components/shared/stat-card";
 import { api } from "@/components/shared/api-client";
@@ -192,10 +193,13 @@ function FocusPageInner() {
         description="یک وظیفه، یک بازه‌ی زمانی مشخص؛ زمان واقعی روی وظیفه ثبت می‌شود."
         voiceClip="focus"
         actions={
-          <Button variant="outline" onClick={() => void load()} disabled={loading} className="h-11">
-            <RefreshCw className="size-4" aria-hidden="true" />
-            به‌روزرسانی
-          </Button>
+          <>
+            <AiInsightButton section="focus" />
+            <Button variant="outline" onClick={() => void load()} disabled={loading} className="h-11">
+              <RefreshCw className="size-4" aria-hidden="true" />
+              به‌روزرسانی
+            </Button>
+          </>
         }
       />
 

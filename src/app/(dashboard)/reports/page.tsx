@@ -31,6 +31,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { Badge } from "@/components/ui/badge";
 import { EmptyState } from "@/components/shared/empty-state";
 import { PageHeader } from "@/components/shared/page-header";
+import { AiInsightButton } from "@/components/shared/ai-insight-button";
 import { StatCard } from "@/components/shared/stat-card";
 import { api } from "@/components/shared/api-client";
 import { useSettings } from "@/components/shared/settings-context";
@@ -195,10 +196,13 @@ export default function ReportsPage() {
         description={`گزارش تولیدشده برای تاریخ ${formatDayStringFa(report.today, settings?.timezone ?? report.timezone ?? "Asia/Tehran")}`}
         voiceClip="reports"
         actions={
-          <Button variant="outline" onClick={() => void load()} disabled={loading} className="h-11">
-            <RefreshCw className="size-4" aria-hidden="true" />
-            به‌روزرسانی
-          </Button>
+          <>
+            <AiInsightButton section="reports" />
+            <Button variant="outline" onClick={() => void load()} disabled={loading} className="h-11">
+              <RefreshCw className="size-4" aria-hidden="true" />
+              به‌روزرسانی
+            </Button>
+          </>
         }
       />
 

@@ -1,7 +1,9 @@
-// POST /api/ideas/suggest-scores — AI suggests the 6 weighted criteria scores
-// (multiples of 5, matching the slider grid) with a short Persian reason per
-// criterion and an overall rationale. Suggestions only: the user edits and
-// saves with the normal flow.
+// POST /api/ideas/suggest-scores — AI drafts the FULL scoring profile (decision
+// #24): the 8 weighted criteria scores (multiples of 5, matching the slider
+// grid) with a short Persian reason per criterion, an overall rationale AND
+// the 8 analytical review fields (strengths / weaknesses / cost / time /
+// assumptions / missing info / risks / next action). Suggestions only: the
+// user edits and saves with the normal flow.
 
 import { z } from "zod";
 import {

@@ -1,9 +1,24 @@
 "use client";
 
+/**
+ * Planner page — redesigned (decision #28). UX restructure only: every
+ * behavior, API route and dialog of the previous design is preserved
+ * (generate / manual add / toggle / move-to-tomorrow with mandatory reason /
+ * delete / rest day / reflection + voice guides). New structure:
+ *   1. «امروز در یک نگاه» hero — done/total, three stat tiles, capacity bar,
+ *      rest-day switch integrated,
+ *   2. items split into «در انتظار انجام» and «انجام‌شده» groups with
+ *      sequence numbers for the pending queue,
+ *   3. reflection card, unchanged behavior.
+ * Manual-add minute cap aligned with the server schema (5..600).
+ */
+
 import * as React from "react";
 import {
   CalendarDays,
   CheckCircle2,
+  Hourglass,
+  ListTodo,
   Loader2,
   MoonStar,
   Plus,
@@ -108,8 +123,8 @@ export default function PlannerPage() {
       return;
     }
     const minutes = Number(manualMinutes);
-    if (!Number.isFinite(minutes) || minutes < 5 || minutes > 720) {
-      toast.error("زمان برنامه‌ریزی باید بین ۵ تا ۷۲۰ دقیقه باشد.");
+    if (!Number.isFinite(minutes) || minutes < 5 || minutes > 600) {
+      toast.error("زمان برنامه‌ریزی باید بین ۵ تا ۶۰۰ دقیقه باشد.");
       return;
     }
     setBusy(true);
@@ -214,7 +229,10 @@ export default function PlannerPage() {
   const plannedTotal = plan ? plan.items.reduce((sum, it) => sum + it.plannedMinutes, 0) : 0;
   const capacity = plan?.capacityMinutes ?? settings?.dailyCapacityMinutes ?? 0;
   const capacityPercent = capacity > 0 ? Math.min(100, Math.round((plannedTotal / capacity) * 100)) : 0;
+  const remaining = Math.max(0, capacity - plannedTotal);
   const sortedItems = plan ? [...plan.items].sort((a, b) => a.order - b.order) : [];
+  const doneItems = sortedItems.filter((i) => i.done);
+  const pendingItems = sortedItems.filter((i) => !i.done);
 
   return (
     <div className="space-y-6">
@@ -254,28 +272,51 @@ export default function PlannerPage() {
         />
       ) : (
         <>
-          {/* Capacity + rest day */}
+          {/* ۱) «امروز در یک نگاه» — خلاصهٔ روز در یک کارت */}
           <Card className="py-0">
-            <CardContent className="space-y-4 p-4">
+            <CardContent className="space-y-4 p-5">
               <div className="flex flex-wrap items-center justify-between gap-3">
                 <div className="space-y-1">
-                  <p className="text-sm font-medium">
-                    ظرفیت امروز: {formatMinutes(capacity)} — برنامه‌ریزی‌شده: {formatMinutes(plannedTotal)}
+                  <p className="text-xs text-muted-foreground">امروز در یک نگاه</p>
+                  <p className="text-2xl font-bold leading-8">
+                    {sortedItems.length === 0
+                      ? "برنامهٔ امروز خالی است"
+                      : `${formatFa(doneItems.length)} از ${formatFa(sortedItems.length)} مورد انجام شد`}
                   </p>
-                  <Progress value={capacityPercent} aria-label="پر بودن ظرفیت روز" />
-                  <p className="text-xs text-muted-foreground">{formatFa(capacityPercent)}٪ ظرفیت پر شده</p>
                 </div>
-                <div className="flex items-center gap-2">
+                <div className="flex items-center gap-3 rounded-xl border bg-muted/40 px-3 py-2.5">
+                  <MoonStar className="size-4 text-accent-foreground dark:text-accent" aria-hidden="true" />
+                  <Label htmlFor="rest-day-switch" className="text-sm">
+                    روز استراحت
+                  </Label>
                   <Switch
                     id="rest-day-switch"
                     checked={plan.isRestDay}
                     onCheckedChange={(v) => void toggleRestDay(v)}
                   />
-                  <Label htmlFor="rest-day-switch" className="text-sm">
-                    پایان روز استراحت
-                  </Label>
                 </div>
               </div>
+
+              <div className="grid grid-cols-3 gap-2 sm:gap-3">
+                <div className="rounded-xl border p-3 text-center">
+                  <p className="text-[11px] text-muted-foreground">ظرفیت امروز</p>
+                  <p className="mt-1 text-sm font-bold sm:text-base">{formatMinutes(capacity)}</p>
+                </div>
+                <div className="rounded-xl border p-3 text-center">
+                  <p className="text-[11px] text-muted-foreground">برنامه‌ریزی‌شده</p>
+                  <p className="mt-1 text-sm font-bold sm:text-base">{formatMinutes(plannedTotal)}</p>
+                </div>
+                <div className="rounded-xl border p-3 text-center">
+                  <p className="text-[11px] text-muted-foreground">باقی‌مانده</p>
+                  <p className="mt-1 text-sm font-bold sm:text-base">{formatMinutes(remaining)}</p>
+                </div>
+              </div>
+
+              <div className="space-y-1.5">
+                <Progress value={capacityPercent} aria-label="پر بودن ظرفیت روز" />
+                <p className="text-xs text-muted-foreground">{formatFa(capacityPercent)}٪ ظرفیت روز پر شده</p>
+              </div>
+
               {plan.isRestDay ? (
                 <p className="flex items-center gap-2 rounded-lg bg-secondary px-3 py-2 text-sm text-secondary-foreground">
                   <MoonStar className="size-4" aria-hidden="true" />
@@ -285,14 +326,14 @@ export default function PlannerPage() {
             </CardContent>
           </Card>
 
-          {/* Items */}
+          {/* ۲) اقدام‌های امروز — دو گروه: در انتظار انجام / انجام‌شده */}
           <Card>
             <CardHeader className="pb-3">
-              <CardTitle className="text-base">موارد امروز</CardTitle>
+              <CardTitle className="text-base">اقدام‌های امروز</CardTitle>
               <CardDescription>
                 {sortedItems.length === 0
                   ? "فهرست امروز خالی است."
-                  : `${formatFa(sortedItems.filter((i) => i.done).length)} از ${formatFa(sortedItems.length)} مورد انجام شده`}
+                  : `${formatFa(doneItems.length)} انجام‌شده از ${formatFa(sortedItems.length)} مورد`}
               </CardDescription>
             </CardHeader>
             <CardContent>
@@ -302,71 +343,140 @@ export default function PlannerPage() {
                   hint="با «تولید پیشنهاد امروز» یا «افزودن مورد دستی» شروع کنید."
                 />
               ) : (
-                <ul className="space-y-2">
-                  {sortedItems.map((item, idx) => (
-                    <li
-                      key={item.id}
-                      className="flex items-start gap-3 rounded-lg border px-3 py-2.5"
-                    >
-                      <span className="mt-0.5 flex size-6 shrink-0 items-center justify-center rounded-full bg-muted text-xs font-bold">
-                        {formatFa(idx + 1)}
-                      </span>
-                      <Checkbox
-                        id={`plan-${item.id}`}
-                        className="mt-1"
-                        checked={item.done}
-                        onCheckedChange={(v) => void toggleItem(item, v === true)}
-                        aria-label={`علامت‌گذاری ${item.title}`}
-                      />
-                      <div className="min-w-0 flex-1">
-                        <label
-                          htmlFor={`plan-${item.id}`}
-                          className={`block cursor-pointer text-sm font-medium ${item.done ? "text-muted-foreground line-through" : ""}`}
-                        >
-                          {item.title}
-                        </label>
-                        <p className="text-xs text-muted-foreground">{formatMinutes(item.plannedMinutes)}</p>
-                        {item.movedReason ? (
-                          <p className="mt-1 text-xs text-destructive">دلیل انتقال قبلی: {item.movedReason}</p>
-                        ) : null}
-                        {item.source === "USER" ? <Badge variant="outline" className="mt-1">دستی</Badge> : null}
-                      </div>
-                      <div className="flex shrink-0 gap-1">
-                        <Button
-                          variant="ghost"
-                          size="icon"
-                          onClick={() => {
-                            setMoveTarget(item);
-                            setMoveReason("");
-                          }}
-                          aria-label={`انتقال ${item.title} به فردا`}
-                          title="انتقال به فردا"
-                        >
-                          <Undo2 className="size-4" aria-hidden="true" />
-                        </Button>
-                        <Button
-                          variant="ghost"
-                          size="icon"
-                          className="text-destructive"
-                          onClick={() => setDeleteTarget(item)}
-                          aria-label={`حذف ${item.title}`}
-                          title="حذف مورد"
-                        >
-                          <Trash2 className="size-4" aria-hidden="true" />
-                        </Button>
-                      </div>
-                    </li>
-                  ))}
-                </ul>
+                <div className="space-y-5">
+                  {pendingItems.length > 0 ? (
+                    <section className="space-y-2">
+                      <p className="flex items-center gap-1.5 text-xs font-medium text-muted-foreground">
+                        <ListTodo className="size-3.5" aria-hidden="true" />
+                        در انتظار انجام ({formatFa(pendingItems.length)} مورد)
+                      </p>
+                      <ul className="space-y-2">
+                        {pendingItems.map((item, idx) => (
+                          <li
+                            key={item.id}
+                            className="flex items-start gap-3 rounded-xl border px-3 py-3 transition-colors hover:bg-accent/5"
+                          >
+                            <span className="mt-0.5 flex size-7 shrink-0 items-center justify-center rounded-full bg-primary/10 text-xs font-bold text-primary">
+                              {formatFa(idx + 1)}
+                            </span>
+                            <Checkbox
+                              id={`plan-${item.id}`}
+                              className="mt-1.5"
+                              checked={item.done}
+                              onCheckedChange={(v) => void toggleItem(item, v === true)}
+                              aria-label={`علامت‌گذاری ${item.title}`}
+                            />
+                            <div className="min-w-0 flex-1">
+                              <div className="flex flex-wrap items-center gap-2">
+                                <label
+                                  htmlFor={`plan-${item.id}`}
+                                  className="cursor-pointer text-sm font-medium leading-6"
+                                >
+                                  {item.title}
+                                </label>
+                                <Badge variant="outline" className="shrink-0 text-[11px]">
+                                  {formatMinutes(item.plannedMinutes)}
+                                </Badge>
+                                {item.source === "USER" ? (
+                                  <Badge variant="secondary" className="shrink-0 text-[11px]">دستی</Badge>
+                                ) : null}
+                              </div>
+                              {item.movedReason ? (
+                                <p className="mt-1 text-xs text-destructive">دلیل انتقال قبلی: {item.movedReason}</p>
+                              ) : null}
+                            </div>
+                            <div className="flex shrink-0 gap-1">
+                              <Button
+                                variant="ghost"
+                                size="icon"
+                                onClick={() => {
+                                  setMoveTarget(item);
+                                  setMoveReason("");
+                                }}
+                                aria-label={`انتقال ${item.title} به فردا`}
+                                title="انتقال به فردا"
+                              >
+                                <Undo2 className="size-4" aria-hidden="true" />
+                              </Button>
+                              <Button
+                                variant="ghost"
+                                size="icon"
+                                className="text-destructive"
+                                onClick={() => setDeleteTarget(item)}
+                                aria-label={`حذف ${item.title}`}
+                                title="حذف مورد"
+                              >
+                                <Trash2 className="size-4" aria-hidden="true" />
+                              </Button>
+                            </div>
+                          </li>
+                        ))}
+                      </ul>
+                    </section>
+                  ) : null}
+
+                  {doneItems.length > 0 ? (
+                    <section className="space-y-2">
+                      <p className="flex items-center gap-1.5 text-xs font-medium text-muted-foreground">
+                        <CheckCircle2 className="size-3.5" aria-hidden="true" />
+                        انجام‌شده ({formatFa(doneItems.length)} مورد)
+                      </p>
+                      <ul className="space-y-2">
+                        {doneItems.map((item) => (
+                          <li
+                            key={item.id}
+                            className="flex items-start gap-3 rounded-xl border border-dashed bg-muted/30 px-3 py-2.5 opacity-80"
+                          >
+                            <CheckCircle2 className="mt-1 size-5 shrink-0 text-primary" aria-hidden="true" />
+                            <div className="min-w-0 flex-1">
+                              <div className="flex flex-wrap items-center gap-2">
+                                <span className="text-sm font-medium leading-6 text-muted-foreground line-through">
+                                  {item.title}
+                                </span>
+                                <Badge variant="outline" className="shrink-0 text-[11px]">
+                                  {formatMinutes(item.plannedMinutes)}
+                                </Badge>
+                              </div>
+                            </div>
+                            <div className="flex shrink-0 gap-1">
+                              <Button
+                                variant="ghost"
+                                size="icon"
+                                onClick={() => {
+                                  setMoveTarget(item);
+                                  setMoveReason("");
+                                }}
+                                aria-label={`انتقال ${item.title} به فردا`}
+                                title="انتقال به فردا"
+                              >
+                                <Undo2 className="size-4" aria-hidden="true" />
+                              </Button>
+                              <Button
+                                variant="ghost"
+                                size="icon"
+                                className="text-destructive"
+                                onClick={() => setDeleteTarget(item)}
+                                aria-label={`حذف ${item.title}`}
+                                title="حذف مورد"
+                              >
+                                <Trash2 className="size-4" aria-hidden="true" />
+                              </Button>
+                            </div>
+                          </li>
+                        ))}
+                      </ul>
+                    </section>
+                  ) : null}
+                </div>
               )}
             </CardContent>
           </Card>
 
-          {/* Reflection */}
+          {/* ۳) مرور روز */}
           <Card>
             <CardHeader className="pb-3">
               <CardTitle className="text-base flex items-center gap-2">
-                <CheckCircle2 className="size-4 text-primary" aria-hidden="true" />
+                <Hourglass className="size-4 text-primary" aria-hidden="true" />
                 مرور روز
               </CardTitle>
               <CardDescription>امروز چه چیزی جواب داد و چه چیزی نه؟</CardDescription>
@@ -424,11 +534,12 @@ export default function PlannerPage() {
                 id="manual-minutes"
                 type="number"
                 min={5}
-                max={720}
+                max={600}
                 step={5}
                 value={manualMinutes}
                 onChange={(e) => setManualMinutes(e.target.value)}
               />
+              <p className="text-xs text-muted-foreground">بین ۵ تا ۶۰۰ دقیقه، مضرب ۵.</p>
             </div>
             <DialogFooter>
               <Button type="button" variant="outline" onClick={() => setManualOpen(false)}>

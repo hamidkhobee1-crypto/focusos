@@ -1,10 +1,13 @@
-// GET/PATCH/DELETE /api/projects/[id] — full project bundle, update (activate/pause guarded), soft-archive.
+// GET/PATCH/DELETE /api/projects/[id] — full project bundle, update (activate/pause guarded),
+// DELETE = HARD delete with documented cascade (decision #25). Soft-archive is
+// PATCH { status: "ARCHIVED" } and is audited as project.archived.
 
 import { ApiError, jsonOk, withApi } from "@/lib/api/response";
 import { clientIp } from "@/lib/api/origin";
 import { projectUpdateSchema } from "@/lib/validation/schemas";
 import { writeAudit } from "@/lib/audit";
 import { pauseProject } from "@/modules/projects/gatekeeper";
+import { deleteProject } from "@/modules/projects/service";
 import { db } from "@/lib/db";
 
 export const GET = withApi<{ id: string }>({ auth: true }, async ({ params, user }) => {
@@ -84,6 +87,7 @@ export const PATCH = withApi<{ id: string }>({ auth: true }, async ({ req, param
     const paused = await db.project.findUniqueOrThrow({ where: { id } });
     return jsonOk({ project: paused });
   }
+  const isArchive = body.status === "ARCHIVED";
   const project = await db.project.update({
     where: { id },
     data: {
@@ -94,7 +98,7 @@ export const PATCH = withApi<{ id: string }>({ auth: true }, async ({ req, param
   });
   await writeAudit({
     userId: user.id,
-    action: "project.updated",
+    action: isArchive ? "project.archived" : "project.updated",
     entity: "Project",
     entityId: id,
     meta: { status: project.status },
@@ -103,18 +107,13 @@ export const PATCH = withApi<{ id: string }>({ auth: true }, async ({ req, param
   return jsonOk({ project });
 });
 
+// DELETE = hard delete (decision #25): transactional cascade — goals, milestones,
+// phases, deliverables, tasks (with checklists / time entries / focus sessions),
+// evidence and risks are removed; experiments, financial transactions and
+// decisions are only detached; TimeEntry rows are deleted explicitly (no FK).
 export const DELETE = withApi<{ id: string }>({ auth: true }, async ({ req, params, user }) => {
   if (!user) throw new ApiError(401, "UNAUTHORIZED", "برای این عملیات باید وارد سیستم شوید.");
   const { id } = params;
-  const owned = await db.project.findFirst({ where: { id, userId: user.id }, select: { id: true } });
-  if (!owned) throw new ApiError(404, "PROJECT_NOT_FOUND", "پروژه یافت نشد.");
-  const project = await db.project.update({ where: { id }, data: { status: "ARCHIVED" } });
-  await writeAudit({
-    userId: user.id,
-    action: "project.archived",
-    entity: "Project",
-    entityId: id,
-    ip: clientIp(req),
-  });
-  return jsonOk({ archived: true, project });
+  const result = await deleteProject(user.id, id, clientIp(req));
+  return jsonOk({ deleted: true, id: result.id, cascade: result.cascade });
 });

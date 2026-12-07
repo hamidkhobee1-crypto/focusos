@@ -27,6 +27,7 @@ import {
 import { Skeleton } from "@/components/ui/skeleton";
 import { EmptyState } from "@/components/shared/empty-state";
 import { PageHeader } from "@/components/shared/page-header";
+import { AiInsightButton } from "@/components/shared/ai-insight-button";
 import { VoiceGuide } from "@/components/shared/voice-guide";
 import { useSettings } from "@/components/shared/settings-context";
 import { currencyLabel, formatDateTimeFa, formatFa } from "@/components/shared/format";
@@ -233,6 +234,7 @@ export default function ProfilePage() {
         description="این پروفایل مبنای تحلیل «تناسب با شرایط شما» است — خالی یعنی نامشخص؛ هرگز جعلی پر نمی‌شود."
         actions={
           <>
+            <AiInsightButton section="profile" />
             <Button
               variant="outline"
               onClick={() => void doRefresh()}

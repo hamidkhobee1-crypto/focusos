@@ -198,19 +198,39 @@ const scoreItem = z.object({
   reason: z.string().min(4).max(220),
 });
 
-export const scoreSuggestionSchema = z.object({
-  revenue: scoreItem,
-  problemIntensity: scoreItem,
-  technicalFeasibility: scoreItem,
-  lowCapital: scoreItem,
-  automation: scoreItem,
-  customerReach: scoreItem,
-  testSpeed: scoreItem,
-  competitiveEdge: scoreItem,
-  rationale: z.string().min(10).max(800),
-});
+/** The 8 review text fields the score suggestion now drafts (decision #24). */
+export type ScoreTextKey =
+  | "strengths"
+  | "weaknesses"
+  | "costEstimate"
+  | "timeEstimate"
+  | "assumptions"
+  | "missingInfo"
+  | "risks"
+  | "nextResearchAction";
 
-export type ScoreSuggestion = z.infer<typeof scoreSuggestionSchema>;
+export const SCORE_TEXT_KEYS = [
+  "strengths",
+  "weaknesses",
+  "costEstimate",
+  "timeEstimate",
+  "assumptions",
+  "missingInfo",
+  "risks",
+  "nextResearchAction",
+] as const satisfies readonly ScoreTextKey[];
+
+/** Hard caps per field — they mirror the DB column limits (validation/schemas). */
+const SCORE_TEXT_MAX = {
+  strengths: 2000,
+  weaknesses: 2000,
+  costEstimate: 500,
+  timeEstimate: 500,
+  assumptions: 2000,
+  missingInfo: 2000,
+  risks: 2000,
+  nextResearchAction: 1000,
+} as const satisfies Record<ScoreTextKey, number>;
 
 const SCORE_KEYS = [
   "revenue",
@@ -225,16 +245,50 @@ const SCORE_KEYS = [
 
 export type CriterionKeyAi = (typeof SCORE_KEYS)[number];
 
+export const scoreSuggestionSchema = z.object({
+  revenue: scoreItem,
+  problemIntensity: scoreItem,
+  technicalFeasibility: scoreItem,
+  lowCapital: scoreItem,
+  automation: scoreItem,
+  customerReach: scoreItem,
+  testSpeed: scoreItem,
+  competitiveEdge: scoreItem,
+  rationale: z.string().min(10).max(800),
+  // Full analytical profile (decision #24): the model must also draft the 8
+  // review fields so the whole form gets filled in one pass. Optional in the
+  // schema (a missing field must not reject the whole suggestion) and WITHOUT
+  // a hard max at the gate — an over-long field is clamped by the normalizer
+  // instead of failing the entire suggestion and burning a retry.
+  strengths: z.string().nullish(),
+  weaknesses: z.string().nullish(),
+  costEstimate: z.string().nullish(),
+  timeEstimate: z.string().nullish(),
+  assumptions: z.string().nullish(),
+  missingInfo: z.string().nullish(),
+  risks: z.string().nullish(),
+  nextResearchAction: z.string().nullish(),
+});
+
+export type ScoreSuggestion = z.infer<typeof scoreSuggestionSchema>;
+
+/** A suggestion whose 8 text fields are guaranteed plain trimmed strings. */
+export type NormalizedScoreSuggestion = Omit<ScoreSuggestion, ScoreTextKey> &
+  Record<ScoreTextKey, string>;
+
 /** Snap every suggested score onto the 0..100 step-5 slider grid. */
-export function normalizeScoreSuggestion(raw: ScoreSuggestion): ScoreSuggestion {
-  const out = { ...raw };
+export function normalizeScoreSuggestion(raw: ScoreSuggestion): NormalizedScoreSuggestion {
+  const out = { ...raw } as NormalizedScoreSuggestion;
   for (const key of SCORE_KEYS) {
     out[key] = { score: snapTo5(raw[key].score), reason: raw[key].reason.trim() };
+  }
+  for (const key of SCORE_TEXT_KEYS) {
+    out[key] = (raw[key] ?? "").trim().slice(0, SCORE_TEXT_MAX[key]);
   }
   return out;
 }
 
-const SCORE_SYSTEM = `تو مشاور امتیازدهی ایده در FocusOS هستی. برای ایده‌ی داده‌شده، روی ۸ معیار امتیاز پیشنهادی می‌دهی. امتیازها شفاف‌اند و کاربر نهایی آن‌ها را می‌بیند و می‌تواند تغییر دهد.
+const SCORE_SYSTEM = `تو مشاور امتیازدهی ایده در FocusOS هستی. برای ایده‌ی داده‌شده، علاوه بر ۸ امتیاز معیار، «پروفایل تحلیلی کامل» ایده را هم پیش‌نویس می‌کنی تا کاربر همه‌ی فیلدهای فرم را یک‌جا آماده داشته باشد و فقط ویرایش کند. امتیازها شفاف‌اند و کاربر نهایی آن‌ها را می‌بیند و می‌تواند تغییر دهد.
 
 معیارها (۰ = ضعیف تا ۱۰۰ = عالی؛ در همه، «بالاتر = شرایط بهتر»):
 - revenue (پتانسیل درآمد): احتمال و اندازه‌ی درآمد واقعی.
@@ -248,11 +302,20 @@ const SCORE_SYSTEM = `تو مشاور امتیازدهی ایده در FocusOS �
 
 قواعد:
 - خروجی فقط JSON معتبر، بدون \`\`\` و بدون متن اضافه، دقیقاً این ساختار:
-{"revenue":{"score":75,"reason":"..."},"problemIntensity":{"score":70,"reason":"..."},"technicalFeasibility":{"score":80,"reason":"..."},"lowCapital":{"score":85,"reason":"..."},"automation":{"score":45,"reason":"..."},"customerReach":{"score":60,"reason":"..."},"testSpeed":{"score":70,"reason":"..."},"competitiveEdge":{"score":40,"reason":"..."},"rationale":"..."}
+{"revenue":{"score":75,"reason":"..."},"problemIntensity":{"score":70,"reason":"..."},"technicalFeasibility":{"score":80,"reason":"..."},"lowCapital":{"score":85,"reason":"..."},"automation":{"score":45,"reason":"..."},"customerReach":{"score":60,"reason":"..."},"testSpeed":{"score":70,"reason":"..."},"competitiveEdge":{"score":40,"reason":"..."},"rationale":"...","strengths":"...","weaknesses":"...","costEstimate":"...","timeEstimate":"...","assumptions":"...","missingInfo":"...","risks":"...","nextResearchAction":"..."}
 - score عددی مضرب ۵ بین ۰ تا ۱۰۰.
 - reason یک جمله‌ی فارسی کوتاه و مشخص (حداکثر ~۱۵ کلمه) که چرا این عدد.
 - rationale دو تا سه جمله فارسی: جمع‌بندی + اگر اطلاعاتی کم است، صریح بگو قبل از تصمیم چه چیزی را تحقیق کند.
-- واقع‌بینانه و محافظه‌کارانه امتیاز بده؛ اگر ایده اطلاعات کمی دارد، امتیازها را پایین‌تر بده و در rationale بنویس چه چیزی معلوم نیست.
+- strengths: ۱ تا ۳ مزیت واقعی و مشخص این ایده (نه کلی‌گویی مثل «تقاضای بالا»).
+- weaknesses: ۱ تا ۳ نقطه‌ضعف صادقانه و واقع‌بینانه.
+- costEstimate: برآورد هزینه‌ی شروع با عدد تقریبی به تومان و برای چه چیزی (مثلاً «حدود ۱۵ میلیون تومان برای مواد اولیه و ساخت سایت»).
+- timeEstimate: برآورد زمان تا اولین نتیجه‌ی ملموس (مثلاً «۴ تا ۶ هفته تا اولین فروش»).
+- assumptions: فرضیات اثبات‌نشده‌ای که امتیازها به آن‌ها وابسته‌اند (حداکثر ۳ مورد).
+- missingInfo: چیزهایی که معلوم نیست و باید تحقیق شود.
+- risks: مهم‌ترین ریسک‌ها (حداکثر ۳ مورد).
+- nextResearchAction: دقیقاً یک اقدام تحقیقی کوچک و مشخص برای هفته‌ی آینده (با فعل شروع شود).
+- همه‌ی متن‌های متنی فارسی، مشخص و حداکثر ~۲ جمله؛ هیچ فیلدی را خالی یا با علامت سؤال پر نکن.
+- اگر ایده اطلاعات کمی دارد، فیلدها را با حدسِ معقول و محافظه‌کارانه پر کن و در missingInfo صریح بنویس چه چیزی معلوم نیست.
 - تحلیل تو مدرک بازار نیست؛ فقط پیشنهاد قابل ویرایش است.`;
 
 export interface ScoreSuggestionIdeaInput {

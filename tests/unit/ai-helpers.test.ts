@@ -217,6 +217,48 @@ describe("scoreSuggestionSchema + normalizeScoreSuggestion", () => {
     expect(() => scoreSuggestionSchema.parse(validScoreSuggestion)).not.toThrow();
   });
 
+  it("accepts the full profile with the 8 drafted review fields (decision #24)", () => {
+    const full = {
+      ...validScoreSuggestion,
+      strengths: "سرمایه اولیه کم و شبکه فروش آنلاین مستقیم.",
+      weaknesses: "وابستگی به تأمین‌کننده صنایع‌دستی.",
+      costEstimate: "حدود ۱۵ میلیون تومان برای مواد اولیه و سایت.",
+      timeEstimate: "۴ تا ۶ هفته تا اولین فروش.",
+      assumptions: "فرض تقاضای پایدار در اینستاگرام.",
+      missingInfo: "قیمت رقبا و هزینه تبلیغات معلوم نیست.",
+      risks: "نوسان قیمت مواد اولیه و رقبای وارداتی.",
+      nextResearchAction: "قیمت ۵ فروشگاه رقیب را جمع‌آوری کن.",
+    };
+    const parsed = scoreSuggestionSchema.parse(full);
+    expect(parsed.strengths).toContain("سرمایه اولیه کم");
+    expect(parsed.nextResearchAction).toContain("قیمت ۵ فروشگاه رقیب");
+  });
+
+  it("still accepts the legacy shape without the text fields (nullish)", () => {
+    const parsed = scoreSuggestionSchema.parse(validScoreSuggestion);
+    expect(parsed.strengths).toBeUndefined();
+  });
+
+  it("normalizes nullish review fields into trimmed empty strings", () => {
+    const normalized = normalizeScoreSuggestion(
+      scoreSuggestionSchema.parse(validScoreSuggestion)
+    );
+    expect(normalized.strengths).toBe("");
+    expect(normalized.costEstimate).toBe("");
+    for (const key of ["strengths", "weaknesses", "costEstimate", "timeEstimate", "assumptions", "missingInfo", "risks", "nextResearchAction"] as const) {
+      expect(typeof normalized[key]).toBe("string");
+    }
+  });
+
+  it("clamps drafted review fields to their hard caps", () => {
+    const parsed = scoreSuggestionSchema.parse({
+      ...validScoreSuggestion,
+      costEstimate: "ه".repeat(900),
+    });
+    const normalized = normalizeScoreSuggestion(parsed);
+    expect(normalized.costEstimate.length).toBe(500);
+  });
+
   it("rejects a missing criterion or too-short reason", () => {
     const missing = { ...validScoreSuggestion } as Record<string, unknown>;
     delete missing.competitiveEdge;
@@ -262,6 +304,33 @@ describe("scoreSuggestionSchema + normalizeScoreSuggestion", () => {
     ]) {
       expect(content).toContain(key);
     }
+  });
+
+  it("demands the full analytical profile in the system prompt (decision #24)", () => {
+    const { content } = buildScoreSuggestionMessages({
+      title: "t",
+      description: "",
+      problem: "",
+      targetCustomer: "",
+      revenueModel: "",
+      capitalNotes: "",
+      difficultyNotes: "",
+      riskNotes: "",
+      category: "",
+    })[0];
+    for (const key of [
+      "strengths",
+      "weaknesses",
+      "costEstimate",
+      "timeEstimate",
+      "assumptions",
+      "missingInfo",
+      "risks",
+      "nextResearchAction",
+    ]) {
+      expect(content).toContain(key);
+    }
+    expect(content).toContain("هیچ فیلدی را خالی");
   });
 });
 

@@ -3,6 +3,7 @@
 import * as React from "react";
 import { useTheme } from "@/components/shared/theme-provider";
 import { VoiceGuide } from "@/components/shared/voice-guide";
+import { AiInsightButton } from "@/components/shared/ai-insight-button";
 import {
   ClipboardList,
   DatabaseBackup,
@@ -91,6 +92,7 @@ const AUDIT_ACTION_LABELS: Record<string, string> = {
   "project.created": "ثبت پروژه",
   "project.updated": "ویرایش پروژه",
   "project.archived": "بایگانی پروژه",
+  "project.deleted": "حذف کامل پروژه",
   "project.activated": "فعال‌سازی پروژه",
   "project.paused": "توقف پروژه",
   "project.research_started": "شروع تحقیق",
@@ -561,7 +563,10 @@ export default function SettingsPage() {
           <h1 className="text-xl font-bold tracking-tight sm:text-2xl">تنظیمات</h1>
           <p className="text-sm text-muted-foreground">پروفایل، ظاهر، منطقه زمانی، امنیت و پشتیبان‌گیری.</p>
         </div>
-        <VoiceGuide clip="settings" />
+        <div className="flex flex-wrap items-center gap-2">
+          <AiInsightButton section="settings" />
+          <VoiceGuide clip="settings" />
+        </div>
       </div>
 
       {/* Profile */}

@@ -141,7 +141,9 @@ export async function runModelJson<T>(
     const short = model.replace("@cf/meta/", "");
     // Two attempts per model. max_tokens climbs on the retry: Persian prose
     // tokenizes heavily and a mid-JSON cut is the most common silent failure.
-    const budgets = [1200, 2200];
+    // Since decision #24 the score suggestion also drafts 8 review fields,
+    // so the first budget must carry the full profile (~1.3k tokens).
+    const budgets = [1500, 2600];
     for (let attempt = 0; attempt < budgets.length; attempt++) {
       const chain =
         attempt === 0
