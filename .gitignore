@@ -82,3 +82,6 @@ upload/
 dev.pid
 tool-results/
 .tmp/
+
+# vitest cache
+.vitest/
