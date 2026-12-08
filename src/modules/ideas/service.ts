@@ -1,13 +1,37 @@
 /**
  * Ideas service — delete guard (an idea referenced by a project cannot be
- * deleted) and similar-idea lookup over the user's own ideas.
+ * deleted), similar-idea lookup over the user's own ideas, duplicate-pair
+ * scanning, and merge execution composed from the shared merge plan.
  */
 
 import { db } from "@/lib/db";
 import { ApiError } from "@/lib/api/api-error";
 import { writeAudit } from "@/lib/audit";
 import { parseFieldSources, serializeFieldSources } from "@/lib/provenance";
-import { similarity } from "@/modules/scoring/similar";
+import { similarity, similarityFromTokens, tokenize } from "@/modules/scoring/similar";
+import {
+  buildMergePlan,
+  travelProvenance,
+  type MergePlanField,
+  parseStringArrayField,
+  parseLinkArrayField,
+} from "@/modules/ideas/merge-plan";
+
+/** Union two ideas' research links, deduped by URL (order-preserving). */
+function unionLinks(
+  primaryRaw: string,
+  absorbRaw: string
+): Array<{ title: string; url: string }> {
+  const seenUrls = new Set<string>();
+  const links: Array<{ title: string; url: string }> = [];
+  for (const link of [...parseLinkArrayField(primaryRaw), ...parseLinkArrayField(absorbRaw)]) {
+    const url = link.url.trim();
+    if (!url || seenUrls.has(url)) continue;
+    seenUrls.add(url);
+    links.push({ title: link.title ?? "", url });
+  }
+  return links;
+}
 
 export async function deleteIdea(userId: string, ideaId: string, ip?: string) {
   const idea = await db.idea.findFirst({ where: { id: ideaId, userId } });
@@ -33,6 +57,57 @@ export interface SimilarIdeaRow {
   title: string;
   similarity: number;
   sharedTokens: string[];
+}
+
+export interface DuplicatePair {
+  /** The older idea — the default primary (stays) when merging this pair. */
+  aId: string;
+  aTitle: string;
+  /** The newer idea — the default absorbed (archived) side. */
+  bId: string;
+  bTitle: string;
+  similarity: number;
+  sharedTokens: string[];
+}
+
+/**
+ * Scan the user's WHOLE backlog (up to 200 most recent ideas) for duplicate
+ * pairs — proactive duplicate management instead of per-idea checking only.
+ * Pure CPU: ≤200 ideas → ≤19,900 pairs, each a cheap token-set intersection.
+ * Default primary is the OLDER idea (earlier createdAt) so merging a pair
+ * keeps the original and archives the later duplicate; the UI can flip.
+ */
+export async function findDuplicatePairs(userId: string, limit = 10): Promise<DuplicatePair[]> {
+  const ideas = await db.idea.findMany({
+    where: { userId, status: "BACKLOG" },
+    select: { id: true, title: true, createdAt: true },
+    orderBy: { createdAt: "asc" },
+    take: 200,
+  });
+  const tokenSets = ideas.map((i) => new Set(tokenize(i.title)));
+  const tokenCounts = ideas.map((i) => tokenize(i.title).length);
+  const pairs: DuplicatePair[] = [];
+  for (let i = 0; i < ideas.length; i++) {
+    for (let j = i + 1; j < ideas.length; j++) {
+      const { score, sharedTokens } = similarityFromTokens(tokenSets[i], tokenSets[j]);
+      if (score <= 0) continue;
+      // Same containment rule as isSimilar, but from the cached token counts.
+      const contained =
+        sharedTokens.length > 0 &&
+        sharedTokens.length >= Math.min(3, Math.max(1, Math.min(tokenCounts[i], tokenCounts[j]))) &&
+        score >= 0.25;
+      if (score < 0.3 && !contained) continue;
+      pairs.push({
+        aId: ideas[i].id,
+        aTitle: ideas[i].title,
+        bId: ideas[j].id,
+        bTitle: ideas[j].title,
+        similarity: Math.round(score * 100) / 100,
+        sharedTokens: sharedTokens.slice(0, 8),
+      });
+    }
+  }
+  return pairs.sort((a, b) => b.similarity - a.similarity).slice(0, limit);
 }
 
 export async function findSimilarIdeas(
@@ -62,18 +137,6 @@ export async function findSimilarIdeas(
 
 /* --------------------------------- merge --------------------------------- */
 
-/** Text fields copied from the absorbed idea when the primary's is empty. */
-const MERGEABLE_TEXT_FIELDS = [
-  "description",
-  "problem",
-  "targetCustomer",
-  "revenueModel",
-  "capitalNotes",
-  "difficultyNotes",
-  "riskNotes",
-  "category",
-] as const;
-
 export interface MergeIdeasResult {
   primary: {
     id: string;
@@ -88,28 +151,6 @@ export interface MergeIdeasResult {
   fieldsTaken: string[];
 }
 
-function parseStringArrayField(raw: string): string[] {
-  try {
-    const parsed: unknown = JSON.parse(raw);
-    return Array.isArray(parsed) ? parsed.filter((x): x is string => typeof x === "string") : [];
-  } catch {
-    return [];
-  }
-}
-
-function parseLinkArrayField(raw: string): Array<{ title: string; url: string }> {
-  try {
-    const parsed: unknown = JSON.parse(raw);
-    if (!Array.isArray(parsed)) return [];
-    return parsed.filter(
-      (l): l is { title: string; url: string } =>
-        !!l && typeof l === "object" && typeof (l as Record<string, unknown>).url === "string"
-    );
-  } catch {
-    return [];
-  }
-}
-
 /**
  * Merge two of the user's own BACKLOG ideas. The primary stays; the absorbed
  * idea is ARCHIVED (never deleted — history is preserved) with an explicit
@@ -117,6 +158,10 @@ function parseLinkArrayField(raw: string): Array<{ title: string; url: string }>
  * from the absorbed idea; tags and research links are unioned; the absorbed
  * idea's provenance entries travel with the copied fields. Everything runs in
  * one transaction and is audit-logged (idea.merged).
+ *
+ * The execution is composed from `buildMergePlan` — the same pure function the
+ * preview API shows the user — so the confirmed plan and the executed write can
+ * never drift apart.
  */
 export async function mergeIdeas(
   userId: string,
@@ -146,63 +191,34 @@ export async function mergeIdeas(
     );
   }
 
-  // 1. Copy text fields only where the primary is empty (nothing is overwritten).
-  const fieldsTaken: string[] = [];
+  const absorbHasScores =
+    (await db.ideaScore.findUnique({ where: { ideaId: absorb.id }, select: { id: true } })) !== null;
+  const plan = buildMergePlan(primary, absorb, absorbHasScores);
+  const fieldsTaken = plan.fieldsTaken.map((f: MergePlanField) => f.field);
   const copied: Record<string, string> = {};
-  for (const field of MERGEABLE_TEXT_FIELDS) {
-    if (!primary[field].trim() && absorb[field].trim()) {
-      copied[field] = absorb[field];
-      fieldsTaken.push(field);
-    }
-  }
+  for (const f of plan.fieldsTaken) copied[f.field] = absorb[f.field];
 
-  // 2. Union tags and research links (dedupe; links by URL).
-  const tags = Array.from(
-    new Set([...parseStringArrayField(primary.tags), ...parseStringArrayField(absorb.tags)])
-  );
-  const seenUrls = new Set<string>();
-  const links: Array<{ title: string; url: string }> = [];
-  for (const link of [...parseLinkArrayField(primary.researchLinks), ...parseLinkArrayField(absorb.researchLinks)]) {
-    const url = link.url.trim();
-    if (!url || seenUrls.has(url)) continue;
-    seenUrls.add(url);
-    links.push({ title: link.title ?? "", url });
-  }
-
-  // 3. Provenance ledger: the primary's own entries are never altered; fields
-  //    copied from the absorbed idea inherit its ledger entry when the primary
-  //    has none (source stays honest — no invented confirmations).
+  // Provenance ledger: the primary's own entries are never altered; fields
+  // copied from the absorbed idea inherit its ledger entry when the primary
+  // has none (source stays honest — no invented confirmations).
   const primaryLedger = parseFieldSources(primary.fieldSources);
   const absorbLedger = parseFieldSources(absorb.fieldSources);
-  for (const field of fieldsTaken) {
-    if (!primaryLedger[field] && absorbLedger[field]) {
-      primaryLedger[field] = absorbLedger[field];
-    }
-  }
-
-  const today = new Date().toISOString().slice(0, 10);
-  const mergeNote =
-    `\n\n[ادغام در ${today} — از ایدهٔ «${absorb.title}» ` +
-    (fieldsTaken.length > 0
-      ? `این فیلدها منتقل شد: ${fieldsTaken.join("، ")}]`
-      : `محتوای متن جدیدی منتقل نشد])`);
-  const archiveNote =
-    `\n\n[این ایده در ${today} به ایدهٔ «${primary.title}» ادغام شد و برای حفظ تاریخچه آرشیو شده است — حذف نشده است.]`;
+  travelProvenance(primaryLedger, absorbLedger, fieldsTaken);
 
   const [updatedPrimary, updatedAbsorb] = await db.$transaction(async (tx) => {
     const p = await tx.idea.update({
       where: { id: primary.id },
       data: {
         ...copied,
-        description: `${primary.description}${mergeNote}`,
-        tags: JSON.stringify(tags),
-        researchLinks: JSON.stringify(links),
+        description: `${primary.description}${plan.notePreview}`,
+        tags: JSON.stringify(Array.from(new Set([...parseStringArrayField(primary.tags), ...parseStringArrayField(absorb.tags)]))),
+        researchLinks: JSON.stringify(unionLinks(primary.researchLinks, absorb.researchLinks)),
         fieldSources: serializeFieldSources(primaryLedger),
       },
     });
     const a = await tx.idea.update({
       where: { id: absorb.id },
-      data: { status: "ARCHIVED", description: `${absorb.description}${archiveNote}` },
+      data: { status: "ARCHIVED", description: `${absorb.description}\n\n[این ایده در ${new Date().toISOString().slice(0, 10)} به ایدهٔ «${primary.title}» ادغام شد و برای حفظ تاریخچه آرشیو شده است — حذف نشده است.]` },
     });
     return [p, a] as const;
   });

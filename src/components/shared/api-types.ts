@@ -91,6 +91,38 @@ export interface SimilarIdea {
   sharedTokens?: string[];
 }
 
+/* ------------------------- merge plan (پیش‌نمایش ادغام) ------------------------- */
+
+export interface MergePlanField {
+  field: string;
+  label: string;
+}
+
+export interface MergePlan {
+  fieldsTaken: MergePlanField[];
+  fieldsKept: MergePlanField[];
+  tagsToAdd: string[];
+  linksToAddCount: number;
+  absorbHasScores: boolean;
+  summary: string;
+  notePreview: string;
+}
+
+export interface MergePreview {
+  plan: MergePlan;
+  primary: { id: string; title: string };
+  absorb: { id: string; title: string };
+}
+
+export interface DuplicatePair {
+  aId: string;
+  aTitle: string;
+  bId: string;
+  bTitle: string;
+  similarity: number;
+  sharedTokens: string[];
+}
+
 export interface CreateIdeaResponse {
   idea: Idea;
   similarIdeas: SimilarIdea[];

@@ -7,7 +7,8 @@
 import { beforeAll, describe, expect, it } from "vitest";
 import { db } from "@/lib/db";
 import { hashPassword } from "@/lib/auth/password";
-import { mergeIdeas, findSimilarIdeas } from "@/modules/ideas/service";
+import { mergeIdeas, findSimilarIdeas, findDuplicatePairs } from "@/modules/ideas/service";
+import { buildMergePlan } from "@/modules/ideas/merge-plan";
 import { ApiError } from "@/lib/api/api-error";
 
 let userA: { id: string };
@@ -190,5 +191,59 @@ describe("mergeIdeas — guards", () => {
       status: 404,
       code: "IDEA_NOT_FOUND",
     } as ApiError);
+  });
+});
+
+describe("merge plan = execution contract + duplicate scanner", () => {
+  it("the executed merge applies exactly what buildMergePlan showed (no drift)", async () => {
+    const primary = await makeIdea(userA.id, {
+      title: "کافه مطالعه مشترک",
+      description: "",
+      tags: JSON.stringify(["کافه"]),
+      researchLinks: JSON.stringify([{ title: "گزارش", url: "https://example.com/market" }]),
+    });
+    const absorb = await makeIdea(userA.id, {
+      title: "کتاب‌خانه اشتراکی",
+      description: "فضای مطالعه با عضویت ماهانه",
+      problem: "دانشجویان محیط مطالعه ساکت ندارند",
+      tags: JSON.stringify(["کافه", "مطالعه"]),
+      researchLinks: JSON.stringify([{ title: "گزارش", url: "https://example.com/market" }]),
+      fieldSources: JSON.stringify({ problem: { tag: "EXTRACTED", version: 1 } }),
+    });
+
+    const plan = buildMergePlan(primary, absorb, false);
+    expect(plan.fieldsTaken.map((f) => f.field).sort()).toEqual(["description", "problem"]);
+    expect(plan.tagsToAdd).toEqual(["مطالعه"]);
+    expect(plan.linksToAddCount).toBe(0);
+
+    const res = await mergeIdeas(userA.id, primary.id, absorb.id, "127.0.0.1");
+    expect([...res.fieldsTaken].sort()).toEqual([...plan.fieldsTaken.map((f) => f.field)].sort());
+
+    const p = await db.idea.findUniqueOrThrow({ where: { id: primary.id } });
+    // The exact previewed note is what landed in the description.
+    expect(p.description).toContain(plan.notePreview);
+    // Provenance travelled exactly as previewed semantics promise.
+    const ledger: Record<string, { tag: string; version: number }> = JSON.parse(p.fieldSources);
+    expect(ledger.problem).toMatchObject({ tag: "EXTRACTED", version: 1 });
+  });
+
+  it("findDuplicatePairs surfaces the real pair (older first), ignores archived and unrelated", async () => {
+    const older = await makeIdea(userA.id, { title: "اپلیکیشن رزرو زمین تنیس" });
+    const newer = await makeIdea(userA.id, { title: "اپلیکیشن رزرو زمین تنیس آنلاین" });
+    // Deterministic order: `older` really is the earlier record.
+    await db.idea.update({ where: { id: older.id }, data: { createdAt: new Date(Date.now() - 60_000) } });
+    const unrelated = await makeIdea(userA.id, { title: "تولید صنایع چوبی دست‌ساز" });
+    const archived = await makeIdea(userA.id, {
+      title: "اپلیکیشن رزرو زمین تنیس حرفه‌ای",
+      status: "ARCHIVED",
+    });
+
+    const pairs = await findDuplicatePairs(userA.id);
+    const found = pairs.find((p) => p.bId === newer.id);
+    expect(found).toBeDefined();
+    expect(found?.aId).toBe(older.id); // older idea is the default primary
+    expect(found?.similarity).toBeGreaterThanOrEqual(0.3);
+    expect(pairs.some((p) => p.aId === archived.id || p.bId === archived.id)).toBe(false);
+    expect(pairs.some((p) => p.aId === unrelated.id || p.bId === unrelated.id)).toBe(false);
   });
 });

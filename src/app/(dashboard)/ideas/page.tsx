@@ -4,6 +4,8 @@ import * as React from "react";
 import {
   Archive,
   ArchiveRestore,
+  ArrowLeftRight,
+  GitCompare,
   GitMerge,
   Lightbulb,
   Loader2,
@@ -50,7 +52,13 @@ import { ConfirmDialog } from "@/components/shared/confirm-dialog";
 import { ApiClientError, api } from "@/components/shared/api-client";
 import { useDebouncedValue } from "@/hooks/use-debounced-value";
 import { formatFa } from "@/components/shared/format";
-import type { Idea, ResearchLink, SimilarIdea } from "@/components/shared/api-types";
+import type {
+  DuplicatePair,
+  Idea,
+  MergePreview,
+  ResearchLink,
+  SimilarIdea,
+} from "@/components/shared/api-types";
 import { BUCKET_LABELS } from "@/components/shared/scoring-criteria";
 import { VoiceGuide } from "@/components/shared/voice-guide";
 import { IDEA_CATEGORIES, type IdeaAutofill } from "@/lib/ai/helpers";
@@ -191,16 +199,26 @@ export default function IdeasPage() {
   const [saving, setSaving] = React.useState(false);
   const [deleteTarget, setDeleteTarget] = React.useState<Idea | null>(null);
   const [similarIdeas, setSimilarIdeas] = React.useState<SimilarIdea[]>([]);
-  // Merge flow (فاز B): pick an idea → fetch similar → confirm → merge.
+  // Merge flow (فاز B + ارتقای پیش‌نمایش): pick → similar list → FULL preview
+  // (exact field-by-field plan from the dry-run API) → confirm → merge.
   const [similarOpen, setSimilarOpen] = React.useState(false);
   const [similarTarget, setSimilarTarget] = React.useState<Idea | null>(null);
   const [similarCandidates, setSimilarCandidates] = React.useState<SimilarIdea[]>([]);
   const [similarLoading, setSimilarLoading] = React.useState(false);
   const [mergeTarget, setMergeTarget] = React.useState<{
-    primary: Idea;
+    primaryId: string;
+    primaryTitle: string;
     absorbId: string;
     absorbTitle: string;
   } | null>(null);
+  const [mergePreview, setMergePreview] = React.useState<MergePreview | null>(null);
+  const [mergePreviewState, setMergePreviewState] = React.useState<
+    "idle" | "loading" | "ready" | "error"
+  >("idle");
+  // Duplicate scanner (دوگانه‌یاب): whole-backlog pair scan → merge any pair.
+  const [dupOpen, setDupOpen] = React.useState(false);
+  const [dupLoading, setDupLoading] = React.useState(false);
+  const [dupPairs, setDupPairs] = React.useState<DuplicatePair[]>([]);
   const [autofilling, setAutofilling] = React.useState(false);
   const [autofilled, setAutofilled] = React.useState<ReadonlySet<string>>(new Set());
 
@@ -434,16 +452,71 @@ export default function IdeasPage() {
       fieldsTaken: string[];
     }>("/api/ideas/merge", {
       method: "POST",
-      body: JSON.stringify({ primaryId: mergeTarget.primary.id, absorbId: mergeTarget.absorbId }),
+      body: JSON.stringify({ primaryId: mergeTarget.primaryId, absorbId: mergeTarget.absorbId }),
     });
+    // The preview's Persian labels are still in state — reuse them for an
+    // honest toast that says WHAT moved, not just how many.
+    const takenLabels = (mergePreview?.plan.fieldsTaken ?? [])
+      .map((f) => f.label)
+      .join("، ");
     toast.success(
       res.fieldsTaken.length > 0
-        ? `ادغام شد — «${res.absorbed.title}» آرشیو شد و ${res.fieldsTaken.length} فیلد خالی از آن گرفته شد.`
+        ? `ادغام شد — «${res.absorbed.title}» آرشیو شد و ${takenLabels} منتقل شد.`
         : `ادغام شد — «${res.absorbed.title}» آرشیو شد (حذف نشد).`
     );
     setMergeTarget(null);
+    setMergePreview(null);
+    setMergePreviewState("idle");
     setSimilarOpen(false);
+    setDupOpen(false);
     await load();
+  };
+
+  /** Dry-run preview — fetched the moment a merge target is picked. */
+  const fetchMergePreview = React.useCallback(async (primaryId: string, absorbId: string) => {
+    setMergePreview(null);
+    setMergePreviewState("loading");
+    try {
+      const res = await api<MergePreview>(
+        `/api/ideas/merge/preview?primaryId=${encodeURIComponent(primaryId)}&absorbId=${encodeURIComponent(absorbId)}`
+      );
+      setMergePreview(res);
+      setMergePreviewState("ready");
+    } catch {
+      setMergePreviewState("error");
+    }
+  }, []);
+
+  React.useEffect(() => {
+    if (!mergeTarget) return;
+    void fetchMergePreview(mergeTarget.primaryId, mergeTarget.absorbId);
+  }, [mergeTarget, fetchMergePreview]);
+
+  /** Swap which idea survives — the user knows best which one is the real one. */
+  const swapMergeDirection = () => {
+    if (!mergeTarget) return;
+    setMergeTarget({
+      primaryId: mergeTarget.absorbId,
+      primaryTitle: mergeTarget.absorbTitle,
+      absorbId: mergeTarget.primaryId,
+      absorbTitle: mergeTarget.primaryTitle,
+    });
+  };
+
+  /** دوگانه‌یاب — scan the whole backlog for duplicate pairs, proactively. */
+  const openDuplicates = async () => {
+    setDupOpen(true);
+    setDupPairs([]);
+    setDupLoading(true);
+    try {
+      const res = await api<DuplicatePair[]>("/api/ideas/duplicates");
+      setDupPairs(Array.isArray(res) ? res : []);
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "خطای شبکه — دوباره تلاش کنید");
+      setDupOpen(false);
+    } finally {
+      setDupLoading(false);
+    }
   };
 
   const save = async (e: React.FormEvent) => {
@@ -590,6 +663,10 @@ export default function IdeasPage() {
             <Button variant="outline" onClick={openIntake} className="h-11">
               <Sparkles className="size-4 text-primary" aria-hidden="true" />
               دریافت هوشمند
+            </Button>
+            <Button variant="outline" onClick={() => void openDuplicates()} className="h-11">
+              <GitCompare className="size-4 text-primary" aria-hidden="true" />
+              دوگانه‌یاب
             </Button>
             <Button onClick={openCreate} className="h-11">
               <Plus className="size-4" aria-hidden="true" />
@@ -786,16 +863,19 @@ export default function IdeasPage() {
                         {idea.status === "BACKLOG" ? (
                           <Button
                             variant="ghost"
-                            size="icon"
+                            size="sm"
                             className={
-                              idea.intelligence?.bucket === "MERGE_CANDIDATE"
+                              "h-8 gap-1 text-xs " +
+                              (idea.intelligence?.bucket === "MERGE_CANDIDATE"
                                 ? "text-accent-foreground"
-                                : undefined
+                                : "")
                             }
                             onClick={() => void checkSimilar(idea)}
                             aria-label={`بررسی ایده‌های مشابه برای ادغام: ${idea.title}`}
+                            title="بررسی ایده‌های مشابه برای ادغام"
                           >
                             <GitMerge className="size-4" aria-hidden="true" />
+                            <span className="hidden sm:inline">ادغام</span>
                           </Button>
                         ) : null}
                         <Button
@@ -1089,7 +1169,8 @@ export default function IdeasPage() {
                       className="h-8"
                       onClick={() =>
                         setMergeTarget({
-                          primary: similarTarget!,
+                          primaryId: similarTarget!.id,
+                          primaryTitle: similarTarget!.title,
                           absorbId: c.id,
                           absorbTitle: c.title,
                         })
@@ -1105,26 +1186,193 @@ export default function IdeasPage() {
         </DialogContent>
       </Dialog>
 
-      <ConfirmDialog
+      {/* Merge confirm — full dry-run preview, nothing left implicit */}
+      <Dialog
         open={!!mergeTarget}
         onOpenChange={(open) => {
-          if (!open) setMergeTarget(null);
+          if (!open) {
+            setMergeTarget(null);
+            setMergePreview(null);
+            setMergePreviewState("idle");
+          }
         }}
-        title="ادغام دو ایده"
-        description={
-          mergeTarget ? (
-            <span>
-              «{mergeTarget.primary.title}» باقی می‌ماند و «{mergeTarget.absorbTitle}» آرشیو می‌شود (حذف نمی‌شود).
-              فیلدهای خالی ایدهٔ اول از ایدهٔ دوم پر می‌شود؛ برچسب‌ها و لینک‌های تحقیق ترکیب می‌شوند و این عملیات در
-              گزارش حسابرسی ثبت می‌شود.
-            </span>
+      >
+        <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-lg">
+          <DialogHeader>
+            <DialogTitle>ادغام دو ایده</DialogTitle>
+            <DialogDescription>
+              «{mergeTarget?.primaryTitle}» باقی می‌ماند و «{mergeTarget?.absorbTitle}» آرشیو می‌شود
+              (حذف نمی‌شود). این دقیقاً همان کاری است که پس از تأیید انجام می‌شود:
+            </DialogDescription>
+          </DialogHeader>
+          {mergePreviewState === "loading" ? (
+            <div className="space-y-2" aria-live="polite">
+              <Skeleton className="h-4 w-full" />
+              <Skeleton className="h-4 w-4/5" />
+              <Skeleton className="h-4 w-3/5" />
+              <p className="text-xs text-muted-foreground">در حال آماده‌سازی پیش‌نمایش دقیق...</p>
+            </div>
+          ) : mergePreviewState === "error" ? (
+            <div className="space-y-3 rounded-lg border border-destructive/40 bg-destructive/10 p-3 text-sm">
+              <p>پیش‌نمایش ادغام دریافت نشد — تا وقتی پلان دقیق را نبینید، دکمهٔ ادغام خاموش است.</p>
+              {mergeTarget ? (
+                <Button
+                  variant="outline"
+                  size="sm"
+                  className="h-8"
+                  onClick={() =>
+                    void fetchMergePreview(mergeTarget.primaryId, mergeTarget.absorbId)
+                  }
+                >
+                  <RefreshCw className="size-3.5" aria-hidden="true" />
+                  تلاش دوباره
+                </Button>
+              ) : null}
+            </div>
+          ) : mergePreview && mergeTarget ? (
+            <div className="space-y-3 text-sm">
+              {mergePreview.plan.fieldsTaken.length > 0 ? (
+                <div className="rounded-lg border p-3 space-y-1">
+                  <p className="font-medium">
+                    فیلدهای منتقل‌شونده از «{mergePreview.absorb.title}»:
+                  </p>
+                  <div className="flex flex-wrap gap-1.5">
+                    {mergePreview.plan.fieldsTaken.map((f) => (
+                      <Badge key={f.field}>{f.label}</Badge>
+                    ))}
+                  </div>
+                </div>
+              ) : (
+                <p className="rounded-lg border p-3 text-muted-foreground">
+                  هیچ فیلدی منتقل نمی‌شود — همهٔ فیلدهای ایدهٔ اصلی از قبل پُر است.
+                </p>
+              )}
+              {mergePreview.plan.tagsToAdd.length > 0 ? (
+                <p>
+                  برچسب‌های افزوده‌شونده:{" "}
+                  <span className="text-muted-foreground">
+                    {mergePreview.plan.tagsToAdd.join("، ")}
+                  </span>
+                </p>
+              ) : (
+                <p className="text-muted-foreground">برچسب جدیدی اضافه نمی‌شود.</p>
+              )}
+              <p className="text-muted-foreground">
+                {mergePreview.plan.linksToAddCount > 0
+                  ? `${formatFa(mergePreview.plan.linksToAddCount)} لینک تحقیق جدید اضافه می‌شود.`
+                  : "لینک تحقیق جدیدی اضافه نمی‌شود."}
+              </p>
+              {mergePreview.plan.absorbHasScores ? (
+                <p className="flex items-start gap-1.5 rounded-lg border border-accent/60 bg-accent/10 p-2 text-xs">
+                  <TriangleAlert className="mt-0.5 size-3.5 shrink-0" aria-hidden="true" />
+                  امتیاز تحلیلی «{mergePreview.absorb.title}» با آرشیو حفظ می‌شود ولی به ایدهٔ اصلی
+                  منتقل نمی‌شود.
+                </p>
+              ) : null}
+              <p className="text-xs leading-6 text-muted-foreground">{mergePreview.plan.summary}</p>
+            </div>
+          ) : null}
+          <DialogFooter className="flex-col-reverse gap-2 sm:justify-between sm:flex-row sm:items-center">
+            <Button
+              variant="ghost"
+              size="sm"
+              className="h-9 gap-1.5"
+              onClick={swapMergeDirection}
+              disabled={mergePreviewState !== "ready"}
+              title="به‌جای این ایده، ایدهٔ دیگر بماند"
+            >
+              <ArrowLeftRight className="size-4" aria-hidden="true" />
+              برعکس‌کردن جهت
+            </Button>
+            <div className="flex gap-2">
+              <Button
+                variant="outline"
+                onClick={() => {
+                  setMergeTarget(null);
+                  setMergePreview(null);
+                  setMergePreviewState("idle");
+                }}
+              >
+                انصراف
+              </Button>
+              <Button
+                onClick={() => void confirmMerge()}
+                disabled={mergePreviewState !== "ready"}
+                title={
+                  mergePreviewState === "ready"
+                    ? "ادغام طبق پلان نمایش‌داده‌شده"
+                    : "تا آماده‌شدن پیش‌نمایش، ادغام فعال نیست"
+                }
+              >
+                <GitMerge className="size-4" aria-hidden="true" />
+                ادغام و آرشیو «{mergeTarget?.absorbTitle}»
+              </Button>
+            </div>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      {/* دوگانه‌یاب — whole-backlog duplicate pairs */}
+      <Dialog open={dupOpen} onOpenChange={setDupOpen}>
+        <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-lg">
+          <DialogHeader>
+            <DialogTitle className="flex items-center gap-2">
+              <GitCompare className="size-4 text-primary" aria-hidden="true" />
+              دوگانه‌یاب صندوق ایده‌ها
+            </DialogTitle>
+            <DialogDescription>
+              جفت‌های مشابه در کل صندوق شما (تا ۲۰۰ ایدهٔ اخیر). هر جفت را می‌توانید با پیش‌نمایش
+              کامل ادغام کنید — جهت پیش‌فرض: ایدهٔ قدیمی‌تر می‌ماند.
+            </DialogDescription>
+          </DialogHeader>
+          {dupLoading ? (
+            <div className="space-y-2">
+              <Skeleton className="h-16 w-full" />
+              <Skeleton className="h-16 w-full" />
+            </div>
+          ) : dupPairs.length === 0 ? (
+            <p className="text-sm text-muted-foreground">
+              هیچ جفت تکراری پیدا نشد — صندوق شما از این نظر تمیز است.
+            </p>
           ) : (
-            ""
-          )
-        }
-        confirmLabel="ادغام و آرشیو ایدهٔ دوم"
-        onConfirm={confirmMerge}
-      />
+            <ul className="space-y-2">
+              {dupPairs.map((p) => (
+                <li key={`${p.aId}-${p.bId}`} className="rounded-lg border p-3 text-sm space-y-2">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="min-w-0 truncate font-medium">
+                      «{p.aTitle}» + «{p.bTitle}»
+                    </span>
+                    <Badge variant="outline" className="shrink-0">
+                      شباهت: {formatFa(Math.round((p.similarity <= 1 ? p.similarity : p.similarity / 100) * 100))}٪
+                    </Badge>
+                  </div>
+                  {p.sharedTokens.length ? (
+                    <p className="truncate text-xs text-muted-foreground">
+                      واژه‌های مشترک: {p.sharedTokens.join("، ")}
+                    </p>
+                  ) : null}
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    className="h-8"
+                    onClick={() =>
+                      setMergeTarget({
+                        primaryId: p.aId,
+                        primaryTitle: p.aTitle,
+                        absorbId: p.bId,
+                        absorbTitle: p.bTitle,
+                      })
+                    }
+                  >
+                    <GitMerge className="size-3.5" aria-hidden="true" />
+                    ادغام با پیش‌نمایش
+                  </Button>
+                </li>
+              ))}
+            </ul>
+          )}
+        </DialogContent>
+      </Dialog>
 
       {/* Create / edit dialog */}
       <Dialog open={formOpen} onOpenChange={setFormOpen}>

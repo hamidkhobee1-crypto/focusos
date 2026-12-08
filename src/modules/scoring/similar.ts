@@ -42,19 +42,31 @@ export interface SimilarityResult {
   sharedTokens: string[];
 }
 
-export function similarity(a: string, b: string): SimilarityResult {
-  const ta = new Set(tokenize(a));
-  const tb = new Set(tokenize(b));
+/**
+ * Score a pair from PRE-TOKENIZED sets — lets callers (duplicate scanner)
+ * tokenize once per idea instead of twice per pair. Semantically identical
+ * to similarity(a, b).
+ */
+export function similarityFromTokens(
+  ta: Set<string>,
+  tb: Set<string>
+): SimilarityResult {
   const score = jaccard(ta, tb);
   const shared = [...ta].filter((t) => tb.has(t));
   return { score, sharedTokens: shared };
 }
 
+export function similarity(a: string, b: string): SimilarityResult {
+  return similarityFromTokens(new Set(tokenize(a)), new Set(tokenize(b)));
+}
+
 export const SIMILARITY_THRESHOLD = 0.3;
 
 export function isSimilar(a: string, b: string): boolean {
-  const { score, sharedTokens } = similarity(a, b);
+  const ta = tokenize(a);
+  const tb = tokenize(b);
+  const { score, sharedTokens } = similarityFromTokens(new Set(ta), new Set(tb));
   // containment rule: a short title fully covered by another is also "similar"
-  const contained = sharedTokens.length > 0 && sharedTokens.length >= Math.min(3, Math.max(1, Math.min(tokenize(a).length, tokenize(b).length))) && score >= 0.25;
+  const contained = sharedTokens.length > 0 && sharedTokens.length >= Math.min(3, Math.max(1, Math.min(ta.length, tb.length))) && score >= 0.25;
   return score >= SIMILARITY_THRESHOLD || contained;
 }
