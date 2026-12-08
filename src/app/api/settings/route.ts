@@ -16,7 +16,9 @@ export const GET = withApi({ auth: true }, async ({ user }) => {
   return jsonOk({ user, settings });
 });
 
-export const PATCH = withApi({ auth: true }, async ({ req, user }) => {
+export const PATCH = withApi(
+  { auth: true, rateLimit: { max: 60, windowMs: 60_000, key: "settings" } },
+  async ({ req, user }) => {
   if (!user) throw new ApiError(401, "UNAUTHORIZED", "برای این عملیات باید وارد سیستم شوید.");
   const body = settingsUpdateSchema.parse(await req.json());
   if (body.name) {

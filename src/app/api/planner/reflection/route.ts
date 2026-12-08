@@ -6,7 +6,9 @@ import { reflectionSchema } from "@/lib/validation/schemas";
 import { writeAudit } from "@/lib/audit";
 import { setReflection } from "@/modules/execution/planner";
 
-export const POST = withApi({ auth: true }, async ({ req, user }) => {
+export const POST = withApi(
+  { auth: true, rateLimit: { max: 60, windowMs: 60_000, key: "planner-reflection" } },
+  async ({ req, user }) => {
   if (!user) throw new ApiError(401, "UNAUTHORIZED", "برای این عملیات باید وارد سیستم شوید.");
   const body = reflectionSchema.parse(await req.json());
   const plan = await setReflection(user.id, body.reflection, body.date);

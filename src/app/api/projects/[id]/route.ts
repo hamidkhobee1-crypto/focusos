@@ -55,7 +55,9 @@ export const GET = withApi<{ id: string }>({ auth: true }, async ({ params, user
   return jsonOk({ project, goals, milestones, phases, deliverables, tasks, evidence });
 });
 
-export const PATCH = withApi<{ id: string }>({ auth: true }, async ({ req, params, user }) => {
+export const PATCH = withApi<{ id: string }>(
+  { auth: true, rateLimit: { max: 60, windowMs: 60_000, key: "projects" } },
+  async ({ req, params, user }) => {
   if (!user) throw new ApiError(401, "UNAUTHORIZED", "برای این عملیات باید وارد سیستم شوید.");
   const { id } = params;
   const body = projectUpdateSchema.parse(await req.json());
@@ -111,7 +113,9 @@ export const PATCH = withApi<{ id: string }>({ auth: true }, async ({ req, param
 // phases, deliverables, tasks (with checklists / time entries / focus sessions),
 // evidence and risks are removed; experiments, financial transactions and
 // decisions are only detached; TimeEntry rows are deleted explicitly (no FK).
-export const DELETE = withApi<{ id: string }>({ auth: true }, async ({ req, params, user }) => {
+export const DELETE = withApi<{ id: string }>(
+  { auth: true, rateLimit: { max: 60, windowMs: 60_000, key: "projects" } },
+  async ({ req, params, user }) => {
   if (!user) throw new ApiError(401, "UNAUTHORIZED", "برای این عملیات باید وارد سیستم شوید.");
   const { id } = params;
   const result = await deleteProject(user.id, id, clientIp(req));

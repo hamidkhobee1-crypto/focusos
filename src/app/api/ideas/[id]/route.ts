@@ -16,7 +16,9 @@ export const GET = withApi<{ id: string }>({ auth: true }, async ({ params, user
   return jsonOk({ idea });
 });
 
-export const PATCH = withApi<{ id: string }>({ auth: true }, async ({ req, params, user }) => {
+export const PATCH = withApi<{ id: string }>(
+  { auth: true, rateLimit: { max: 60, windowMs: 60_000, key: "ideas" } },
+  async ({ req, params, user }) => {
   if (!user) throw new ApiError(401, "UNAUTHORIZED", "برای این عملیات باید وارد سیستم شوید.");
   const { id } = params;
   const body = ideaUpdateSchema.parse(await req.json());
@@ -69,7 +71,9 @@ export const PATCH = withApi<{ id: string }>({ auth: true }, async ({ req, param
   return jsonOk({ idea });
 });
 
-export const DELETE = withApi<{ id: string }>({ auth: true }, async ({ req, params, user }) => {
+export const DELETE = withApi<{ id: string }>(
+  { auth: true, rateLimit: { max: 60, windowMs: 60_000, key: "ideas" } },
+  async ({ req, params, user }) => {
   if (!user) throw new ApiError(401, "UNAUTHORIZED", "برای این عملیات باید وارد سیستم شوید.");
   const { id } = params;
   await deleteIdea(user.id, id, clientIp(req));

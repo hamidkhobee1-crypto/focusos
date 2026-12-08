@@ -5,7 +5,7 @@ import { milestoneSchema } from "@/lib/validation/schemas";
 import { db } from "@/lib/db";
 
 export const PATCH = withApi<{ id: string; milestoneId: string }>(
-  { auth: true },
+  {rateLimit: { max: 60, windowMs: 60000, key: "projects-milestones" },  auth: true },
   async ({ req, params, user }) => {
     if (!user) throw new ApiError(401, "UNAUTHORIZED", "برای این عملیات باید وارد سیستم شوید.");
     const { id, milestoneId } = params;
@@ -32,7 +32,7 @@ export const PATCH = withApi<{ id: string; milestoneId: string }>(
 );
 
 export const DELETE = withApi<{ id: string; milestoneId: string }>(
-  { auth: true },
+  {rateLimit: { max: 60, windowMs: 60000, key: "projects-milestones" },  auth: true },
   async ({ params, user }) => {
     if (!user) throw new ApiError(401, "UNAUTHORIZED", "برای این عملیات باید وارد سیستم شوید.");
     const { id, milestoneId } = params;

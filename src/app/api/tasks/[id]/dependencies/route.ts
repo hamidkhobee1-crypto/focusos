@@ -25,7 +25,9 @@ export const GET = withApi<{ id: string }>({ auth: true }, async ({ params, user
   return jsonOk({ dependencies });
 });
 
-export const POST = withApi<{ id: string }>({ auth: true }, async ({ req, params, user }) => {
+export const POST = withApi<{ id: string }>(
+  { auth: true, rateLimit: { max: 60, windowMs: 60_000, key: "tasks-dependencies" } },
+  async ({ req, params, user }) => {
   if (!user) throw new ApiError(401, "UNAUTHORIZED", "برای این عملیات باید وارد سیستم شوید.");
   const { id } = params;
   const body = taskDependencySchema.parse(await req.json());
@@ -59,7 +61,9 @@ export const POST = withApi<{ id: string }>({ auth: true }, async ({ req, params
   return jsonOk({ dependency });
 });
 
-export const DELETE = withApi<{ id: string }>({ auth: true }, async ({ req, params, user }) => {
+export const DELETE = withApi<{ id: string }>(
+  { auth: true, rateLimit: { max: 60, windowMs: 60_000, key: "tasks-dependencies" } },
+  async ({ req, params, user }) => {
   if (!user) throw new ApiError(401, "UNAUTHORIZED", "برای این عملیات باید وارد سیستم شوید.");
   const { id } = params;
   const query = deleteQuerySchema.parse(Object.fromEntries(req.nextUrl.searchParams));

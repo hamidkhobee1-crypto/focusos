@@ -66,7 +66,10 @@ export default function ReportsPage() {
       const data = await api<{ reviews: WeeklyReview[] }>('/api/weekly-review?limit=12');
       setReviews(Array.isArray(data?.reviews) ? data.reviews : []);
     } catch {
-      setReviews([]); // the section degrades honestly, the report stays usable
+      setReviews([]); // the report itself stays usable…
+      // …but the failure is never silent — a fake «empty week» would lie
+      // (decision #37 honest-error contract, same as settings).
+      toast.error("بارگیری مرورهای هفتگی ناموفق بود — دوباره تلاش کنید");
     } finally {
       setWeekLoading(false);
     }

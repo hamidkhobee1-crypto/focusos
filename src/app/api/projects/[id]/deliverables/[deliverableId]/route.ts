@@ -5,7 +5,7 @@ import { deliverableSchema } from "@/lib/validation/schemas";
 import { db } from "@/lib/db";
 
 export const PATCH = withApi<{ id: string; deliverableId: string }>(
-  { auth: true },
+  {rateLimit: { max: 60, windowMs: 60000, key: "projects-deliverables" },  auth: true },
   async ({ req, params, user }) => {
     if (!user) throw new ApiError(401, "UNAUTHORIZED", "برای این عملیات باید وارد سیستم شوید.");
     const { id, deliverableId } = params;
@@ -35,7 +35,7 @@ export const PATCH = withApi<{ id: string; deliverableId: string }>(
 );
 
 export const DELETE = withApi<{ id: string; deliverableId: string }>(
-  { auth: true },
+  {rateLimit: { max: 60, windowMs: 60000, key: "projects-deliverables" },  auth: true },
   async ({ params, user }) => {
     if (!user) throw new ApiError(401, "UNAUTHORIZED", "برای این عملیات باید وارد سیستم شوید.");
     const { id, deliverableId } = params;

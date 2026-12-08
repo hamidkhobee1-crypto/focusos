@@ -5,7 +5,9 @@ import { clientIp } from "@/lib/api/origin";
 import { writeAudit } from "@/lib/audit";
 import { db } from "@/lib/db";
 
-export const DELETE = withApi<{ id: string }>({ auth: true }, async ({ req, params, user }) => {
+export const DELETE = withApi<{ id: string }>(
+  { auth: true, rateLimit: { max: 60, windowMs: 60_000, key: "evidence" } },
+  async ({ req, params, user }) => {
   if (!user) throw new ApiError(401, "UNAUTHORIZED", "برای این عملیات باید وارد سیستم شوید.");
   const { id } = params;
   const evidence = await db.evidence.findFirst({ where: { id, userId: user.id }, select: { id: true } });

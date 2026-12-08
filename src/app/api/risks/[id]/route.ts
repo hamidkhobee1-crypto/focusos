@@ -12,7 +12,9 @@ async function requireOwned(userId: string, id: string) {
   if (!risk) throw new ApiError(404, "RISK_NOT_FOUND", "ریسک یافت نشد.");
 }
 
-export const PATCH = withApi<{ id: string }>({ auth: true }, async ({ req, params, user }) => {
+export const PATCH = withApi<{ id: string }>(
+  { auth: true, rateLimit: { max: 60, windowMs: 60_000, key: "risks" } },
+  async ({ req, params, user }) => {
   if (!user) throw new ApiError(401, "UNAUTHORIZED", "برای این عملیات باید وارد سیستم شوید.");
   const { id } = params;
   await requireOwned(user.id, id);
@@ -52,7 +54,9 @@ export const PATCH = withApi<{ id: string }>({ auth: true }, async ({ req, param
   return jsonOk({ risk });
 });
 
-export const DELETE = withApi<{ id: string }>({ auth: true }, async ({ req, params, user }) => {
+export const DELETE = withApi<{ id: string }>(
+  { auth: true, rateLimit: { max: 60, windowMs: 60_000, key: "risks" } },
+  async ({ req, params, user }) => {
   if (!user) throw new ApiError(401, "UNAUTHORIZED", "برای این عملیات باید وارد سیستم شوید.");
   const { id } = params;
   await requireOwned(user.id, id);

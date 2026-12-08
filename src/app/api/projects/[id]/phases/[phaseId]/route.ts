@@ -5,7 +5,7 @@ import { phaseSchema } from "@/lib/validation/schemas";
 import { db } from "@/lib/db";
 
 export const PATCH = withApi<{ id: string; phaseId: string }>(
-  { auth: true },
+  {rateLimit: { max: 60, windowMs: 60000, key: "projects-phases" },  auth: true },
   async ({ req, params, user }) => {
     if (!user) throw new ApiError(401, "UNAUTHORIZED", "برای این عملیات باید وارد سیستم شوید.");
     const { id, phaseId } = params;
@@ -26,7 +26,9 @@ export const PATCH = withApi<{ id: string; phaseId: string }>(
   }
 );
 
-export const DELETE = withApi<{ id: string; phaseId: string }>({ auth: true }, async ({ params, user }) => {
+export const DELETE = withApi<{ id: string; phaseId: string }>(
+  { auth: true, rateLimit: { max: 60, windowMs: 60_000, key: "projects-phases" } },
+  async ({ params, user }) => {
   if (!user) throw new ApiError(401, "UNAUTHORIZED", "برای این عملیات باید وارد سیستم شوید.");
   const { id, phaseId } = params;
   const phase = await db.projectPhase.findFirst({

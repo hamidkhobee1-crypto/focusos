@@ -11,11 +11,13 @@ import {
   KeyRound,
   Loader2,
   Palette,
+  RefreshCw,
   Save,
   Check,
   ScrollText,
   Settings2,
   Timer,
+  TriangleAlert,
   UserRound,
   Volume2,
   Wallet,
@@ -227,6 +229,9 @@ export default function SettingsPage() {
   const [restoreBusy, setRestoreBusy] = React.useState(false);
   const [backups, setBackups] = React.useState<BackupRecord[]>([]);
   const [backupsLoading, setBackupsLoading] = React.useState(true);
+  // Honest-error contract (decision #37): a failed fetch must NEVER render as
+  // «no backups yet» — that would fabricate a false fact about real data.
+  const [backupsError, setBackupsError] = React.useState(false);
 
   // ── Audit trail (Phase E) — Phase H: real page navigation, server-side
   // action filter and an honest total from the API. ──
@@ -234,6 +239,7 @@ export default function SettingsPage() {
   const [auditPage, setAuditPage] = React.useState(1);
   const [auditHasMore, setAuditHasMore] = React.useState(false);
   const [auditLoading, setAuditLoading] = React.useState(true);
+  const [auditError, setAuditError] = React.useState(false);
   const [auditTotal, setAuditTotal] = React.useState<number | null>(null);
   const [auditFilter, setAuditFilter] = React.useState("");
 
@@ -276,8 +282,11 @@ export default function SettingsPage() {
     try {
       const data = await api<{ backups: BackupRecord[] }>("/api/backups");
       setBackups(Array.isArray(data?.backups) ? data.backups : []);
+      setBackupsError(false);
     } catch {
       setBackups([]);
+      setBackupsError(true);
+      toast.error("بارگیری تاریخچه پشتیبان‌ها ناموفق بود — دوباره تلاش کنید");
     } finally {
       setBackupsLoading(false);
     }
@@ -303,10 +312,13 @@ export default function SettingsPage() {
       setAuditPage(data.page);
       setAuditHasMore(data.hasMore);
       setAuditTotal(typeof data.total === "number" ? data.total : null);
+      setAuditError(false);
     } catch {
       setAuditEvents([]);
       setAuditHasMore(false);
       setAuditTotal(null);
+      setAuditError(true);
+      toast.error("بارگیری دفتر رخدادها ناموفق بود — دوباره تلاش کنید");
     } finally {
       setAuditLoading(false);
     }
@@ -996,6 +1008,22 @@ export default function SettingsPage() {
           </div>
           {auditLoading && auditEvents.length === 0 ? (
             <Skeleton className="h-24 w-full" />
+          ) : auditError && auditEvents.length === 0 ? (
+            <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-destructive/40 bg-destructive/5 px-3 py-2.5">
+              <p className="flex items-center gap-2 text-sm text-destructive">
+                <TriangleAlert className="size-4" aria-hidden="true" />
+                بارگیری رخدادها ناموفق بود — فهرست واقعی در دسترس نیست؛ این «خالی» نیست، خطاست.
+              </p>
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={() => void loadAudit(auditPage, auditFilter)}
+                disabled={auditLoading}
+              >
+                <RefreshCw className="size-4" aria-hidden="true" />
+                تلاش دوباره
+              </Button>
+            </div>
           ) : auditEvents.length === 0 ? (
             <p className="text-sm text-muted-foreground">
               {auditFilter
@@ -1090,6 +1118,22 @@ export default function SettingsPage() {
             <p className="text-sm font-medium">تاریخچه پشتیبان‌ها</p>
             {backupsLoading ? (
               <Skeleton className="h-24 w-full" />
+            ) : backupsError && backups.length === 0 ? (
+              <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-destructive/40 bg-destructive/5 px-3 py-2.5">
+                <p className="flex items-center gap-2 text-sm text-destructive">
+                  <TriangleAlert className="size-4" aria-hidden="true" />
+                  بارگیری تاریخچه ناموفق بود — «پشتیبانی ثبت نشده» نیست؛ خطاست.
+                </p>
+                <Button
+                  variant="outline"
+                  size="sm"
+                  onClick={() => void loadBackups()}
+                  disabled={backupsLoading}
+                >
+                  <RefreshCw className="size-4" aria-hidden="true" />
+                  تلاش دوباره
+                </Button>
+              </div>
             ) : backups.length === 0 ? (
               <p className="text-sm text-muted-foreground">هنوز پشتیبانی ثبت نشده است؛ با اولین دانلود، تاریخچه ساخته می‌شود.</p>
             ) : (

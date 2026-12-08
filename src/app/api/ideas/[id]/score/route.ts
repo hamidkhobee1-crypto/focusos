@@ -36,7 +36,9 @@ function parseJsonArray(raw: string): string[] {
   }
 }
 
-export const PUT = withApi<{ id: string }>({ auth: true }, async ({ req, params, user }) => {
+export const PUT = withApi<{ id: string }>(
+  { auth: true, rateLimit: { max: 60, windowMs: 60_000, key: "ideas-score" } },
+  async ({ req, params, user }) => {
   if (!user) throw new ApiError(401, "UNAUTHORIZED", "برای این عملیات باید وارد شوید.");
   const { id } = params;
   const body = ideaScoreSchema.parse(await req.json());

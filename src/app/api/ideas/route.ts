@@ -12,6 +12,7 @@ import { composeFieldSources, serializeFieldSources } from "@/lib/provenance";
 import { writeAudit } from "@/lib/audit";
 import { findSimilarIdeas } from "@/modules/ideas/service";
 import { classifyBucket } from "@/modules/scoring/engine";
+import { tokenize, jaccardScore } from "@/modules/scoring/similar";
 import { db } from "@/lib/db";
 
 const listQuerySchema = z.object({
@@ -51,7 +52,8 @@ export const GET = withApi({ auth: true }, async ({ req, user }) => {
       take: paging.take,
     });
     const { items, page, pageSize, hasMore } = pagedResult(rows, paging);
-    const ideas = items.map((idea) => decorateIdea(idea, pool));
+    const tokensById = poolTokenMap(pool);
+    const ideas = items.map((idea) => decorateIdea(idea, tokensById));
     return jsonOk({ ideas, hasMore, page, pageSize });
   }
   const rows = await db.idea.findMany({
@@ -64,18 +66,29 @@ export const GET = withApi({ auth: true }, async ({ req, user }) => {
   const { items, hasMore } = withHasMore(filtered, 200);
 
   // Merge candidates: compute lexical similarity across the user's own ideas.
-  const ideas = items.map((idea) => decorateIdea(idea, rows));
+  const tokensById = poolTokenMap(rows);
+  const ideas = items.map((idea) => decorateIdea(idea, tokensById));
   return jsonOk({ ideas, hasMore });
 });
 
 type IdeaRow = Prisma.IdeaGetPayload<{ include: { score: true } }>;
 
-function decorateIdea(idea: IdeaRow, pool: IdeaRow[]) {
-  const others = pool.filter((o) => o.id !== idea.id);
-  const top = others.reduce((max, o) => {
-    const s = similarityScore(idea.title, o.title);
-    return s > max ? s : max;
-  }, 0);
+/**
+ * Merge-candidate decoration (decision #37): the top similarity now comes
+ * from the SAME canonical token-set Jaccard the duplicate scanner and the
+ * similar-ideas list use — the third, divergent inline scorer (overlap/max,
+ * no Persian normalization, no stopwords) is gone. Tokens are computed once
+ * per pool row, so the pairwise pass is a set intersection, not ~40k string
+ * normalizations per request.
+ */
+function decorateIdea(idea: IdeaRow, tokensById: Map<string, Set<string>>) {
+  const own = tokensById.get(idea.id) ?? new Set(tokenize(idea.title));
+  let top = 0;
+  for (const [otherId, otherTokens] of tokensById) {
+    if (otherId === idea.id || otherTokens.size === 0 || own.size === 0) continue;
+    const s = jaccardScore(own, otherTokens);
+    if (s > top) top = s;
+  }
   const unknownCriteria = parseStringArray(idea.score?.unknownCriteria ?? "[]");
   const bucket = classifyBucket({
     status: idea.status,
@@ -87,18 +100,6 @@ function decorateIdea(idea: IdeaRow, pool: IdeaRow[]) {
   return { ...idea, intelligence: { ...bucket, unknownCriteria } };
 }
 
-function similarityScore(a: string, b: string): number {
-  // Lightweight inline lexical score for bucketing (same normalizer as the
-  // similar-idea service). Import avoided here to keep the list endpoint lean.
-  const norm = (s: string) => s.replace(/[\u200c\s]+/g, " ").trim().toLowerCase();
-  const ta = new Set(norm(a).split(" ").filter((w) => w.length > 1));
-  const tb = new Set(norm(b).split(" ").filter((w) => w.length > 1));
-  if (ta.size === 0 || tb.size === 0) return 0;
-  let shared = 0;
-  for (const t of ta) if (tb.has(t)) shared++;
-  return shared / Math.max(ta.size, tb.size);
-}
-
 function parseStringArray(raw: string): string[] {
   try {
     const parsed: unknown = JSON.parse(raw);
@@ -108,7 +109,14 @@ function parseStringArray(raw: string): string[] {
   }
 }
 
-export const POST = withApi({ auth: true }, async ({ req, user }) => {
+/** Tokenize the candidate pool once per request, keyed by idea id. */
+function poolTokenMap(pool: IdeaRow[]): Map<string, Set<string>> {
+  return new Map(pool.map((o) => [o.id, new Set(tokenize(o.title))]));
+}
+
+export const POST = withApi(
+  { auth: true, rateLimit: { max: 60, windowMs: 60_000, key: "ideas" } },
+  async ({ req, user }) => {
   if (!user) throw new ApiError(401, "UNAUTHORIZED", "برای این عملیات باید وارد سیستم شوید.");
   const body = ideaCreateSchema.parse(await req.json());
   const ip = clientIp(req);

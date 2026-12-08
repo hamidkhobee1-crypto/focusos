@@ -6,7 +6,9 @@ import { opportunityUpdateSchema } from "@/lib/validation/schemas";
 import { writeAudit } from "@/lib/audit";
 import { db } from "@/lib/db";
 
-export const PATCH = withApi<{ id: string }>({ auth: true }, async ({ req, params, user }) => {
+export const PATCH = withApi<{ id: string }>(
+  { auth: true, rateLimit: { max: 60, windowMs: 60_000, key: "opportunities" } },
+  async ({ req, params, user }) => {
   if (!user) throw new ApiError(401, "UNAUTHORIZED", "برای این عملیات باید وارد شوید.");
   const { id } = params;
   const body = opportunityUpdateSchema.parse(await req.json());
@@ -50,7 +52,9 @@ export const PATCH = withApi<{ id: string }>({ auth: true }, async ({ req, param
   return jsonOk({ opportunity });
 });
 
-export const DELETE = withApi<{ id: string }>({ auth: true }, async ({ req, params, user }) => {
+export const DELETE = withApi<{ id: string }>(
+  { auth: true, rateLimit: { max: 60, windowMs: 60_000, key: "opportunities" } },
+  async ({ req, params, user }) => {
   if (!user) throw new ApiError(401, "UNAUTHORIZED", "برای این عملیات باید وارد شوید.");
   const { id } = params;
   const owned = await db.opportunity.findFirst({

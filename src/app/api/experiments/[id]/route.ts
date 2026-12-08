@@ -9,7 +9,9 @@ import { experimentUpdateSchema } from "@/lib/validation/schemas";
 import { writeAudit } from "@/lib/audit";
 import { db } from "@/lib/db";
 
-export const PATCH = withApi<{ id: string }>({ auth: true }, async ({ req, params, user }) => {
+export const PATCH = withApi<{ id: string }>(
+  { auth: true, rateLimit: { max: 60, windowMs: 60_000, key: "experiments" } },
+  async ({ req, params, user }) => {
   if (!user) throw new ApiError(401, "UNAUTHORIZED", "برای این عملیات باید وارد سیستم شوید.");
   const { id } = params;
   const existing = await db.experiment.findFirst({
@@ -63,7 +65,9 @@ export const PATCH = withApi<{ id: string }>({ auth: true }, async ({ req, param
   return jsonOk({ experiment });
 });
 
-export const DELETE = withApi<{ id: string }>({ auth: true }, async ({ req, params, user }) => {
+export const DELETE = withApi<{ id: string }>(
+  { auth: true, rateLimit: { max: 60, windowMs: 60_000, key: "experiments" } },
+  async ({ req, params, user }) => {
   if (!user) throw new ApiError(401, "UNAUTHORIZED", "برای این عملیات باید وارد سیستم شوید.");
   const { id } = params;
   const existing = await db.experiment.findFirst({

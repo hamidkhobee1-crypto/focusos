@@ -6,7 +6,9 @@ import { moveItemToTomorrow } from "@/modules/execution/planner";
 
 const bodySchema = z.object({ reason: z.string().trim().min(1).max(500) });
 
-export const POST = withApi<{ id: string }>({ auth: true }, async ({ req, params, user }) => {
+export const POST = withApi<{ id: string }>(
+  { auth: true, rateLimit: { max: 60, windowMs: 60_000, key: "planner-items-move" } },
+  async ({ req, params, user }) => {
   if (!user) throw new ApiError(401, "UNAUTHORIZED", "برای این عملیات باید وارد سیستم شوید.");
   const { id } = params;
   const body = bodySchema.parse(await req.json());

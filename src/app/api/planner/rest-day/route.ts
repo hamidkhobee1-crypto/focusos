@@ -6,7 +6,9 @@ import { restDaySchema } from "@/lib/validation/schemas";
 import { writeAudit } from "@/lib/audit";
 import { setRestDay } from "@/modules/execution/planner";
 
-export const POST = withApi({ auth: true }, async ({ req, user }) => {
+export const POST = withApi(
+  { auth: true, rateLimit: { max: 60, windowMs: 60_000, key: "planner-rest-day" } },
+  async ({ req, user }) => {
   if (!user) throw new ApiError(401, "UNAUTHORIZED", "برای این عملیات باید وارد سیستم شوید.");
   const body = restDaySchema.parse(await req.json());
   const plan = await setRestDay(user.id, body.isRestDay, body.date);

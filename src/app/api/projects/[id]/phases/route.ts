@@ -20,7 +20,9 @@ export const GET = withApi<{ id: string }>({ auth: true }, async ({ params, user
   return jsonOk({ phases });
 });
 
-export const POST = withApi<{ id: string }>({ auth: true }, async ({ req, params, user }) => {
+export const POST = withApi<{ id: string }>(
+  { auth: true, rateLimit: { max: 60, windowMs: 60_000, key: "projects-phases" } },
+  async ({ req, params, user }) => {
   if (!user) throw new ApiError(401, "UNAUTHORIZED", "برای این عملیات باید وارد سیستم شوید.");
   const { id } = params;
   const body = phaseSchema.parse(await req.json());

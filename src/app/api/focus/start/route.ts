@@ -26,7 +26,9 @@ function toSessionDto(session: {
   };
 }
 
-export const POST = withApi({ auth: true }, async ({ req, user }) => {
+export const POST = withApi(
+  { auth: true, rateLimit: { max: 60, windowMs: 60_000, key: "focus-start" } },
+  async ({ req, user }) => {
   if (!user) throw new ApiError(401, "UNAUTHORIZED", "برای این عملیات باید وارد سیستم شوید.");
   const body = focusStartSchema.parse(await req.json());
   const result = await startFocus(user.id, body.taskId, body.plannedMinutes);

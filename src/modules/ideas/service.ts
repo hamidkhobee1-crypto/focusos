@@ -8,7 +8,7 @@ import { db } from "@/lib/db";
 import { ApiError } from "@/lib/api/api-error";
 import { writeAudit } from "@/lib/audit";
 import { parseFieldSources, serializeFieldSources } from "@/lib/provenance";
-import { similarity, similarityFromTokens, tokenize } from "@/modules/scoring/similar";
+import { similarity, pairSimilarityFromTokens, tokenize } from "@/modules/scoring/similar";
 import {
   buildMergePlan,
   travelProvenance,
@@ -89,14 +89,15 @@ export async function findDuplicatePairs(userId: string, limit = 10): Promise<Du
   const pairs: DuplicatePair[] = [];
   for (let i = 0; i < ideas.length; i++) {
     for (let j = i + 1; j < ideas.length; j++) {
-      const { score, sharedTokens } = similarityFromTokens(tokenSets[i], tokenSets[j]);
-      if (score <= 0) continue;
-      // Same containment rule as isSimilar, but from the cached token counts.
-      const contained =
-        sharedTokens.length > 0 &&
-        sharedTokens.length >= Math.min(3, Math.max(1, Math.min(tokenCounts[i], tokenCounts[j]))) &&
-        score >= 0.25;
-      if (score < 0.3 && !contained) continue;
+      // One honest similarity verdict (decision #37): the same pairSimilarity
+      // the list bucketing uses — Jaccard threshold + containment rule.
+      const { score, sharedTokens, similar } = pairSimilarityFromTokens(
+        tokenSets[i],
+        tokenSets[j],
+        tokenCounts[i],
+        tokenCounts[j]
+      );
+      if (!similar) continue;
       pairs.push({
         aId: ideas[i].id,
         aTitle: ideas[i].title,

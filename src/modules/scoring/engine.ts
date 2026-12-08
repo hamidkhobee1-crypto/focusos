@@ -173,9 +173,11 @@ export function computeEvidenceScore(ctx: EvidenceContext): number {
   if (ctx.experimentResult === "VALIDATED") s += 25;
   else if (ctx.experimentResult === "REJECTED") s += 15;
   else if (ctx.experimentResult === "UNDETERMINED") s += 10;
-  if (ctx.evidenceCount >= 1) s += 20;
-  else if (ctx.evidenceCount >= 3) s += 25;
-  if (ctx.evidenceCount >= 3) s += 5;
+  // Tiering, one readable branch (decision #37): ≥3 evidence items earn 25,
+  // 1-2 earn 20. The old form had an unreachable `else if (>=3) +25` plus a
+  // compensating `+5` — same net numbers, but a trap for the next editor.
+  if (ctx.evidenceCount >= 3) s += 25;
+  else if (ctx.evidenceCount >= 1) s += 20;
   if (ctx.confirmedFieldCount >= 3) s += 15;
   if (ctx.source === "MANUAL") s += 10;
   return Math.min(100, s);

@@ -323,6 +323,14 @@ export function AppShell({ children }: { children: React.ReactNode }) {
 
   return (
     <SettingsProvider>
+      {/* Skip-to-content (decision #37): keyboard users must not tab through the
+          whole sidebar on every page. First focusable element in the DOM. */}
+      <a
+        href="#main-content"
+        className="sr-only focus:not-sr-only focus:fixed focus:right-4 focus:top-4 focus:z-[100] focus:rounded-md focus:bg-primary focus:px-4 focus:py-2 focus:text-sm focus:font-medium focus:text-primary-foreground focus:shadow-lg"
+      >
+        پرش به محتوای اصلی
+      </a>
       <div className="flex min-h-screen">
         <aside
           className={cn(
@@ -368,7 +376,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             </div>
           </header>
 
-          <main className="flex-1 px-4 py-6 pb-24 sm:px-6 lg:pb-6">{children}</main>
+          <main id="main-content" className="flex-1 px-4 py-6 pb-24 sm:px-6 lg:pb-6">{children}</main>
         </div>
 
         {/* Mobile bottom navigation — 4 primary items + More (spec: ≤5). */}

@@ -44,7 +44,9 @@ export const GET = withApi({ auth: true }, async ({ req, user }) => {
   return jsonOk({ decisions, hasMore, stats });
 });
 
-export const POST = withApi({ auth: true }, async ({ req, user }) => {
+export const POST = withApi(
+  { auth: true, rateLimit: { max: 60, windowMs: 60_000, key: "decisions" } },
+  async ({ req, user }) => {
   if (!user) throw new ApiError(401, "UNAUTHORIZED", "برای این عملیات باید وارد سیستم شوید.");
   const body = decisionCreateSchema.parse(await req.json());
   const ip = clientIp(req);

@@ -5,7 +5,9 @@ import { plannerItemUpdateSchema } from "@/lib/validation/schemas";
 import { updatePlanItem } from "@/modules/execution/planner";
 import { db } from "@/lib/db";
 
-export const PATCH = withApi<{ id: string }>({ auth: true }, async ({ req, params, user }) => {
+export const PATCH = withApi<{ id: string }>(
+  { auth: true, rateLimit: { max: 60, windowMs: 60_000, key: "planner-items" } },
+  async ({ req, params, user }) => {
   if (!user) throw new ApiError(401, "UNAUTHORIZED", "برای این عملیات باید وارد سیستم شوید.");
   const { id } = params;
   const body = plannerItemUpdateSchema.parse(await req.json());
@@ -13,7 +15,9 @@ export const PATCH = withApi<{ id: string }>({ auth: true }, async ({ req, param
   return jsonOk({ item });
 });
 
-export const DELETE = withApi<{ id: string }>({ auth: true }, async ({ params, user }) => {
+export const DELETE = withApi<{ id: string }>(
+  { auth: true, rateLimit: { max: 60, windowMs: 60_000, key: "planner-items" } },
+  async ({ params, user }) => {
   if (!user) throw new ApiError(401, "UNAUTHORIZED", "برای این عملیات باید وارد سیستم شوید.");
   const { id } = params;
   const item = await db.dailyPlanItem.findFirst({

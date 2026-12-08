@@ -215,6 +215,9 @@ export default function IdeasPage() {
   const [mergePreviewState, setMergePreviewState] = React.useState<
     "idle" | "loading" | "ready" | "error"
   >("idle");
+  // Merge executes only while this is false — a double-click or a click during
+  // the request can never fire two merges (decision #37).
+  const [merging, setMerging] = React.useState(false);
   // Duplicate scanner (دوگانه‌یاب): whole-backlog pair scan → merge any pair.
   const [dupOpen, setDupOpen] = React.useState(false);
   const [dupLoading, setDupLoading] = React.useState(false);
@@ -235,15 +238,27 @@ export default function IdeasPage() {
   const [intakeSourceUrls, setIntakeSourceUrls] = React.useState<Record<string, string>>({});
   const [intakeSaving, setIntakeSaving] = React.useState(false);
 
+  // Track the filters the last fetch used: a filter change always means page 1
+  // IN THE SAME request (decision #37). The old reset-effect fired a
+  // stale-page fetch and then a page-1 fetch — two round-trips per keystroke.
+  const lastFiltersRef = React.useRef({ q, statusFilter });
+
   const load = React.useCallback(async () => {
     setLoading(true);
     try {
+      const filtersChanged =
+        lastFiltersRef.current.q !== q || lastFiltersRef.current.statusFilter !== statusFilter;
+      const page = filtersChanged ? 1 : ideaPage;
+      if (filtersChanged) {
+        lastFiltersRef.current = { q, statusFilter };
+        setIdeaPage(1);
+      }
       const params = new URLSearchParams();
       if (q.trim()) params.set("q", q.trim());
       if (statusFilter !== "ALL") params.set("status", statusFilter);
       // Phase F: real pagination — the UI always requests a page so older
       // records stay reachable without the backup export.
-      params.set("page", String(ideaPage));
+      params.set("page", String(page));
       params.set("pageSize", "50");
       const data = await api<{ ideas: Idea[]; hasMore?: boolean; page?: number; pageSize?: number }>(`/api/ideas${params.toString() ? `?${params.toString()}` : ""}`);
       setIdeas(Array.isArray(data?.ideas) ? data.ideas : []);
@@ -263,11 +278,6 @@ export default function IdeasPage() {
       setLoading(false);
     }
   }, [q, statusFilter, ideaPage]);
-
-  // Filter changes always jump back to page 1.
-  React.useEffect(() => {
-    setIdeaPage(1);
-  }, [q, statusFilter]);
 
   React.useEffect(() => {
     void load();
@@ -433,7 +443,7 @@ export default function IdeasPage() {
     setSimilarLoading(true);
     try {
       const res = await api<SimilarIdea[]>(
-        `/api/ideas/similar?title=${encodeURIComponent(idea.title)}&excludeId=${idea.id}`
+        `/api/ideas/similar?title=${encodeURIComponent(idea.title)}&excludeId=${encodeURIComponent(idea.id)}`
       );
       setSimilarCandidates(Array.isArray(res) ? res : []);
     } catch (error) {
@@ -445,31 +455,44 @@ export default function IdeasPage() {
   };
 
   const confirmMerge = async () => {
-    if (!mergeTarget) return;
-    const res = await api<{
-      primary: { id: string; title: string };
-      absorbed: { id: string; title: string; status: string };
-      fieldsTaken: string[];
-    }>("/api/ideas/merge", {
-      method: "POST",
-      body: JSON.stringify({ primaryId: mergeTarget.primaryId, absorbId: mergeTarget.absorbId }),
-    });
-    // The preview's Persian labels are still in state — reuse them for an
-    // honest toast that says WHAT moved, not just how many.
-    const takenLabels = (mergePreview?.plan.fieldsTaken ?? [])
-      .map((f) => f.label)
-      .join("، ");
-    toast.success(
-      res.fieldsTaken.length > 0
-        ? `ادغام شد — «${res.absorbed.title}» آرشیو شد و ${takenLabels} منتقل شد.`
-        : `ادغام شد — «${res.absorbed.title}» آرشیو شد (حذف نشد).`
-    );
-    setMergeTarget(null);
-    setMergePreview(null);
-    setMergePreviewState("idle");
-    setSimilarOpen(false);
-    setDupOpen(false);
-    await load();
+    if (!mergeTarget || merging) return;
+    setMerging(true);
+    try {
+      const res = await api<{
+        primary: { id: string; title: string };
+        absorbed: { id: string; title: string; status: string };
+        fieldsTaken: string[];
+      }>("/api/ideas/merge", {
+        method: "POST",
+        body: JSON.stringify({ primaryId: mergeTarget.primaryId, absorbId: mergeTarget.absorbId }),
+      });
+      // The preview's Persian labels are still in state — reuse them for an
+      // honest toast that says WHAT moved, not just how many.
+      const takenLabels = (mergePreview?.plan.fieldsTaken ?? [])
+        .map((f) => f.label)
+        .join("، ");
+      toast.success(
+        res.fieldsTaken.length > 0
+          ? `ادغام شد — «${res.absorbed.title}» آرشیو شد و ${takenLabels} منتقل شد.`
+          : `ادغام شد — «${res.absorbed.title}» آرشیو شد (حذف نشد).`
+      );
+      setMergeTarget(null);
+      setMergePreview(null);
+      setMergePreviewState("idle");
+      setSimilarOpen(false);
+      setDupOpen(false);
+      // Stale pairs must not survive the merge — reopening the scanner right
+      // after a merge showed the just-merged pair until now (decision #37).
+      setDupPairs([]);
+      await load();
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "ادغام ناموفق بود — دوباره تلاش کنید");
+      // State may have changed server-side (status guard, 409…) — refresh the
+      // preview so what the user confirms is what will really happen.
+      void fetchMergePreview(mergeTarget.primaryId, mergeTarget.absorbId);
+    } finally {
+      setMerging(false);
+    }
   };
 
   /** Dry-run preview — fetched the moment a merge target is picked. */
@@ -589,7 +612,7 @@ export default function IdeasPage() {
       await load();
     } catch (error) {
       setDeleteTarget(null);
-      if (error instanceof ApiClientError && error.code === "IDEAS_IN_USE") {
+      if (error instanceof ApiClientError && error.code === "IDEA_IN_USE") {
         toast.error("به پروژه متصل است");
       } else {
         toast.error(error instanceof Error ? error.message : "خطای شبکه — دوباره تلاش کنید");
@@ -824,18 +847,30 @@ export default function IdeasPage() {
                           ) : null}
                           {idea.category ? <Badge variant="outline">{idea.category}</Badge> : null}
                           {idea.intelligence ? (
-                            <Badge
-                              variant="outline"
-                              className={
-                                idea.intelligence.bucket === "EXECUTE_FIRST"
-                                  ? "border-primary/40 text-primary"
-                                  : idea.intelligence.bucket === "HIGH_RISK"
-                                    ? "border-destructive/40 text-destructive"
-                                    : "text-muted-foreground"
-                              }
-                            >
-                              {BUCKET_LABELS[idea.intelligence.bucket]}
-                            </Badge>
+                            idea.intelligence.bucket === "MERGE_CANDIDATE" && idea.status === "BACKLOG" ? (
+                              <button
+                                type="button"
+                                onClick={() => void checkSimilar(idea)}
+                                className="inline-flex w-fit shrink-0 items-center justify-center gap-1 whitespace-nowrap rounded-md border border-accent-foreground/40 px-2 py-0.5 text-xs font-medium text-accent-foreground transition-colors hover:bg-accent/10 focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50 focus-visible:outline-none"
+                                title={idea.intelligence.reason}
+                                aria-label={`کاندید ادغام — بررسی ایده‌های مشابه برای: ${idea.title}`}
+                              >
+                                {BUCKET_LABELS[idea.intelligence.bucket]}
+                              </button>
+                            ) : (
+                              <Badge
+                                variant="outline"
+                                className={
+                                  idea.intelligence.bucket === "EXECUTE_FIRST"
+                                    ? "border-primary/40 text-primary"
+                                    : idea.intelligence.bucket === "HIGH_RISK"
+                                      ? "border-destructive/40 text-destructive"
+                                      : "text-muted-foreground"
+                                }
+                              >
+                                {BUCKET_LABELS[idea.intelligence.bucket]}
+                              </Badge>
+                            )
                           ) : null}
                           {idea.intelligence && idea.intelligence.unknownCriteria.length > 0 ? (
                             <Badge variant="outline" className="border-dashed text-muted-foreground">
@@ -1095,10 +1130,11 @@ export default function IdeasPage() {
               {intake.proposal.questions.length > 0 ? (
                 <div className="space-y-3 rounded-lg border bg-muted/30 p-3">
                   <p className="text-sm font-medium">فقط سؤال‌هایی که جوابشان تحلیل را عوض می‌کند:</p>
-                  {intake.proposal.questions.map((q) => (
+                  {intake.proposal.questions.map((q, qIdx) => (
                     <div key={q} className="space-y-1.5">
-                      <Label className="text-xs">{q}</Label>
+                      <Label htmlFor={`intake-question-${qIdx}`} className="text-xs">{q}</Label>
                       <Textarea
+                        id={`intake-question-${qIdx}`}
                         value={intakeAnswers[q] ?? ""}
                         onChange={(e) => setIntakeAnswers((prev) => ({ ...prev, [q]: e.target.value }))}
                         rows={2}
@@ -1141,9 +1177,11 @@ export default function IdeasPage() {
               <Skeleton className="h-16 w-full" />
             </div>
           ) : similarCandidates.length === 0 ? (
-            <p className="text-sm text-muted-foreground">
-              ایدهٔ مشابه‌ای با شباهت قابل توجه پیدا نشد — این ایده در صندوق شما تکراری نیست.
-            </p>
+            <EmptyState
+              icon={Lightbulb}
+              title="ایدهٔ مشابه‌ای پیدا نشد"
+              hint="این ایده در صندوق شما تکراری نیست — با شباهت قابل توجهی هم‌پوشان نیست."
+            />
           ) : (
             <ul className="space-y-2">
               {similarCandidates.map((c) => (
@@ -1297,14 +1335,18 @@ export default function IdeasPage() {
               </Button>
               <Button
                 onClick={() => void confirmMerge()}
-                disabled={mergePreviewState !== "ready"}
+                disabled={merging || mergePreviewState !== "ready"}
                 title={
                   mergePreviewState === "ready"
                     ? "ادغام طبق پلان نمایش‌داده‌شده"
                     : "تا آماده‌شدن پیش‌نمایش، ادغام فعال نیست"
                 }
               >
-                <GitMerge className="size-4" aria-hidden="true" />
+                {merging ? (
+                  <Loader2 className="size-4 animate-spin" aria-hidden="true" />
+                ) : (
+                  <GitMerge className="size-4" aria-hidden="true" />
+                )}
                 ادغام و آرشیو «{mergeTarget?.absorbTitle}»
               </Button>
             </div>

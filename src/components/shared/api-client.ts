@@ -2,7 +2,7 @@
  * Typed fetch wrapper for the FocusOS API envelope:
  *   { ok: true, data } | { ok: false, error: { code, message, details? } }
  * Throws ApiClientError carrying the server error code so pages can react to
- * specific codes (409 IDEAS_IN_USE, 400 ACCEPTANCE_MISSING, ...).
+ * specific codes (409 IDEA_IN_USE, 400 ACCEPTANCE_MISSING, ...).
  */
 export class ApiClientError extends Error {
   readonly code: string;

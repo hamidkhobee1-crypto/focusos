@@ -7,7 +7,7 @@ import { sessionCookieOptions } from "@/lib/auth/session";
 import { env } from "@/lib/env";
 import { writeAudit } from "@/lib/audit";
 
-export const POST = withApi({}, async ({ req }) => {
+export const POST = withApi({rateLimit: { max: 60, windowMs: 60000, key: "auth-logout" }, }, async ({ req }) => {
   const sessionUser = await getSessionUser();
   await writeAudit({
     userId: sessionUser?.id ?? null,

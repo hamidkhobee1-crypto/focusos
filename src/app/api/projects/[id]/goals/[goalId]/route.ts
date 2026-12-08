@@ -5,7 +5,7 @@ import { goalSchema } from "@/lib/validation/schemas";
 import { db } from "@/lib/db";
 
 export const PATCH = withApi<{ id: string; goalId: string }>(
-  { auth: true },
+  {rateLimit: { max: 60, windowMs: 60000, key: "projects-goals" },  auth: true },
   async ({ req, params, user }) => {
     if (!user) throw new ApiError(401, "UNAUTHORIZED", "برای این عملیات باید وارد سیستم شوید.");
     const { id, goalId } = params;
@@ -29,7 +29,9 @@ export const PATCH = withApi<{ id: string; goalId: string }>(
   }
 );
 
-export const DELETE = withApi<{ id: string; goalId: string }>({ auth: true }, async ({ params, user }) => {
+export const DELETE = withApi<{ id: string; goalId: string }>(
+  { auth: true, rateLimit: { max: 60, windowMs: 60_000, key: "projects-goals" } },
+  async ({ params, user }) => {
   if (!user) throw new ApiError(401, "UNAUTHORIZED", "برای این عملیات باید وارد سیستم شوید.");
   const { id, goalId } = params;
   const goal = await db.projectGoal.findFirst({
