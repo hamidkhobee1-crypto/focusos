@@ -22,12 +22,15 @@ afterEach(() => {
 });
 
 describe("opportunityWebSearch", () => {
-  it("without secrets reports unconfigured honestly and never fabricates", async () => {
+  it("without secrets reports unconfigured honestly, without leaking secret names (decision #45)", async () => {
     const outcome = await opportunityWebSearch("ابزار فروش");
     if (outcome.status !== "unconfigured") throw new Error("expected unconfigured");
     expect(outcome.results).toEqual([]);
-    expect(outcome.message).toContain("پیکربندی نشده");
-    expect(outcome.message).toContain("SEARCH_API_BASE");
+    expect(outcome.message).toContain("فعال نشده");
+    expect(outcome.message).toContain("دستی ثبت");
+    // Decision #45 — the deployment-secret names never reach user-facing text.
+    expect(outcome.message).not.toContain("SEARCH_API");
+    expect(outcome.message).not.toContain("Secret");
   });
 
   it("with secrets maps real provider output into proposals", async () => {

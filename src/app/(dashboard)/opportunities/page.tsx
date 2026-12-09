@@ -41,8 +41,10 @@ import type { Idea } from "@/components/shared/api-types";
    saved as sourceType AI with credibility UNKNOWN) or the optional REAL
    web-search adapter (proposal → user review → explicit save). The search
    card is driven by the server's honest `search.configured` state — when no
-   search secret is configured, the disabled state is shown, never fake
-   results. AI proposals never auto-persist: «پیش‌ثبت» only opens the form. ── */
+   search secret is configured, the search control is hidden entirely
+   (decision #45: no developer-facing unconfigured copy in the user UI),
+   never fake results. AI proposals never auto-persist: «پیش‌ثبت» only opens
+   the form. ── */
 
 import { RADAR_BASIS_LABELS, RADAR_GEOGRAPHY_LABELS, RADAR_HORIZON_LABELS, type AiRadarProposal } from "@/modules/opportunities/ai-radar";
 import { MARKETPLACE_DISCLAIMER, type MarketplaceEntry } from "@/modules/opportunities/marketplaces";
@@ -673,11 +675,9 @@ export default function OpportunitiesPage() {
               {searchStatus === "loading" ? "در حال جست‌وجو…" : "جست‌وجو"}
             </Button>
           </form>
-        ) : (
-          <p className="text-xs leading-6 text-muted-foreground">
-            سرویس جست‌وجوی وب پیکربندی نشده است؛ فرصت‌ها را دستی ثبت کنید یا از منبعی که خودتان دیده‌اید وارد کنید. فعال‌سازی فقط با Secret: ‏SEARCH_API_BASE و SEARCH_API_KEY.
-          </p>
-        )}
+        ) : null /* Decision #45 — the unconfigured copy is removed from the UI
+                    entirely; without secrets the search control simply does not
+                    render (honest silence, no developer-facing noise). */}
       </div>
 
       {searchStatus === "ok" && searchResults.length > 0 ? (
@@ -724,9 +724,6 @@ export default function OpportunitiesPage() {
             </ul>
           </CardContent>
         </Card>
-      ) : null}
-      {searchStatus === "unconfigured" && searchMessage ? (
-        <p className="text-xs leading-6 text-muted-foreground">{searchMessage}</p>
       ) : null}
       {searchStatus === "error" && searchMessage ? (
         <p className="text-xs leading-6 text-destructive">{searchMessage}</p>

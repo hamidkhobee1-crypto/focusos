@@ -22,8 +22,15 @@ export type OpportunitySearchOutcome =
   | { status: "error"; message: string; results: OpportunityProposal[] }
   | { status: "ok"; results: OpportunityProposal[] };
 
+/**
+ * Decision #45 — user-facing copy only: the deployment-secret names
+ * (SEARCH_API_BASE / SEARCH_API_KEY) are developer-facing infrastructure
+ * detail and no longer appear in ANY user-visible or API-returned text.
+ * The honest "unconfigured" status contract is untouched — the message just
+ * says the service is not active here and guides to manual recording.
+ */
 const UNCONFIGURED_MESSAGE =
-  "سرویس جست‌وجوی وب پیکربندی نشده است؛ فرصت‌ها را دستی ثبت کنید یا از منبعی که خودتان دیده‌اید وارد کنید. فعال‌سازی فقط با Secret انجام می‌شود: SEARCH_API_BASE و SEARCH_API_KEY.";
+  "سرویس جست‌وجوی وب در این استقرار فعال نشده است؛ فرصت‌ها را دستی ثبت کنید یا از منبعی که خودتان دیده‌اید وارد کنید.";
 
 const FAILURE_MESSAGES: Record<string, string> = {
   http: "سرویس جست‌وجو پاسخ معتبر نداد؛ بعداً دوباره تلاش کنید.",
