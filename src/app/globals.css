@@ -434,6 +434,589 @@
   --notice-error-text: #EBA294;
 }
 
+/* ---------- OfficeFlow theme pack (decision #42) ---------- */
+/* 12 palettes generated from the uploaded ThemeKit pack
+   (scripts/gen-officeflow-palettes.py): 5 light + 7 dark, mapped onto the
+   FocusOS token vocabulary. Dark-family palettes ride on top of the shared
+   `.dark`/`.theme-dark` base like the curated ones above. Geometry (--radius)
+   stays FocusOS-owned — the pack supplies the color layer only. */
+
+/* OfficeFlow — روشن سرد (light, light) → OF_LIGHT */
+.theme-of-light {
+  --background: #f4f6fb;
+  --foreground: #1a2332;
+  --card: #ffffff;
+  --card-foreground: #1a2332;
+  --popover: #ffffff;
+  --popover-foreground: #1a2332;
+  --primary: #1f4fd8;
+  --primary-foreground: #ffffff;
+  --secondary: #e8eefc;
+  --secondary-foreground: #17368f;
+  --muted: #f8fafc;
+  --muted-foreground: #627288;
+  --accent: #d97706;
+  --accent-foreground: #402302;
+  --destructive: #DA2626;
+  --destructive-foreground: #FFFFFF;
+  --border: #e2e8f0;
+  --input: #e2e8f0;
+  --ring: #1f4fd8;
+  --chart-1: #1f4fd8;
+  --chart-2: #d97706;
+  --chart-3: #0e9f6e;
+  --chart-4: #7c3aed;
+  --chart-5: #1a2332;
+  --sidebar: #f8fafc;
+  --sidebar-foreground: #1a2332;
+  --sidebar-primary: #1f4fd8;
+  --sidebar-primary-foreground: #ffffff;
+  --sidebar-accent: #e8eefc;
+  --sidebar-accent-foreground: #17368f;
+  --sidebar-border: #e2e8f0;
+  --sidebar-ring: #1f4fd8;
+  --notice-success-bg: #e2f7ef;
+  --notice-success-border: #78CBAE;
+  --notice-success-text: #0B7E57;
+  --notice-info-bg: #e3f2fb;
+  --notice-info-border: #72BBE1;
+  --notice-info-text: #0273AD;
+  --notice-warning-bg: #fdf1e0;
+  --notice-warning-border: #EBB473;
+  --notice-warning-text: #A75C05;
+  --notice-error-bg: #fdeaea;
+  --notice-error-border: #EC8888;
+  --notice-error-text: #D12424;
+}
+
+/* OfficeFlow — کرم کاراملی (cream, light) → OF_CREAM */
+.theme-of-cream {
+  --background: #f6efe3;
+  --foreground: #35281a;
+  --card: #fffdf8;
+  --card-foreground: #35281a;
+  --popover: #fffdf8;
+  --popover-foreground: #35281a;
+  --primary: #AB6625;
+  --primary-foreground: #ffffff;
+  --secondary: #f6e7d2;
+  --secondary-foreground: #7c4a12;
+  --muted: #f3ead9;
+  --muted-foreground: #766756;
+  --accent: #7d5bbd;
+  --accent-foreground: #FFFFFF;
+  --destructive: #B4473A;
+  --destructive-foreground: #FFFFFF;
+  --border: #e5d8c2;
+  --input: #e5d8c2;
+  --ring: #b06926;
+  --chart-1: #b06926;
+  --chart-2: #b07714;
+  --chart-3: #4e8c4a;
+  --chart-4: #7d5bbd;
+  --chart-5: #35281a;
+  --sidebar: #f3ead9;
+  --sidebar-foreground: #35281a;
+  --sidebar-primary: #AB6625;
+  --sidebar-primary-foreground: #ffffff;
+  --sidebar-accent: #f6e7d2;
+  --sidebar-accent-foreground: #7c4a12;
+  --sidebar-border: #e5d8c2;
+  --sidebar-ring: #b06926;
+  --notice-success-bg: #e6f1e2;
+  --notice-success-border: #9ABE96;
+  --notice-success-text: #437840;
+  --notice-info-bg: #e1f0f5;
+  --notice-info-border: #8AB7C6;
+  --notice-info-text: #2E748B;
+  --notice-warning-bg: #f9efd8;
+  --notice-warning-border: #D4B376;
+  --notice-warning-text: #926311;
+  --notice-error-bg: #f9e6e1;
+  --notice-error-border: #DA988E;
+  --notice-error-text: #B24639;
+}
+
+/* OfficeFlow — رزگلد (rose, light) → OF_ROSE */
+.theme-of-rose {
+  --background: #faf1ef;
+  --foreground: #33221f;
+  --card: #fffdfb;
+  --card-foreground: #33221f;
+  --popover: #fffdfb;
+  --popover-foreground: #33221f;
+  --primary: #c2504e;
+  --primary-foreground: #ffffff;
+  --secondary: #f9e9e8;
+  --secondary-foreground: #8f3432;
+  --muted: #f5e9e7;
+  --muted-foreground: #796662;
+  --accent: #7d5bbd;
+  --accent-foreground: #FFFFFF;
+  --destructive: #bb3a55;
+  --destructive-foreground: #FFFFFF;
+  --border: #ecdcd9;
+  --input: #ecdcd9;
+  --ring: #c2504e;
+  --chart-1: #c2504e;
+  --chart-2: #b07714;
+  --chart-3: #4e8c4a;
+  --chart-4: #7d5bbd;
+  --chart-5: #33221f;
+  --sidebar: #f5e9e7;
+  --sidebar-foreground: #33221f;
+  --sidebar-primary: #c2504e;
+  --sidebar-primary-foreground: #ffffff;
+  --sidebar-accent: #f9e9e8;
+  --sidebar-accent-foreground: #8f3432;
+  --sidebar-border: #ecdcd9;
+  --sidebar-ring: #c2504e;
+  --notice-success-bg: #e8f3e5;
+  --notice-success-border: #9BC098;
+  --notice-success-text: #437840;
+  --notice-info-bg: #f4e9fa;
+  --notice-info-border: #C89BDA;
+  --notice-info-text: #964AB4;
+  --notice-warning-bg: #f9efd8;
+  --notice-warning-border: #D4B376;
+  --notice-warning-text: #926311;
+  --notice-error-bg: #fbe6ea;
+  --notice-error-border: #DB90A0;
+  --notice-error-text: #bb3a55;
+}
+
+/* OfficeFlow — نعنایی (mint, light) → OF_MINT */
+.theme-of-mint {
+  --background: #eff7f2;
+  --foreground: #16281f;
+  --card: #ffffff;
+  --card-foreground: #16281f;
+  --popover: #ffffff;
+  --popover-foreground: #16281f;
+  --primary: #0C8660;
+  --primary-foreground: #ffffff;
+  --secondary: #e0f4ec;
+  --secondary-foreground: #0a5c41;
+  --muted: #f0f7f3;
+  --muted-foreground: #61756A;
+  --accent: #b07714;
+  --accent-foreground: #251904;
+  --destructive: #C14545;
+  --destructive-foreground: #FFFFFF;
+  --border: #dcece3;
+  --input: #dcece3;
+  --ring: #0d9268;
+  --chart-1: #0d9268;
+  --chart-2: #b07714;
+  --chart-3: #0d9268;
+  --chart-4: #7c5bbd;
+  --chart-5: #16281f;
+  --sidebar: #f0f7f3;
+  --sidebar-foreground: #16281f;
+  --sidebar-primary: #0C8660;
+  --sidebar-primary-foreground: #ffffff;
+  --sidebar-accent: #e0f4ec;
+  --sidebar-accent-foreground: #0a5c41;
+  --sidebar-border: #dcece3;
+  --sidebar-ring: #0d9268;
+  --notice-success-bg: #e0f4ec;
+  --notice-success-border: #76C3AA;
+  --notice-success-text: #0B7C58;
+  --notice-info-bg: #e3f2fb;
+  --notice-info-border: #72BBE1;
+  --notice-info-text: #0273AD;
+  --notice-warning-bg: #f7efdb;
+  --notice-warning-border: #D4B378;
+  --notice-warning-text: #926311;
+  --notice-error-bg: #fbe8e8;
+  --notice-error-border: #E69999;
+  --notice-error-text: #B94242;
+}
+
+/* OfficeFlow — شنی صحرا (sand, light) → OF_SAND */
+.theme-of-sand {
+  --background: #f7f1e4;
+  --foreground: #2f2814;
+  --card: #fffaf0;
+  --card-foreground: #2f2814;
+  --popover: #fffaf0;
+  --popover-foreground: #2f2814;
+  --primary: #927228;
+  --primary-foreground: #ffffff;
+  --secondary: #f5ecd6;
+  --secondary-foreground: #6f5517;
+  --muted: #f4ecdb;
+  --muted-foreground: #756A55;
+  --accent: #8a6bbd;
+  --accent-foreground: #100C16;
+  --destructive: #B5483A;
+  --destructive-foreground: #FFFFFF;
+  --border: #e8dec6;
+  --input: #e8dec6;
+  --ring: #a07d2c;
+  --chart-1: #a07d2c;
+  --chart-2: #a96f14;
+  --chart-3: #6f8c3a;
+  --chart-4: #8a6bbd;
+  --chart-5: #2f2814;
+  --sidebar: #f4ecdb;
+  --sidebar-foreground: #2f2814;
+  --sidebar-primary: #927228;
+  --sidebar-primary-foreground: #ffffff;
+  --sidebar-accent: #f5ecd6;
+  --sidebar-accent-foreground: #6f5517;
+  --sidebar-border: #e8dec6;
+  --sidebar-ring: #a07d2c;
+  --notice-success-bg: #eef3dd;
+  --notice-success-border: #AEC08C;
+  --notice-success-text: #5D7631;
+  --notice-info-bg: #e3f0f4;
+  --notice-info-border: #8AB7C6;
+  --notice-info-text: #2E748B;
+  --notice-warning-bg: #f7eedb;
+  --notice-warning-border: #D0AE78;
+  --notice-warning-text: #956212;
+  --notice-error-bg: #f9e8e3;
+  --notice-error-border: #DA9990;
+  --notice-error-text: #B34739;
+}
+
+/* OfficeFlow — تیره گرم (warm, dark) → OF_WARM */
+.theme-of-warm {
+  --background: #171210;
+  --foreground: #f4ead9;
+  --card: #211a15;
+  --card-foreground: #f4ead9;
+  --popover: #211a15;
+  --popover-foreground: #f4ead9;
+  --primary: #e8954c;
+  --primary-foreground: #2a1608;
+  --secondary: #3a2716;
+  --secondary-foreground: #ffd9ae;
+  --muted: #2b221b;
+  --muted-foreground: #ab987f;
+  --accent: #c792ea;
+  --accent-foreground: #493555;
+  --destructive: #ef7057;
+  --destructive-foreground: #1D0D0A;
+  --border: #3b2e23;
+  --input: #3b2e23;
+  --ring: #e8954c;
+  --chart-1: #e8954c;
+  --chart-2: #f5b23c;
+  --chart-3: #8fc98b;
+  --chart-4: #c792ea;
+  --chart-5: #f4ead9;
+  --sidebar: #2b221b;
+  --sidebar-foreground: #f4ead9;
+  --sidebar-primary: #e8954c;
+  --sidebar-primary-foreground: #2a1608;
+  --sidebar-accent: #3a2716;
+  --sidebar-accent-foreground: #ffd9ae;
+  --sidebar-border: #3b2e23;
+  --sidebar-ring: #e8954c;
+  --notice-success-bg: #24321e;
+  --notice-success-border: #628A5D;
+  --notice-success-text: #8fc98b;
+  --notice-info-bg: #14302a;
+  --notice-info-border: #3A7F71;
+  --notice-info-text: #56b8a5;
+  --notice-warning-bg: #382a0e;
+  --notice-warning-border: #A67929;
+  --notice-warning-text: #f5b23c;
+  --notice-error-bg: #3c1c13;
+  --notice-error-border: #A44D3A;
+  --notice-error-text: #ef7057;
+}
+
+/* OfficeFlow — تیره آبی (dark, dark) → OF_DARK */
+.theme-of-dark {
+  --background: #0f1420;
+  --foreground: #e6ebf5;
+  --card: #171e2e;
+  --card-foreground: #e6ebf5;
+  --popover: #171e2e;
+  --popover-foreground: #e6ebf5;
+  --primary: #5b8cff;
+  --primary-foreground: #0b1226;
+  --secondary: #1c2b52;
+  --secondary-foreground: #b9ccff;
+  --muted: #1d2537;
+  --muted-foreground: #8b95a8;
+  --accent: #f59e0b;
+  --accent-foreground: #5E3D05;
+  --destructive: #F15757;
+  --destructive-foreground: #1D0808;
+  --border: #26304a;
+  --input: #26304a;
+  --ring: #5b8cff;
+  --chart-1: #5b8cff;
+  --chart-2: #f59e0b;
+  --chart-3: #2fbf8f;
+  --chart-4: #a78bfa;
+  --chart-5: #e6ebf5;
+  --sidebar: #1d2537;
+  --sidebar-foreground: #e6ebf5;
+  --sidebar-primary: #5b8cff;
+  --sidebar-primary-foreground: #0b1226;
+  --sidebar-accent: #1c2b52;
+  --sidebar-accent-foreground: #b9ccff;
+  --sidebar-border: #26304a;
+  --sidebar-ring: #5b8cff;
+  --notice-success-bg: #12301f;
+  --notice-success-border: #238360;
+  --notice-success-text: #2fbf8f;
+  --notice-info-bg: #0c2a3a;
+  --notice-info-border: #267FA8;
+  --notice-info-text: #38bdf8;
+  --notice-warning-bg: #33250a;
+  --notice-warning-border: #A46B0B;
+  --notice-warning-text: #f59e0b;
+  --notice-error-bg: #3a1414;
+  --notice-error-border: #A33030;
+  --notice-error-text: #F15757;
+}
+
+/* OfficeFlow — شب بنفش (night, dark) → OF_NIGHT */
+.theme-of-night {
+  --background: #131020;
+  --foreground: #ede8fa;
+  --card: #1b1630;
+  --card-foreground: #ede8fa;
+  --popover: #1b1630;
+  --popover-foreground: #ede8fa;
+  --primary: #a48bff;
+  --primary-foreground: #170f2e;
+  --secondary: #282046;
+  --secondary-foreground: #d4c8ff;
+  --muted: #231c3e;
+  --muted-foreground: #928ab4;
+  --accent: #5cc8ff;
+  --accent-foreground: #255168;
+  --destructive: #ff6b7d;
+  --destructive-foreground: #1F0D0F;
+  --border: #2e2650;
+  --input: #2e2650;
+  --ring: #a48bff;
+  --chart-1: #a48bff;
+  --chart-2: #ffb454;
+  --chart-3: #5cd6a4;
+  --chart-4: #c39bff;
+  --chart-5: #ede8fa;
+  --sidebar: #231c3e;
+  --sidebar-foreground: #ede8fa;
+  --sidebar-primary: #a48bff;
+  --sidebar-primary-foreground: #170f2e;
+  --sidebar-accent: #282046;
+  --sidebar-accent-foreground: #d4c8ff;
+  --sidebar-border: #2e2650;
+  --sidebar-ring: #a48bff;
+  --notice-success-bg: #153428;
+  --notice-success-border: #3E9270;
+  --notice-success-text: #5cd6a4;
+  --notice-info-bg: #12293a;
+  --notice-info-border: #3D85AC;
+  --notice-info-text: #5cc8ff;
+  --notice-warning-bg: #372a10;
+  --notice-warning-border: #AB7A37;
+  --notice-warning-text: #ffb454;
+  --notice-error-bg: #3a1620;
+  --notice-error-border: #AC4756;
+  --notice-error-text: #ff6b7d;
+}
+
+/* OfficeFlow — جنگل سبز (forest, dark) → OF_FOREST */
+.theme-of-forest {
+  --background: #0d1410;
+  --foreground: #e4f2e9;
+  --card: #14201a;
+  --card-foreground: #e4f2e9;
+  --popover: #14201a;
+  --popover-foreground: #e4f2e9;
+  --primary: #4ade80;
+  --primary-foreground: #08130c;
+  --secondary: #173423;
+  --secondary-foreground: #b6f0cc;
+  --muted: #1a2921;
+  --muted-foreground: #8aa394;
+  --accent: #fbbf24;
+  --accent-foreground: #69500F;
+  --destructive: #f87171;
+  --destructive-foreground: #1E0E0E;
+  --border: #23382c;
+  --input: #23382c;
+  --ring: #4ade80;
+  --chart-1: #4ade80;
+  --chart-2: #fbbf24;
+  --chart-3: #4ade80;
+  --chart-4: #c084fc;
+  --chart-5: #e4f2e9;
+  --sidebar: #1a2921;
+  --sidebar-foreground: #e4f2e9;
+  --sidebar-primary: #4ade80;
+  --sidebar-primary-foreground: #08130c;
+  --sidebar-accent: #173423;
+  --sidebar-accent-foreground: #b6f0cc;
+  --sidebar-border: #23382c;
+  --sidebar-ring: #4ade80;
+  --notice-success-bg: #14301f;
+  --notice-success-border: #339557;
+  --notice-success-text: #4ade80;
+  --notice-info-bg: #0e2f2b;
+  --notice-info-border: #208F81;
+  --notice-info-text: #2dd4bf;
+  --notice-warning-bg: #332708;
+  --notice-warning-border: #A77F18;
+  --notice-warning-text: #fbbf24;
+  --notice-error-bg: #381515;
+  --notice-error-border: #A74A4A;
+  --notice-error-text: #f87171;
+}
+
+/* OfficeFlow — اقیانوس (ocean, dark) → OF_OCEAN */
+.theme-of-ocean {
+  --background: #08131c;
+  --foreground: #e2f1fa;
+  --card: #0f1f2c;
+  --card-foreground: #e2f1fa;
+  --popover: #0f1f2c;
+  --popover-foreground: #e2f1fa;
+  --primary: #38c8f0;
+  --primary-foreground: #06131f;
+  --secondary: #0e3444;
+  --secondary-foreground: #b5ecff;
+  --muted: #152938;
+  --muted-foreground: #7f9cae;
+  --accent: #a78bfa;
+  --accent-foreground: #382F54;
+  --destructive: #fb7185;
+  --destructive-foreground: #1E0E10;
+  --border: #1d3a4d;
+  --input: #1d3a4d;
+  --ring: #38c8f0;
+  --chart-1: #38c8f0;
+  --chart-2: #fbbf24;
+  --chart-3: #34d399;
+  --chart-4: #a78bfa;
+  --chart-5: #e2f1fa;
+  --sidebar: #152938;
+  --sidebar-foreground: #e2f1fa;
+  --sidebar-primary: #38c8f0;
+  --sidebar-primary-foreground: #06131f;
+  --sidebar-accent: #0e3444;
+  --sidebar-accent-foreground: #b5ecff;
+  --sidebar-border: #1d3a4d;
+  --sidebar-ring: #38c8f0;
+  --notice-success-bg: #0d3226;
+  --notice-success-border: #248F69;
+  --notice-success-text: #34d399;
+  --notice-info-bg: #0c2a3a;
+  --notice-info-border: #267FA8;
+  --notice-info-text: #38bdf8;
+  --notice-warning-bg: #332708;
+  --notice-warning-border: #A77F18;
+  --notice-warning-text: #fbbf24;
+  --notice-error-bg: #3a1420;
+  --notice-error-border: #AA4A5B;
+  --notice-error-text: #fb7185;
+}
+
+/* OfficeFlow — شکلاتی (mocha, dark) → OF_MOCHA */
+.theme-of-mocha {
+  --background: #171010;
+  --foreground: #f6e7ea;
+  --card: #221619;
+  --card-foreground: #f6e7ea;
+  --popover: #221619;
+  --popover-foreground: #f6e7ea;
+  --primary: #e58ea0;
+  --primary-foreground: #1f0d12;
+  --secondary: #3b1f28;
+  --secondary-foreground: #ffd3dd;
+  --muted: #2c1d21;
+  --muted-foreground: #ab8f95;
+  --accent: #6fb3d8;
+  --accent-foreground: #294350;
+  --destructive: #ef7057;
+  --destructive-foreground: #1D0D0A;
+  --border: #3f262d;
+  --input: #3f262d;
+  --ring: #e58ea0;
+  --chart-1: #e58ea0;
+  --chart-2: #f5b23c;
+  --chart-3: #9fca8b;
+  --chart-4: #c792ea;
+  --chart-5: #f6e7ea;
+  --sidebar: #2c1d21;
+  --sidebar-foreground: #f6e7ea;
+  --sidebar-primary: #e58ea0;
+  --sidebar-primary-foreground: #1f0d12;
+  --sidebar-accent: #3b1f28;
+  --sidebar-accent-foreground: #ffd3dd;
+  --sidebar-border: #3f262d;
+  --sidebar-ring: #e58ea0;
+  --notice-success-bg: #24321e;
+  --notice-success-border: #6B8A5D;
+  --notice-success-text: #9fca8b;
+  --notice-info-bg: #12303d;
+  --notice-info-border: #487C97;
+  --notice-info-text: #6fb3d8;
+  --notice-warning-bg: #382a0e;
+  --notice-warning-border: #A67929;
+  --notice-warning-text: #f5b23c;
+  --notice-error-bg: #3c1c13;
+  --notice-error-border: #A44D3A;
+  --notice-error-text: #ef7057;
+}
+
+/* OfficeFlow — نئون سایبری (neon, dark) → OF_NEON */
+.theme-of-neon {
+  --background: #08090f;
+  --foreground: #e8ecf5;
+  --card: #0f111c;
+  --card-foreground: #e8ecf5;
+  --popover: #0f111c;
+  --popover-foreground: #e8ecf5;
+  --primary: #00e5a0;
+  --primary-foreground: #04120c;
+  --secondary: #0c2f24;
+  --secondary-foreground: #9df5d6;
+  --muted: #151827;
+  --muted-foreground: #7b8794;
+  --accent: #b388ff;
+  --accent-foreground: #3D2E57;
+  --destructive: #ff4d6d;
+  --destructive-foreground: #1F090D;
+  --border: #232841;
+  --input: #232841;
+  --ring: #00e5a0;
+  --chart-1: #00e5a0;
+  --chart-2: #ffd60a;
+  --chart-3: #00e5a0;
+  --chart-4: #b388ff;
+  --chart-5: #e8ecf5;
+  --sidebar: #151827;
+  --sidebar-foreground: #e8ecf5;
+  --sidebar-primary: #00e5a0;
+  --sidebar-primary-foreground: #04120c;
+  --sidebar-accent: #0c2f24;
+  --sidebar-accent-foreground: #9df5d6;
+  --sidebar-border: #232841;
+  --sidebar-ring: #00e5a0;
+  --notice-success-bg: #0c2f24;
+  --notice-success-border: #05996C;
+  --notice-success-text: #00e5a0;
+  --notice-info-bg: #062a33;
+  --notice-info-border: #038DA9;
+  --notice-info-text: #00d4ff;
+  --notice-warning-bg: #332c05;
+  --notice-warning-border: #A98F08;
+  --notice-warning-text: #ffd60a;
+  --notice-error-bg: #3a0d16;
+  --notice-error-border: #AC3248;
+  --notice-error-text: #ff4d6d;
+}
+
 @layer base {
   * {
     @apply border-border outline-ring/50;

@@ -59,7 +59,7 @@ model User {
 model UserSettings {
   id                   String    @id @default(cuid())
   userId               String    @unique
-  theme                String    @default("DARK") // DARK default since the dark-first decision (2026-12-04); SYSTEM | LIGHT | DARK | OCEAN | FOREST | SUNSET | SEPIA | MIDNIGHT | AURORA
+  theme                String    @default("DARK") // DARK default since the dark-first decision (2026-12-04); SYSTEM | LIGHT | DARK | OCEAN | FOREST | SUNSET | SEPIA | MIDNIGHT | AURORA | OF_LIGHT..OF_NEON (OfficeFlow pack, decision #42)
   timezone             String    @default("Asia/Tehran")
   dailyCapacityMinutes Int       @default(180)
   currency             String    @default("IRR")

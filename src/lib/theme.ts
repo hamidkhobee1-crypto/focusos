@@ -37,9 +37,25 @@ export const THEME_VALUES = [
   "SEPIA",
   "MIDNIGHT",
   "AURORA",
+  // OfficeFlow pack (decision #42) — 12 palettes, 5 light + 7 dark.
+  "OF_LIGHT",
+  "OF_CREAM",
+  "OF_ROSE",
+  "OF_MINT",
+  "OF_SAND",
+  "OF_WARM",
+  "OF_DARK",
+  "OF_NIGHT",
+  "OF_FOREST",
+  "OF_OCEAN",
+  "OF_MOCHA",
+  "OF_NEON",
 ] as const;
 
 export type ThemeValue = (typeof THEME_VALUES)[number];
+
+/** Which visual family a preset belongs to (picker grouping, decision #42). */
+export type ThemeFamily = "focusos" | "officeflow";
 
 export interface ThemePreset {
   value: ThemeValue;
@@ -49,6 +65,8 @@ export interface ThemePreset {
   description: string;
   /** "system" resolves through prefers-color-scheme; others are fixed. */
   kind: "system" | "light" | "dark";
+  /** Picker grouping: the curated FocusOS set vs the OfficeFlow pack. */
+  family: ThemeFamily;
   /** CSS class applied to <html>; null for SYSTEM (managed by media query). */
   cssClass: string | null;
   /** Mini-preview colors [page background, primary, accent] for the picker. */
@@ -61,6 +79,7 @@ export const THEME_PRESETS: readonly ThemePreset[] = [
     label: "سیستم",
     description: "هماهنگ با حالت دستگاه",
     kind: "system",
+    family: "focusos",
     cssClass: null,
     swatch: ["#F1F2EF", "#688B78", "#C69B64"],
   },
@@ -69,6 +88,7 @@ export const THEME_PRESETS: readonly ThemePreset[] = [
     label: "روشن",
     description: "سبز مریم‌گلی روشن",
     kind: "light",
+    family: "focusos",
     cssClass: null,
     swatch: ["#F1F2EF", "#688B78", "#C69B64"],
   },
@@ -77,6 +97,7 @@ export const THEME_PRESETS: readonly ThemePreset[] = [
     label: "تاریک",
     description: "پیش‌فرض؛ سبز تیرهٔ کم‌خیرگی",
     kind: "dark",
+    family: "focusos",
     cssClass: null,
     swatch: ["#171C1B", "#7FA893", "#D0A877"],
   },
@@ -85,6 +106,7 @@ export const THEME_PRESETS: readonly ThemePreset[] = [
     label: "اقیانوس",
     description: "آبی آرام و شفاف",
     kind: "light",
+    family: "focusos",
     cssClass: "theme-ocean",
     swatch: ["#EEF4F8", "#23698F", "#E76F51"],
   },
@@ -93,6 +115,7 @@ export const THEME_PRESETS: readonly ThemePreset[] = [
     label: "جنگل",
     description: "سبز عمیق طبیعت",
     kind: "light",
+    family: "focusos",
     cssClass: "theme-forest",
     swatch: ["#F1F5EE", "#3F6B44", "#C97B3D"],
   },
@@ -101,6 +124,7 @@ export const THEME_PRESETS: readonly ThemePreset[] = [
     label: "غروب",
     description: "گرمای نارنجی خاک‌رس",
     kind: "light",
+    family: "focusos",
     cssClass: "theme-sunset",
     swatch: ["#FAF2EA", "#C25E3A", "#2F6F6A"],
   },
@@ -109,6 +133,7 @@ export const THEME_PRESETS: readonly ThemePreset[] = [
     label: "کاغذی",
     description: "حالت مطالعه‌ی خوش‌خوان",
     kind: "light",
+    family: "focusos",
     cssClass: "theme-sepia",
     swatch: ["#F6F0E4", "#7C5B33", "#50775A"],
   },
@@ -117,6 +142,7 @@ export const THEME_PRESETS: readonly ThemePreset[] = [
     label: "نیمه‌شب",
     description: "سرمه‌ای عمیق با طلایی",
     kind: "dark",
+    family: "focusos",
     cssClass: "theme-midnight",
     swatch: ["#0B1220", "#6D9BEA", "#E8B45A"],
   },
@@ -125,8 +151,118 @@ export const THEME_PRESETS: readonly ThemePreset[] = [
     label: "شفق",
     description: "بنفش شبانه با نعنایی",
     kind: "dark",
+    family: "focusos",
     cssClass: "theme-aurora",
     swatch: ["#0E1222", "#8F7FF0", "#3FD9A6"],
+  },
+  // ── OfficeFlow pack (decision #42) — 12 palettes, 5 light + 7 dark. ──
+  {
+    value: "OF_LIGHT",
+    label: "روشن سرد",
+    description: "آبی کلاسیک روی زمینهٔ روشن",
+    kind: "light",
+    family: "officeflow",
+    cssClass: "theme-of-light",
+    swatch: ["#f4f6fb", "#1f4fd8", "#d97706"] as const,
+  },
+  {
+    value: "OF_CREAM",
+    label: "کرم کاراملی",
+    description: "گرمای کرم با قهوه‌ای ملایم",
+    kind: "light",
+    family: "officeflow",
+    cssClass: "theme-of-cream",
+    swatch: ["#f6efe3", "#b06926", "#7d5bbd"] as const,
+  },
+  {
+    value: "OF_ROSE",
+    label: "رزگلد",
+    description: "رزگلد مدرن و آرام",
+    kind: "light",
+    family: "officeflow",
+    cssClass: "theme-of-rose",
+    swatch: ["#faf1ef", "#c2504e", "#7d5bbd"] as const,
+  },
+  {
+    value: "OF_MINT",
+    label: "نعنایی",
+    description: "سبز نعنایی تازه و شاداب",
+    kind: "light",
+    family: "officeflow",
+    cssClass: "theme-of-mint",
+    swatch: ["#eff7f2", "#0d9268", "#b07714"] as const,
+  },
+  {
+    value: "OF_SAND",
+    label: "شنی صحرا",
+    description: "طلایی شنی گرم و خوش‌خوان",
+    kind: "light",
+    family: "officeflow",
+    cssClass: "theme-of-sand",
+    swatch: ["#f7f1e4", "#a07d2c", "#8a6bbd"] as const,
+  },
+  {
+    value: "OF_WARM",
+    label: "تیره گرم",
+    description: "تیرهٔ خوش‌رنگ با نارنجی گرم",
+    kind: "dark",
+    family: "officeflow",
+    cssClass: "theme-of-warm",
+    swatch: ["#171210", "#e8954c", "#c792ea"] as const,
+  },
+  {
+    value: "OF_DARK",
+    label: "تیره آبی",
+    description: "تیرهٔ کم‌خیرگی با آبی روشن",
+    kind: "dark",
+    family: "officeflow",
+    cssClass: "theme-of-dark",
+    swatch: ["#0f1420", "#5b8cff", "#f59e0b"] as const,
+  },
+  {
+    value: "OF_NIGHT",
+    label: "شب بنفش",
+    description: "بنفش شبانهٔ عمیق",
+    kind: "dark",
+    family: "officeflow",
+    cssClass: "theme-of-night",
+    swatch: ["#131020", "#a48bff", "#5cc8ff"] as const,
+  },
+  {
+    value: "OF_FOREST",
+    label: "جنگل سبز",
+    description: "سبز جنگل روی زمینهٔ تیره",
+    kind: "dark",
+    family: "officeflow",
+    cssClass: "theme-of-forest",
+    swatch: ["#0d1410", "#4ade80", "#fbbf24"] as const,
+  },
+  {
+    value: "OF_OCEAN",
+    label: "اقیانوس",
+    description: "فیروزه‌ای عمیق اقیانوس",
+    kind: "dark",
+    family: "officeflow",
+    cssClass: "theme-of-ocean",
+    swatch: ["#08131c", "#38c8f0", "#a78bfa"] as const,
+  },
+  {
+    value: "OF_MOCHA",
+    label: "شکلاتی",
+    description: "شکلاتی با رز ملایم",
+    kind: "dark",
+    family: "officeflow",
+    cssClass: "theme-of-mocha",
+    swatch: ["#171010", "#e58ea0", "#6fb3d8"] as const,
+  },
+  {
+    value: "OF_NEON",
+    label: "نئون سایبری",
+    description: "نئون سبز روی مشکی براق",
+    kind: "dark",
+    family: "officeflow",
+    cssClass: "theme-of-neon",
+    swatch: ["#08090f", "#00e5a0", "#b388ff"] as const,
   },
 ] as const;
 
@@ -138,6 +274,26 @@ export function getThemePreset(value: string | null | undefined): ThemePreset | 
 
 export function isThemeValue(value: string | null | undefined): value is ThemeValue {
   return PRESET_BY_VALUE.has(value as ThemeValue);
+}
+
+/** Picker grouping metadata (decision #42) — key order defines render order. */
+export const THEME_FAMILY_META = {
+  focusos: {
+    label: "تم‌های FocusOS",
+    hint: "پالت‌های منتخب اصلی محصول",
+  },
+  officeflow: {
+    label: "بستهٔ تم OfficeFlow",
+    hint: "۱۲ پالت حرفه‌ای؛ ۵ روشن و ۷ تیره",
+  },
+} as const satisfies Record<ThemeFamily, { label: string; hint: string }>;
+
+/** Render order of the theme families in the picker. */
+export const THEME_FAMILY_ORDER: readonly ThemeFamily[] = ["focusos", "officeflow"];
+
+/** All presets of one family, in catalog order. */
+export function presetsOfFamily(family: ThemeFamily): ThemePreset[] {
+  return THEME_PRESETS.filter((p) => p.family === family);
 }
 
 /** Where Sonner / charts should read their light/dark behavior from. */
@@ -177,7 +333,7 @@ export const THEME_STORAGE_KEY = "focusos.theme";
  */
 export const THEME_BOOT_SCRIPT = `(function(){try{
 var t=localStorage.getItem("${THEME_STORAGE_KEY}")||"${DEFAULT_THEME}";
-var m={LIGHT:[],DARK:["dark","theme-dark"],OCEAN:["theme-ocean"],FOREST:["theme-forest"],SUNSET:["theme-sunset"],SEPIA:["theme-sepia"],MIDNIGHT:["dark","theme-dark","theme-midnight"],AURORA:["dark","theme-dark","theme-aurora"]};
+var m={LIGHT:[],DARK:["dark","theme-dark"],OCEAN:["theme-ocean"],FOREST:["theme-forest"],SUNSET:["theme-sunset"],SEPIA:["theme-sepia"],MIDNIGHT:["dark","theme-dark","theme-midnight"],AURORA:["dark","theme-dark","theme-aurora"],OF_LIGHT:["theme-of-light"],OF_CREAM:["theme-of-cream"],OF_ROSE:["theme-of-rose"],OF_MINT:["theme-of-mint"],OF_SAND:["theme-of-sand"],OF_WARM:["dark","theme-dark","theme-of-warm"],OF_DARK:["dark","theme-dark","theme-of-dark"],OF_NIGHT:["dark","theme-dark","theme-of-night"],OF_FOREST:["dark","theme-dark","theme-of-forest"],OF_OCEAN:["dark","theme-dark","theme-of-ocean"],OF_MOCHA:["dark","theme-dark","theme-of-mocha"],OF_NEON:["dark","theme-dark","theme-of-neon"]};
 var c=m[t]||((window.matchMedia&&window.matchMedia("(prefers-color-scheme: dark)").matches)?["dark","theme-dark"]:[]);
 document.documentElement.className=c.join(" ");
 }catch(e){}})();`;

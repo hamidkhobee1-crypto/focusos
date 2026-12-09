@@ -4,6 +4,8 @@ import { describe, expect, it } from "vitest";
 import {
   DEFAULT_THEME,
   DARK_FAMILY_CLASS,
+  THEME_FAMILY_META,
+  THEME_FAMILY_ORDER,
   THEME_PRESETS,
   THEME_VALUES,
   THEME_BOOT_SCRIPT,
@@ -11,6 +13,7 @@ import {
   getThemePreset,
   htmlClassesFor,
   isThemeValue,
+  presetsOfFamily,
   resolveBase,
 } from "@/lib/theme";
 import { settingsUpdateSchema } from "@/lib/validation/schemas";
@@ -27,6 +30,18 @@ describe("theme presets", () => {
       "SEPIA",
       "MIDNIGHT",
       "AURORA",
+      "OF_LIGHT",
+      "OF_CREAM",
+      "OF_ROSE",
+      "OF_MINT",
+      "OF_SAND",
+      "OF_WARM",
+      "OF_DARK",
+      "OF_NIGHT",
+      "OF_FOREST",
+      "OF_OCEAN",
+      "OF_MOCHA",
+      "OF_NEON",
     ]);
     expect(THEME_VALUES).toHaveLength(THEME_PRESETS.length);
   });
@@ -57,7 +72,7 @@ describe("theme presets", () => {
     const classes = THEME_PRESETS.filter((p) => p.cssClass).map((p) => p.cssClass);
     expect(new Set(classes).size).toBe(classes.length);
     for (const p of THEME_PRESETS) {
-      if (p.cssClass) expect(p.cssClass).toMatch(/^theme-[a-z]+$/);
+      if (p.cssClass) expect(p.cssClass).toMatch(/^theme-[a-z][a-z-]*$/);
     }
     // The base DARK palette has no custom class — it resolves via `.dark` itself.
     expect(getThemePreset("DARK")?.cssClass).toBeNull();
@@ -79,6 +94,78 @@ describe("theme presets", () => {
     for (const p of THEME_PRESETS) {
       if (p.kind === "light") expect(resolveBase(p.value, true)).toBe("light");
       if (p.kind === "dark") expect(resolveBase(p.value, false)).toBe("dark");
+    }
+  });
+});
+
+/**
+ * OfficeFlow pack contract (decision #42): 12 generated palettes, 5 light +
+ * 7 dark, grouped separately in the picker and present in the boot script.
+ */
+describe("officeflow pack (decision #42)", () => {
+  const OF_VALUES = [
+    "OF_LIGHT",
+    "OF_CREAM",
+    "OF_ROSE",
+    "OF_MINT",
+    "OF_SAND",
+    "OF_WARM",
+    "OF_DARK",
+    "OF_NIGHT",
+    "OF_FOREST",
+    "OF_OCEAN",
+    "OF_MOCHA",
+    "OF_NEON",
+  ] as const;
+
+  it("contains exactly the 12 pack palettes in the officeflow family", () => {
+    const of = presetsOfFamily("officeflow");
+    expect(of.map((p) => p.value)).toEqual(OF_VALUES);
+    expect(of.every((p) => p.family === "officeflow")).toBe(true);
+    expect(of.filter((p) => p.kind === "light")).toHaveLength(5);
+    expect(of.filter((p) => p.kind === "dark")).toHaveLength(7);
+    // The curated set is untouched: 9 presets, all focusos-family.
+    expect(presetsOfFamily("focusos")).toHaveLength(9);
+    expect(THEME_FAMILY_ORDER).toEqual(["focusos", "officeflow"]);
+    for (const f of THEME_FAMILY_ORDER) {
+      expect(THEME_FAMILY_META[f].label.trim()).not.toBe("");
+      expect(THEME_FAMILY_META[f].hint.trim()).not.toBe("");
+    }
+  });
+
+  it("gives every dark OF palette the dark + theme-dark + its own class", () => {
+    for (const v of OF_VALUES) {
+      const p = getThemePreset(v)!;
+      const classes = htmlClassesFor(v, false);
+      if (p.kind === "dark") {
+        expect(classes).toEqual(["dark", DARK_FAMILY_CLASS, p.cssClass!]);
+      } else {
+        expect(classes).toEqual([p.cssClass!]);
+      }
+      expect(THEME_BOOT_SCRIPT).toContain(`${v}:`);
+      expect(THEME_BOOT_SCRIPT).toContain(p.cssClass!);
+    }
+  });
+
+  it("defines every .theme-of-* palette block with the full token set in globals.css", () => {
+    const PROJECT_ROOT = path.resolve(__dirname, "..", "..");
+    const css = readFileSync(path.join(PROJECT_ROOT, "src/app/globals.css"), "utf8");
+    const kinds = ["success", "info", "warning", "error"];
+    for (const v of OF_VALUES) {
+      const cls = getThemePreset(v)!.cssClass!;
+      const m = css.match(new RegExp(`\\.${cls}\\s*\\{([\\s\\S]*?)\\}`));
+      expect(m, cls).toBeTruthy();
+      for (const token of [
+        "--background", "--foreground", "--card", "--primary",
+        "--accent", "--destructive", "--ring", "--chart-1",
+        "--sidebar", "--input",
+      ]) {
+        expect(m![1]).toContain(`${token}:`);
+      }
+      for (const kind of kinds) {
+        expect(m![1]).toContain(`--notice-${kind}-bg:`);
+        expect(m![1]).toContain(`--notice-${kind}-text:`);
+      }
     }
   });
 });
@@ -172,7 +259,7 @@ describe("theme-dark family class contract", () => {
     const kinds = ["success", "info", "warning", "error"];
     const props = ["bg", "border", "text"];
     const blocks = [":root", ...[...css.matchAll(/(\.dark,\s*\.theme-dark|\.theme-[\w-]+)\s*\{/g)].map((m) => m[1])];
-    expect(blocks).toHaveLength(8);
+    expect(blocks).toHaveLength(20);
     for (const block of blocks) {
       const escaped = block === ":root" ? ":root" : block.replace(".", "\\."); 
       const m = css.match(new RegExp(`${escaped}\\s*\\{([\\s\\S]*?)\\}`));

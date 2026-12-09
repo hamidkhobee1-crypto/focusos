@@ -378,7 +378,29 @@ export const evidenceCreateSchema = z.object({
 export const settingsUpdateSchema = z.object({
   name: z.string().trim().min(1).max(80).optional(),
   theme: z
-    .enum(["SYSTEM", "LIGHT", "DARK", "OCEAN", "FOREST", "SUNSET", "SEPIA", "MIDNIGHT", "AURORA"])
+    .enum([
+      "SYSTEM",
+      "LIGHT",
+      "DARK",
+      "OCEAN",
+      "FOREST",
+      "SUNSET",
+      "SEPIA",
+      "MIDNIGHT",
+      "AURORA",
+      "OF_LIGHT",
+      "OF_CREAM",
+      "OF_ROSE",
+      "OF_MINT",
+      "OF_SAND",
+      "OF_WARM",
+      "OF_DARK",
+      "OF_NIGHT",
+      "OF_FOREST",
+      "OF_OCEAN",
+      "OF_MOCHA",
+      "OF_NEON",
+    ])
     .optional(),
   timezone: z
     .string()

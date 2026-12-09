@@ -39,9 +39,10 @@ function tokens(block: string): Record<string, string> {
   return Object.fromEntries([...m[1].matchAll(/--([\w-]+):\s*(#[0-9A-Fa-f]{6})/g)].map(([, k, v]) => [k, v]));
 }
 
-// 8 CSS blocks = :root (implicit LIGHT + SYSTEM-light base) + the grouped dark
-// base (`.dark, .theme-dark`) + 6 curated classes; LIGHT/DARK presets
-// intentionally have no dedicated class (decision #13).
+// 20 CSS blocks = :root (implicit LIGHT + SYSTEM-light base) + the grouped
+// dark base (`.dark, .theme-dark`) + 6 curated classes + 12 OfficeFlow pack
+// classes (decision #42); LIGHT/DARK presets intentionally have no dedicated
+// class (decision #13).
 
 const BLOCKS = [
   ":root",
@@ -73,7 +74,14 @@ describe("palette contrast contract (WCAG 2.1 AA)", () => {
     expect(BLOCKS).toContain(".dark, .theme-dark");
     expect(BLOCKS).toContain(".theme-midnight");
     expect(BLOCKS).toContain(".theme-aurora");
-    expect(BLOCKS).toHaveLength(8);
+    // OfficeFlow pack (decision #42) — all 12 present.
+    for (const id of [
+      "light", "cream", "rose", "mint", "sand", "warm",
+      "dark", "night", "forest", "ocean", "mocha", "neon",
+    ]) {
+      expect(BLOCKS).toContain(`.theme-of-${id}`);
+    }
+    expect(BLOCKS).toHaveLength(20);
   });
 
   for (const block of BLOCKS) {
