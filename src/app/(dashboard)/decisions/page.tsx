@@ -329,7 +329,7 @@ export default function DecisionsPage() {
 
       {/* Create dialog */}
       <Dialog open={formOpen} onOpenChange={setFormOpen}>
-        <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-lg">
+        <DialogContent className="max-h-[90vh] overflow-x-hidden overflow-y-auto sm:max-w-lg">
           <DialogHeader>
             <DialogTitle className="flex flex-wrap items-center gap-2">
               ثبت تصمیم جدید

@@ -238,6 +238,19 @@ export default function IdeasPage() {
   const [intakeSourceUrls, setIntakeSourceUrls] = React.useState<Record<string, string>>({});
   const [intakeSaving, setIntakeSaving] = React.useState(false);
 
+  // Deep-link support (decision #41): /ideas?q=<عنوان> — the command palette
+  // lands the user directly on a filtered list. Client-only read keeps the
+  // page statically renderable (no useSearchParams bailout).
+  React.useEffect(() => {
+    try {
+      const qParam = new URLSearchParams(window.location.search).get("q");
+      if (qParam?.trim()) setSearchInput(qParam.trim());
+    } catch {
+      // URL parsing unavailable — ignore.
+    }
+     
+  }, []);
+
   // Track the filters the last fetch used: a filter change always means page 1
   // IN THE SAME request (decision #37). The old reset-effect fired a
   // stale-page fetch and then a page-1 fetch — two round-trips per keystroke.
@@ -958,7 +971,7 @@ export default function IdeasPage() {
 
       {/* Smart Intake: one sentence → review → save with provenance */}
       <Dialog open={intakeOpen} onOpenChange={setIntakeOpen}>
-        <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-2xl">
+        <DialogContent className="max-h-[90vh] overflow-x-hidden overflow-y-auto sm:max-w-2xl">
           <DialogHeader>
             <DialogTitle>دریافت هوشمند ایده</DialogTitle>
             <DialogDescription>
@@ -1164,7 +1177,7 @@ export default function IdeasPage() {
 
       {/* Merge flow: similar ideas list + explicit confirmation */}
       <Dialog open={similarOpen} onOpenChange={setSimilarOpen}>
-        <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-lg">
+        <DialogContent className="max-h-[90vh] overflow-x-hidden overflow-y-auto sm:max-w-lg">
           <DialogHeader>
             <DialogTitle>ایده‌های مشابه</DialogTitle>
             <DialogDescription>
@@ -1235,7 +1248,7 @@ export default function IdeasPage() {
           }
         }}
       >
-        <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-lg">
+        <DialogContent className="max-h-[90vh] overflow-x-hidden overflow-y-auto sm:max-w-lg">
           <DialogHeader>
             <DialogTitle>ادغام دو ایده</DialogTitle>
             <DialogDescription>
@@ -1347,7 +1360,7 @@ export default function IdeasPage() {
                 ) : (
                   <GitMerge className="size-4" aria-hidden="true" />
                 )}
-                ادغام و آرشیو «{mergeTarget?.absorbTitle}»
+                ادغام و آرشیو
               </Button>
             </div>
           </DialogFooter>
@@ -1356,7 +1369,7 @@ export default function IdeasPage() {
 
       {/* دوگانه‌یاب — whole-backlog duplicate pairs */}
       <Dialog open={dupOpen} onOpenChange={setDupOpen}>
-        <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-lg">
+        <DialogContent className="max-h-[90vh] overflow-x-hidden overflow-y-auto sm:max-w-lg">
           <DialogHeader>
             <DialogTitle className="flex items-center gap-2">
               <GitCompare className="size-4 text-primary" aria-hidden="true" />
@@ -1418,7 +1431,7 @@ export default function IdeasPage() {
 
       {/* Create / edit dialog */}
       <Dialog open={formOpen} onOpenChange={setFormOpen}>
-        <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-2xl">
+        <DialogContent className="max-h-[90vh] overflow-x-hidden overflow-y-auto sm:max-w-2xl">
           <DialogHeader>
             <DialogTitle>{editingId ? "ویرایش ایده" : "ثبت ایده جدید"}</DialogTitle>
             <DialogDescription className="flex flex-wrap items-center gap-x-2 gap-y-1">

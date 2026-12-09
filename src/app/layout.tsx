@@ -23,12 +23,23 @@ export const metadata: Metadata = {
   title: "FocusOS — از ایده تا نتیجه واقعی",
   description:
     "سیستم مدیریت اجرای شخصی: از ثبت ایده تا اجرای واقعی و نتیجه‌ی قابل اندازه‌گیری",
-  icons: { icon: "/icon.svg" },
+  icons: {
+    icon: [
+      { url: "/icon.svg", type: "image/svg+xml" },
+      { url: "/icon-64.png", sizes: "64x64", type: "image/png" },
+    ],
+    apple: "/icon-192.png",
+  },
+  // Installable app (decision #41): Persian RTL standalone PWA manifest.
+  manifest: "/manifest.webmanifest",
+  appleWebApp: { capable: true, title: "FocusOS", statusBarStyle: "black-translucent" },
 };
 
 export const viewport: Viewport = {
   width: "device-width",
   initialScale: 1,
+  viewportFit: "cover",
+  themeColor: "#688B78",
 };
 
 export default async function RootLayout({

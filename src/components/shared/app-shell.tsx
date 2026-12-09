@@ -5,32 +5,16 @@ import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useTheme } from "@/components/shared/theme-provider";
 import {
-  BarChart3,
   BookOpen,
-  CalendarCheck2,
-  CalendarDays,
-  CircleHelp,
+  ChevronDown,
   Ellipsis,
-  FlaskConical,
-  FolderKanban,
-  FolderOpen,
-  Gauge,
-  GitBranch,
-  LayoutDashboard,
-  Lightbulb,
-  ListChecks,
   LogOut,
   Menu,
   Moon,
   PanelRightClose,
   PanelRightOpen,
-  Radar,
-  Settings,
-  ShieldAlert,
+  Search,
   Sun,
-  Timer,
-  UserRound,
-  Wallet,
   X,
 } from "lucide-react";
 import { toast } from "@/lib/toast";
@@ -51,99 +35,24 @@ import {
   SheetTitle,
 } from "@/components/ui/sheet";
 import { cn } from "@/lib/utils";
+import { formatFa } from "@/components/shared/format";
+import { GROUP_TONES, MOBILE_PRIMARY, NAV_GROUPS } from "./nav-groups";
+import { CommandPalette, CommandPaletteTrigger } from "./command-palette";
 import { SettingsProvider, useSettings } from "./settings-context";
 import { AssistantWidget } from "./assistant-widget";
 import { NotificationBell } from "./notification-bell";
 import { UserAvatar } from "./user-avatar";
 
 /**
- * Grouped, color-coded navigation (decision #40) — 18 flat entries grew too
- * long for one scan, so sections are organized into six thematic groups with
- * a tinted group header (dot + label) and a consistent ordering:
- * ایده → اجرا → درآمد → ریسک/دانش → پایش → حساب.
+ * Sidebar navigation — groups + tones live in ./nav-groups (decision #41:
+ * shared with the command palette so both stay in sync).
+ * Decision #41: groups are collapsible (accordion) so the sidebar takes less
+ * vertical space; the open/closed state per group is persisted and the group
+ * holding the active page always stays reachable (auto-expanded on navigation).
  */
-const NAV_GROUPS = [
-  {
-    key: "core",
-    label: "مسیر ایده",
-    tone: "primary",
-    items: [
-      { href: "/dashboard", label: "داشبورد", icon: LayoutDashboard },
-      { href: "/ideas", label: "صندوق ایده‌ها", icon: Lightbulb },
-      { href: "/scoring", label: "هوشمندی ایده‌ها", icon: Gauge },
-    ],
-  },
-  {
-    key: "execution",
-    label: "اجرا و پروژه",
-    tone: "emerald",
-    items: [
-      { href: "/projects", label: "پروژه‌ها", icon: FolderKanban },
-      { href: "/experiments", label: "اعتبارسنجی بازار", icon: FlaskConical },
-      { href: "/tasks", label: "وظایف", icon: ListChecks },
-      { href: "/planner", label: "برنامه روزانه", icon: CalendarDays },
-      { href: "/focus", label: "تمرکز", icon: Timer },
-    ],
-  },
-  {
-    key: "revenue",
-    label: "درآمد و مالی",
-    tone: "amber",
-    items: [
-      { href: "/opportunities", label: "فرصت‌های درآمدی", icon: Radar },
-      { href: "/finance", label: "مالی", icon: Wallet },
-    ],
-  },
-  {
-    key: "risk",
-    label: "ریسک و دانش",
-    tone: "rose",
-    items: [
-      { href: "/risks", label: "ریسک‌ها", icon: ShieldAlert },
-      { href: "/evidence", label: "اسناد و شواهد", icon: FolderOpen },
-      { href: "/decisions", label: "تاریخچه تصمیم‌ها", icon: GitBranch },
-    ],
-  },
-  {
-    key: "review",
-    label: "پایش و بهبود",
-    tone: "violet",
-    items: [
-      { href: "/reports", label: "گزارش‌ها", icon: BarChart3 },
-      { href: "/weekly-review", label: "بازنگری هفتگی", icon: CalendarCheck2 },
-    ],
-  },
-  {
-    key: "account",
-    label: "حساب و تنظیمات",
-    tone: "sky",
-    items: [
-      { href: "/profile", label: "پروفایل عملیاتی", icon: UserRound },
-      { href: "/settings", label: "تنظیمات", icon: Settings },
-      { href: "/help", label: "راهنما", icon: CircleHelp },
-    ],
-  },
-] as const;
-
-/** Static class strings per group tone — Tailwind needs literal classes. */
-const GROUP_TONES: Record<string, { dot: string; header: string }> = {
-  primary: { dot: "bg-primary", header: "text-primary" },
-  emerald: { dot: "bg-emerald-500", header: "text-emerald-600 dark:text-emerald-400" },
-  amber: { dot: "bg-amber-500", header: "text-amber-600 dark:text-amber-400" },
-  rose: { dot: "bg-rose-500", header: "text-rose-600 dark:text-rose-400" },
-  violet: { dot: "bg-violet-500", header: "text-violet-600 dark:text-violet-400" },
-  sky: { dot: "bg-sky-500", header: "text-sky-600 dark:text-sky-400" },
-};
-
-/** Mobile bottom-nav primary slots (spec: ≤5 items + More). */
-const MOBILE_PRIMARY = [
-  { href: "/dashboard", label: "داشبورد", icon: LayoutDashboard },
-  { href: "/ideas", label: "ایده‌ها", icon: Lightbulb },
-  { href: "/planner", label: "برنامه", icon: CalendarDays },
-  { href: "/focus", label: "تمرکز", icon: Timer },
-] as const;
 
 const SIDEBAR_STORAGE_KEY = "focusos.sidebar";
+const NAV_GROUPS_STORAGE_KEY = "focusos.nav-groups";
 
 function BrandBlock({ compact }: { compact: boolean }) {
   return (
@@ -164,10 +73,52 @@ function NavList({ compact, onNavigate }: { compact: boolean; onNavigate?: () =>
 
   const isActive = (href: string) => pathname === href || pathname.startsWith(`${href}/`);
 
+  // Trivial scan (6 groups × a few links) — no memoization needed.
+  const activeGroupKey =
+    NAV_GROUPS.find((group) => group.items.some((item) => isActive(item.href)))?.key ?? null;
+
+  /** null = not hydrated yet (SSR-safe: render every group expanded). */
+  const [openGroups, setOpenGroups] = React.useState<Record<string, boolean> | null>(null);
+
+  React.useEffect(() => {
+    let saved: Record<string, boolean> | null = null;
+    try {
+      const raw = window.localStorage.getItem(NAV_GROUPS_STORAGE_KEY);
+      if (raw) saved = JSON.parse(raw) as Record<string, boolean>;
+    } catch {
+      // Storage unavailable — fall through to the default below.
+    }
+    // First visit (no saved state): collapse everything except the active group.
+    setOpenGroups(saved ?? (activeGroupKey ? { [activeGroupKey]: true } : {}));
+     
+  }, []);
+
+  // Navigating into a collapsed group (bottom-nav, palette, deep link) must
+  // reveal the active page — auto-expand, never auto-collapse.
+  React.useEffect(() => {
+    if (!activeGroupKey) return;
+    setOpenGroups((prev) => (prev && prev[activeGroupKey] ? prev : { ...(prev ?? {}), [activeGroupKey]: true }));
+  }, [activeGroupKey]);
+
+  const toggleGroup = (key: string) => {
+    setOpenGroups((prev) => {
+      const next = { ...(prev ?? {}), [key]: !(prev?.[key] ?? true) };
+      try {
+        window.localStorage.setItem(NAV_GROUPS_STORAGE_KEY, JSON.stringify(next));
+      } catch {
+        // Ignore persistence failures.
+      }
+      return next;
+    });
+  };
+
+  const isOpen = (key: string) => (openGroups ? (openGroups[key] ?? false) : true);
+
   return (
     <nav aria-label="ناوبری اصلی" className="flex-1 overflow-y-auto px-2 py-2">
       {NAV_GROUPS.map((group, gi) => {
         const tone = GROUP_TONES[group.tone] ?? GROUP_TONES.primary;
+        const open = compact ? true : isOpen(group.key);
         return (
           <div key={group.key} className={cn(gi > 0 && "mt-1 border-t border-sidebar-border/60 pt-2")}>
             {compact ? (
@@ -179,39 +130,59 @@ function NavList({ compact, onNavigate }: { compact: boolean; onNavigate?: () =>
                 <span className={cn("size-2 rounded-full", tone.dot)} aria-hidden="true" />
               </p>
             ) : (
-              <p
+              <button
+                type="button"
+                onClick={() => toggleGroup(group.key)}
+                aria-expanded={open}
+                aria-controls={`nav-group-${group.key}`}
                 className={cn(
-                  "mb-1 flex items-center gap-1.5 px-3 py-1 text-[11px] font-bold tracking-wide",
+                  "mb-1 flex w-full items-center gap-1.5 rounded-md px-3 py-1.5 text-[11px] font-bold tracking-wide transition-colors hover:bg-sidebar-accent/60 focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:outline-none",
                   tone.header
                 )}
               >
-                <span className={cn("size-1.5 rounded-full", tone.dot)} aria-hidden="true" />
-                {group.label}
-              </p>
-            )}
-            {group.items.map((item) => {
-              const active = isActive(item.href);
-              const Icon = item.icon;
-              return (
-                <Link
-                  key={item.href}
-                  href={item.href}
-                  onClick={onNavigate}
-                  aria-current={active ? "page" : undefined}
+                <span className={cn("size-1.5 shrink-0 rounded-full", tone.dot)} aria-hidden="true" />
+                <span className="flex-1 truncate text-start">{group.label}</span>
+                <span className="shrink-0 text-[10px] font-medium text-muted-foreground" aria-hidden="true">
+                  {formatFa(group.items.length)}
+                </span>
+                <ChevronDown
                   className={cn(
-                    "flex h-10 items-center gap-3 rounded-lg px-3 text-sm font-medium transition-colors",
-                    compact && "justify-center px-0",
-                    active
-                      ? "bg-sidebar-accent text-sidebar-accent-foreground shadow-sm"
-                      : "text-sidebar-foreground/80 hover:bg-sidebar-accent/60 hover:text-sidebar-accent-foreground"
+                    "size-3.5 shrink-0 text-muted-foreground transition-transform duration-200",
+                    !open && "rotate-90"
                   )}
-                  title={compact ? item.label : undefined}
-                >
-                  <Icon className="size-[18px] shrink-0" aria-hidden="true" />
-                  {!compact ? <span className="truncate">{item.label}</span> : <span className="sr-only">{item.label}</span>}
-                </Link>
-              );
-            })}
+                  aria-hidden="true"
+                />
+              </button>
+            )}
+            <div
+              id={`nav-group-${group.key}`}
+              className={cn("space-y-0.5", !open && "hidden")}
+              role="presentation"
+            >
+              {group.items.map((item) => {
+                const active = isActive(item.href);
+                const Icon = item.icon;
+                return (
+                  <Link
+                    key={item.href}
+                    href={item.href}
+                    onClick={onNavigate}
+                    aria-current={active ? "page" : undefined}
+                    className={cn(
+                      "flex h-10 items-center gap-3 rounded-lg px-3 text-sm font-medium transition-colors",
+                      compact && "justify-center px-0",
+                      active
+                        ? "bg-sidebar-accent text-sidebar-accent-foreground shadow-sm"
+                        : "text-sidebar-foreground/80 hover:bg-sidebar-accent/60 hover:text-sidebar-accent-foreground"
+                    )}
+                    title={compact ? item.label : undefined}
+                  >
+                    <Icon className="size-[18px] shrink-0" aria-hidden="true" />
+                    {!compact ? <span className="truncate">{item.label}</span> : <span className="sr-only">{item.label}</span>}
+                  </Link>
+                );
+              })}
+            </div>
           </div>
         );
       })}
@@ -468,6 +439,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                 </Button>
               </div>
               <div className="flex items-center gap-1">
+                <CommandPaletteTrigger />
                 <NotificationBell />
                 <ThemeToggle />
                 <UserMenu />
@@ -495,6 +467,9 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             </div>
           </SheetContent>
         </Sheet>
+
+        {/* Global quick-jump palette (decision #41) — ⌘K / Ctrl+K anywhere. */}
+        <CommandPalette />
 
         {/* Floating AI guide — available on every dashboard page. */}
         <AssistantWidget />
