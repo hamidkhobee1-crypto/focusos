@@ -70,8 +70,9 @@ CODE=$(curl -s -b "$C" -o $J -w '%{http_code}' -X POST "$BASE/api/demo/seed" -H 
 M4=$(python3 -c "
 import json
 d = json.load(open('/tmp/fos43.json'))
-print(1 if ('$CODE' == '409' and d.get('code') == 'DEMO_EXISTS') else 0)" 2>/dev/null || echo 0)
-check M4 "409 DEMO_EXISTS on double seed" "$M4"
+err = d.get('error') or {}
+print(1 if ('$CODE' == '409' and err.get('code') == 'DEMO_EXISTS') else 0)" 2>/dev/null || echo 0)
+check M4 "409 DEMO_EXISTS on double seed (code=$CODE body: $(head -c 120 $J))" "$M4"
 
 echo "== M5: deadline reminders sync on bell poll (idempotent) =="
 curl -s -b "$C" "$BASE/api/notifications" > $J
