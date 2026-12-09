@@ -411,7 +411,9 @@ export default function OpportunitiesPage() {
       prosInput: p.pros.join("، "),
       consInput: p.cons.join("، "),
       suggestedAction: p.suggestedAction,
-      notes: `از تحلیل هوشمند رادار — افق: ${RADAR_HORIZON_LABELS[p.horizon]} — شواهد لازم: ${p.evidenceNeed}`.slice(0, 4000),
+      // Decision #46 — the #44 geography survives into the saved record: a
+      // GLOBAL/BOTH path must not silently flatten to an unlabeled record.
+      notes: `از تحلیل هوشمند رادار — جغرافیا: ${RADAR_GEOGRAPHY_LABELS[p.geography] ?? "داخل ایران"} — افق: ${RADAR_HORIZON_LABELS[p.horizon] ?? p.horizon} — شواهد لازم: ${p.evidenceNeed}`.slice(0, 4000),
     });
     setFormOpen(true);
   };
@@ -636,6 +638,44 @@ export default function OpportunitiesPage() {
                         </span>
                       </div>
                       <p className="mt-1 text-xs leading-6 text-muted-foreground">{h.summary}</p>
+                      {/* Decision #46 — the history is readable again: each
+                          persisted analysis re-renders its hypotheses (title,
+                          geography + horizon badges, revenue model) from the
+                          already-stored proposals JSON — no new data, no new
+                          API. Pre-#44 records without a geography field
+                          degrade honestly to the internal label. */}
+                      {h.proposals.length > 0 ? (
+                        <details className="mt-1.5 group">
+                          <summary className="flex cursor-pointer select-none items-center gap-1 text-[11px] font-medium text-primary transition-colors hover:underline">
+                            <ChevronDown className="size-3 transition-transform group-open:rotate-180" aria-hidden="true" />
+                            نمایش {formatFa(h.proposals.length)} فرضیهٔ این تحلیل
+                          </summary>
+                          <ul className="mt-2 space-y-1.5">
+                            {h.proposals.map((p, i) => (
+                              <li key={`${p.title}-${i}`} className="rounded-md border bg-muted/30 px-2.5 py-2">
+                                <div className="flex flex-wrap items-center justify-between gap-1.5">
+                                  <p className="text-[11px] font-semibold">{formatFa(i + 1)}. {p.title}</p>
+                                  <span className="flex shrink-0 gap-1">
+                                    <Badge
+                                      variant={p.geography === "IRAN" ? "outline" : "default"}
+                                      className="gap-1"
+                                      title={p.geography === "IRAN" ? "این مسیر درآمدی داخل ایران است" : "این مسیر درآمدی خارج از ایران یا ترکیبی است"}
+                                    >
+                                      <Globe className="size-3" aria-hidden="true" />
+                                      {RADAR_GEOGRAPHY_LABELS[p.geography] ?? "داخل ایران"}
+                                    </Badge>
+                                    <Badge variant="outline">{RADAR_HORIZON_LABELS[p.horizon] ?? p.horizon}</Badge>
+                                  </span>
+                                </div>
+                                <p className="mt-0.5 text-[11px] leading-5 text-muted-foreground">مدل درآمدی: {p.revenueModel}</p>
+                              </li>
+                            ))}
+                          </ul>
+                          <p className="mt-1.5 text-[10.5px] leading-5 text-muted-foreground">
+                            فرضیه‌های ذخیره‌شده مشورتی‌اند و مدرک بازار نیستند؛ برای ثبت، «پیش‌ثبت» در تحلیل تازه یا فرم عادی را ببینید.
+                          </p>
+                        </details>
+                      ) : null}
                     </li>
                   ))}
                 </ul>
