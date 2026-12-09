@@ -127,15 +127,15 @@ export async function buildTrends(userId: string, tzOverride?: string): Promise<
     return { key: w.key, label: weekLabelFa(w.key), income, expense };
   });
 
-  const taskWeekly = weekKeys.map((k, idx) => {
+  // Task completion is charted over the LAST 6 weeks (the finance window is 8).
+  const taskWindows = weekWindows.slice(-6);
+  const taskWeekly = taskWindows.map((w) => {
     let count = 0;
     for (const t of completedTasks) {
       if (!t.completedAt) continue;
-      const from = startOfDayInTz(tz, k);
-      const to = idx < weekKeys.length - 1 ? startOfDayInTz(tz, weekKeys[idx + 1]) : now;
-      if (t.completedAt >= from && t.completedAt < to) count++;
+      if (t.completedAt >= w.from && t.completedAt < w.to) count++;
     }
-    return { key: k, label: weekLabelFa(k), count };
+    return { key: w.key, label: weekLabelFa(w.key), count };
   });
 
   // ── Idea score distribution (stored finalScore — no recomputation) ──
