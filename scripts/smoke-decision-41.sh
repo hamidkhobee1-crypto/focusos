@@ -19,6 +19,18 @@ find_click() {
   return 1
 }
 
+# Locate a ref from the a11y snapshot (immune to ZWNJ normalization flakiness
+# of semantic find) and click it.
+snapshot_click() {
+  local pat="$1"; local tries=0; local R=""
+  while [ $tries -lt 8 ]; do
+    R=$(agent-browser snapshot -i -c 2>/dev/null | grep -F "$pat" | grep -oE 'ref=e[0-9]+' | head -1 | sed 's/ref=//')
+    if [ -n "$R" ]; then agent-browser click "@$R" > /dev/null 2>&1 && return 0; fi
+    tries=$((tries+1)); sleep 1
+  done
+  return 1
+}
+
 echo "== M1: /manifest.webmanifest served =="
 CODE_CT=$(curl -s -o /tmp/fos-manifest.json -w '%{http_code} %{content_type}' "$BASE/manifest.webmanifest")
 python3 -c "
@@ -77,8 +89,8 @@ check M2 "3/3 markers in authenticated chunks" "$M2"
 echo "== M3: dialog horizontal overflow eliminated (real browser, 390px) =="
 agent-browser open "$BASE/ideas" > /dev/null 2>&1
 agent-browser wait --load networkidle > /dev/null 2>&1
-find_click "دوگانهیاب" || true
-sleep 2
+snapshot_click 'button "دوگانهیاب"' || true
+sleep 2.5
 M3=$(agent-browser eval "(() => { const el = document.querySelector('[data-slot=dialog-content]'); return el && el.textContent.includes('دوگانه') ? (el.scrollWidth <= el.clientWidth + 1 ? 1 : 0) : 0; })()" 2>/dev/null | tail -1)
 check M3 "dialog scrollWidth == clientWidth" "$M3" || { agent-browser eval "const d=document.querySelector('[data-slot=dialog-content]'); JSON.stringify({sw:d?.scrollWidth,cw:d?.clientWidth,open:!!d})"; check M3 "dialog overflow" 0; }
 
