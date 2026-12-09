@@ -70,6 +70,10 @@ function BrandBlock({ compact }: { compact: boolean }) {
 
 function NavList({ compact, onNavigate }: { compact: boolean; onNavigate?: () => void }) {
   const pathname = usePathname();
+  // The desktop rail and the mobile sheet BOTH mount a NavList — panel ids
+  // must be unique per instance (duplicate ids broke aria-controls and made
+  // getElementById land on the other instance's panel).
+  const instanceId = React.useId();
 
   const isActive = (href: string) => pathname === href || pathname.startsWith(`${href}/`);
 
@@ -136,7 +140,7 @@ function NavList({ compact, onNavigate }: { compact: boolean; onNavigate?: () =>
                 type="button"
                 onClick={() => toggleGroup(group.key)}
                 aria-expanded={open}
-                aria-controls={`nav-group-${group.key}`}
+                aria-controls={`${instanceId}-nav-group-${group.key}`}
                 className={cn(
                   "mb-1 flex w-full items-center gap-1.5 rounded-md px-3 py-1.5 text-[11px] font-bold tracking-wide transition-colors hover:bg-sidebar-accent/60 focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:outline-none",
                   tone.header
@@ -157,7 +161,7 @@ function NavList({ compact, onNavigate }: { compact: boolean; onNavigate?: () =>
               </button>
             )}
             <div
-              id={`nav-group-${group.key}`}
+              id={`${instanceId}-nav-group-${group.key}`}
               className={cn("space-y-0.5", !open && "hidden")}
               role="presentation"
             >

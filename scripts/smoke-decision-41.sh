@@ -9,6 +9,16 @@ BASE="https://focusos.hamid-khobee1.workers.dev"
 PASS=0; FAIL=0
 check() { if [ "$3" = "1" ]; then echo "  ✓ $1 — $2"; PASS=$((PASS+1)); else echo "  ✗ $1 — $2"; FAIL=$((FAIL+1)); fi }
 
+# Retry-wrapped semantic click (page hydration races).
+find_click() {
+  local name="$1"; local tries=0
+  while [ $tries -lt 6 ]; do
+    if agent-browser find role button click --name "$name" > /dev/null 2>&1; then return 0; fi
+    tries=$((tries+1)); sleep 1
+  done
+  return 1
+}
+
 echo "== M1: /manifest.webmanifest served =="
 CODE_CT=$(curl -s -o /tmp/fos-manifest.json -w '%{http_code} %{content_type}' "$BASE/manifest.webmanifest")
 python3 -c "
@@ -30,6 +40,7 @@ for T in "فروشگاه آنلاین کیف دست‌دوز" "فروشگاه ا
 done
 agent-browser set viewport 390 844 > /dev/null 2>&1 || true
 agent-browser cookies clear > /dev/null 2>&1 || true
+agent-browser storage local clear > /dev/null 2>&1 || true
 agent-browser open "$BASE/login" > /dev/null 2>&1
 agent-browser wait --load networkidle > /dev/null 2>&1
 agent-browser find label "ایمیل" fill "$EMAIL" > /dev/null 2>&1
@@ -66,16 +77,15 @@ check M2 "3/3 markers in authenticated chunks" "$M2"
 echo "== M3: dialog horizontal overflow eliminated (real browser, 390px) =="
 agent-browser open "$BASE/ideas" > /dev/null 2>&1
 agent-browser wait --load networkidle > /dev/null 2>&1
-agent-browser wait --text "دوگانهیاب" --timeout 15000 > /dev/null 2>&1 || true
-agent-browser find role button click --name "دوگانهیاب" > /dev/null 2>&1
+find_click "دوگانهیاب" || true
 sleep 2
-M3=$(agent-browser eval "const d=document.querySelector('[data-slot=dialog-content]'); d && d.textContent.includes('دوگانهیاب') ? (d.scrollWidth <= d.clientWidth + 1 ? 1 : 0) : 0" 2>/dev/null | tail -1)
+M3=$(agent-browser eval "(() => { const el = document.querySelector('[data-slot=dialog-content]'); return el && el.textContent.includes('دوگانه') ? (el.scrollWidth <= el.clientWidth + 1 ? 1 : 0) : 0; })()" 2>/dev/null | tail -1)
 check M3 "dialog scrollWidth == clientWidth" "$M3" || { agent-browser eval "const d=document.querySelector('[data-slot=dialog-content]'); JSON.stringify({sw:d?.scrollWidth,cw:d?.clientWidth,open:!!d})"; check M3 "dialog overflow" 0; }
 
 echo "== M4: menu groups collapsible (default: only active open, toggle reveals) =="
-agent-browser press Escape > /dev/null 2>&1; sleep 0.5
-agent-browser press Escape > /dev/null 2>&1; sleep 0.5
-agent-browser find role button click --name "باز کردن ناوبری" > /dev/null 2>&1
+agent-browser press Escape > /dev/null 2>&1; sleep 0.8
+agent-browser press Escape > /dev/null 2>&1; sleep 0.8
+find_click "باز کردن ناوبری" || true
 sleep 1
 M4=$(agent-browser eval "(() => {
   const sheet = document.querySelector('[data-slot=sheet-content]');
@@ -86,9 +96,12 @@ M4=$(agent-browser eval "(() => {
   if (open.length !== 1) return 0;
   const target = toggles.find((b) => b.getAttribute('aria-expanded') === 'false');
   if (!target) return 0;
+  const cid = target.getAttribute('aria-controls');
   target.click();
-  const panel = document.getElementById(target.getAttribute('aria-controls'));
-  return panel && !panel.classList.contains('hidden') ? 1 : 0;
+  return new Promise((res) => setTimeout(() => {
+    const panel = document.getElementById(cid);
+    res(panel && !panel.classList.contains('hidden') ? 1 : 0);
+  }, 400));
 })()" 2>/dev/null | tail -1)
 check M4 "6 toggles, 1 open by default, toggle reveals items" "$M4"
 
