@@ -1,7 +1,7 @@
 "use client";
 
 import * as React from "react";
-import { ExternalLink, Plus, Radar, RefreshCw, Search, Trash2 } from "lucide-react";
+import { ExternalLink, Plus, Radar, RefreshCw, Search, Sparkles, Trash2 } from "lucide-react";
 import { toast } from "@/lib/toast";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -35,10 +35,15 @@ import { formatDateTimeFa } from "@/components/shared/format";
 import type { Idea } from "@/components/shared/api-types";
 
 /* ── Honest-by-design: FocusOS never fabricates opportunities. Items below
-   were recorded by the user, or pre-filled from the optional REAL web-search
-   adapter (proposal → user review → explicit save). The search card is
-   driven by the server's honest `search.configured` state — when no search
-   secret is configured, the disabled state is shown, never fake results. ── */
+   were recorded by the user, or pre-filled from one of two PROPOSAL surfaces:
+   the advisory AI radar (decision #37 — hypotheses over the user's OWN idea,
+   saved as sourceType AI with credibility UNKNOWN) or the optional REAL
+   web-search adapter (proposal → user review → explicit save). The search
+   card is driven by the server's honest `search.configured` state — when no
+   search secret is configured, the disabled state is shown, never fake
+   results. AI proposals never auto-persist: «پیش‌ثبت» only opens the form. ── */
+
+import { RADAR_HORIZON_LABELS, type AiRadarProposal } from "@/modules/opportunities/ai-radar";
 
 interface OpportunityProposal {
   title: string;
@@ -67,6 +72,7 @@ interface Opportunity {
 
 const SOURCE_TYPE_LABELS: Record<string, string> = {
   MANUAL: "ثبت دستی",
+  AI: "تحلیل AI",
   WEB: "وب",
   NEWS: "خبر",
   REPORT: "گزارش",
@@ -176,6 +182,17 @@ export default function OpportunitiesPage() {
   const [searchStatus, setSearchStatus] = React.useState<SearchStatus>("idle");
   const [searchResults, setSearchResults] = React.useState<OpportunityProposal[]>([]);
   const [searchMessage, setSearchMessage] = React.useState("");
+  // Decision #37: advisory AI radar — hypotheses over the user's OWN idea.
+  const [radarIdeaId, setRadarIdeaId] = React.useState("");
+  const [radarStatus, setRadarStatus] = React.useState<"idle" | "loading" | "ok" | "error">("idle");
+  const [radarSummary, setRadarSummary] = React.useState("");
+  const [radarProposals, setRadarProposals] = React.useState<AiRadarProposal[]>([]);
+  const [radarMessage, setRadarMessage] = React.useState("");
+
+  // Keep the radar selector on a real idea once the list arrives.
+  React.useEffect(() => {
+    setRadarIdeaId((cur) => (cur && ideas.some((i) => i.id === cur) ? cur : ideas[0]?.id ?? ""));
+  }, [ideas]);
 
   const load = React.useCallback(async () => {
     setLoading(true);
@@ -328,12 +345,52 @@ export default function OpportunitiesPage() {
     setFormOpen(true);
   };
 
+  const runRadar = async () => {
+    if (!radarIdeaId) {
+      toast.error("ابتدا یک ایده انتخاب کنید.");
+      return;
+    }
+    setRadarStatus("loading");
+    setRadarMessage("");
+    try {
+      const res = await api<{ status: string; summary?: string; proposals?: AiRadarProposal[] }>(
+        "/api/opportunities/radar",
+        { method: "POST", body: JSON.stringify({ ideaId: radarIdeaId }) }
+      );
+      setRadarSummary(typeof res?.summary === "string" ? res.summary : "");
+      setRadarProposals(Array.isArray(res?.proposals) ? res.proposals : []);
+      setRadarStatus("ok");
+      toast.success(`${res?.proposals?.length ?? 0} فرضیهٔ درآمدی ساخته شد`);
+    } catch (error) {
+      setRadarStatus("error");
+      setRadarMessage(error instanceof Error ? error.message : "خطای شبکه — دوباره تلاش کنید");
+    }
+  };
+
+  // AI proposals NEVER auto-persist — prefill opens the review form with the
+  // honest provenance (sourceType AI, credibility UNKNOWN) already set.
+  const prefillFromProposal = (p: AiRadarProposal) => {
+    setEditingId(null);
+    setForm({
+      ...emptyForm,
+      title: p.title.slice(0, 200),
+      description: `مدل درآمدی: ${p.revenueModel} — ${p.description}`.slice(0, 4000),
+      sourceType: "AI",
+      credibility: "UNKNOWN",
+      prosInput: p.pros.join("، "),
+      consInput: p.cons.join("، "),
+      suggestedAction: p.suggestedAction,
+      notes: `از تحلیل هوشمند رادار — افق: ${RADAR_HORIZON_LABELS[p.horizon]} — شواهد لازم: ${p.evidenceNeed}`.slice(0, 4000),
+    });
+    setFormOpen(true);
+  };
+
   return (
     <div className="space-y-6">
       <PageHeader
         title="رادار فرصت‌های درآمدی"
         voiceClip="opportunities"
-        description="فرصت‌هایی که خودتان می‌بینید را با منبع و سطح اعتماد ثبت کنید؛ سیستم هرگز فرصت یا منبع جعلی نمی‌سازد."
+        description="روی ایده‌های خودتان تحلیل هوشمند فرصت‌های درآمدی بگیرید، وب را جست‌وجو کنید و فرصت‌هایی که خودتان می‌بینید را با منبع و سطح اعتماد ثبت کنید؛ سیستم هرگز فرصت یا منبع جعلی نمی‌سازد."
         actions={
           <div className="flex gap-2">
             <Button variant="outline" onClick={() => void load()} disabled={loading} className="h-11">
@@ -347,6 +404,102 @@ export default function OpportunitiesPage() {
           </div>
         }
       />
+
+      {/* Decision #37: the AI radar card — the always-on professional core.
+          It works without any web-search secret: the analysis runs on the
+          user's OWN recorded idea through the shared honest AI chain. */}
+      <Card className="py-0">
+        <CardContent className="space-y-3 p-4">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="flex min-w-0 items-center gap-2">
+              <Sparkles className="size-4 shrink-0 text-primary" aria-hidden="true" />
+              <div className="min-w-0">
+                <h2 className="truncate font-semibold">تحلیل هوشمند فرصت‌های درآمدی</h2>
+                <p className="text-xs leading-5 text-muted-foreground">
+                  روی ایدهٔ ثبت‌شدهٔ خودتان فرضیه‌های درآمدی مشورتی می‌سازد — بدون منبع جعلی، با شواهدِ لازم برای هر فرضیه.
+                </p>
+              </div>
+            </div>
+            <div className="flex w-full shrink-0 gap-2 sm:w-auto">
+              <Select
+                value={radarIdeaId}
+                onValueChange={setRadarIdeaId}
+                disabled={ideas.length === 0 || radarStatus === "loading"}
+              >
+                <SelectTrigger
+                  className="w-full sm:w-56"
+                  aria-label="ایدهٔ هدف تحلیل"
+                >
+                  <SelectValue placeholder={ideas.length ? "انتخاب ایده" : "ایده‌ای ثبت نشده"} />
+                </SelectTrigger>
+                <SelectContent>
+                  {ideas.map((i) => (
+                    <SelectItem key={i.id} value={i.id}>
+                      {i.title}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+              <Button
+                onClick={() => void runRadar()}
+                disabled={ideas.length === 0 || !radarIdeaId || radarStatus === "loading"}
+                className="h-11 shrink-0"
+              >
+                <Sparkles className="size-4" aria-hidden="true" />
+                {radarStatus === "loading" ? "در حال تحلیل…" : "تحلیل"}
+              </Button>
+            </div>
+          </div>
+          {ideas.length === 0 ? (
+            <p className="text-xs leading-6 text-muted-foreground">
+              برای تحلیل هوشمند، ابتدا در بخش «ایده‌ها» یک ایده ثبت کنید؛ رادار فقط روی دادهٔ واقعی خودتان تحلیل می‌سازد.
+            </p>
+          ) : null}
+          {radarStatus === "ok" ? (
+            <div className="space-y-3">
+              <p className="text-sm leading-6">{radarSummary}</p>
+              <ul className="space-y-2">
+                {radarProposals.map((p, i) => (
+                  <li key={`${p.title}-${i}`} className="space-y-2 rounded-md border p-3">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <h3 className="text-sm font-semibold">{p.title}</h3>
+                      <Badge variant="outline">{RADAR_HORIZON_LABELS[p.horizon]}</Badge>
+                    </div>
+                    <p className="text-xs leading-6 text-muted-foreground">{p.description}</p>
+                    <p className="text-xs leading-6">
+                      <span className="font-medium">مدل درآمدی:</span> {p.revenueModel}
+                    </p>
+                    {p.pros.length ? (
+                      <p className="text-xs leading-6 text-primary">امتیازها: {p.pros.join("، ")}</p>
+                    ) : null}
+                    {p.cons.length ? (
+                      <p className="text-xs leading-6 text-destructive">محدودیت‌ها: {p.cons.join("، ")}</p>
+                    ) : null}
+                    <p className="text-xs leading-6">
+                      <span className="font-medium">اقدام پیشنهادی:</span> {p.suggestedAction}
+                    </p>
+                    <p className="text-xs leading-6">
+                      <span className="font-medium">شواهد لازم:</span> {p.evidenceNeed}
+                    </p>
+                    <div className="flex items-center justify-between gap-2">
+                      <p className="text-[11px] text-muted-foreground">مشورتی — اعتبار نامشخص</p>
+                      <Button variant="outline" size="sm" onClick={() => prefillFromProposal(p)}>
+                        پیش‌ثبت
+                      </Button>
+                    </div>
+                  </li>
+                ))}
+              </ul>
+              <p className="text-[11px] leading-6 text-muted-foreground">
+                فرضیه‌های بالا مشورتی‌اند و هرگز مدرک بازار محسوب نمی‌شوند؛ با «پیش‌ثبت» وارد فرم شوید، بازبینی کنید و خودتان ذخیره کنید — سطح اعتماد «نامشخص» می‌ماند.
+              </p>
+            </div>
+          ) : null}
+          {radarStatus === "error" && radarMessage ? (
+            <p className="text-xs leading-6 text-destructive">{radarMessage}</p>
+          ) : null}
+        </CardContent>
+      </Card>
 
       <div className="flex flex-col gap-3 sm:flex-row sm:items-center">
         <Select value={statusFilter} onValueChange={setStatusFilter}>

@@ -26,6 +26,10 @@ describe("resolveHttpProvider", () => {
     ).toEqual({ base: "https://api.x.com/v1", apiKey: "k", model: "m" });
     expect(resolveHttpProvider({ AI_API_BASE: "https://api.x.com/v1", AI_API_KEY: "k" })).toBeNull();
     expect(resolveHttpProvider({ AI_API_BASE: "http://insecure.com/v1", AI_API_KEY: "k", AI_API_MODEL: "m" })).toBeNull();
+    // Loopback exception — http never leaves the machine (local dev/smoke).
+    expect(
+      resolveHttpProvider({ AI_API_BASE: "http://127.0.0.1:8787/v1", AI_API_KEY: "k", AI_API_MODEL: "m" })
+    ).toEqual({ base: "http://127.0.0.1:8787/v1", apiKey: "k", model: "m" });
     expect(resolveHttpProvider({})).toBeNull();
     expect(resolveHttpProvider(null)).toBeNull();
     expect(resolveHttpProvider(undefined)).toBeNull();

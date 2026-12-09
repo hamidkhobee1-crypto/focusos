@@ -34,7 +34,7 @@ export function resolveHttpProvider(env: Record<string, string | undefined> | nu
   const apiKey = (env.AI_API_KEY ?? "").trim();
   const model = (env.AI_API_MODEL ?? "").trim();
   if (!base || !apiKey || !model) return null;
-  if (!/^https:\/\//i.test(base)) return null; // keys only ever travel over TLS
+  if (!isAllowedProviderBase(base)) return null;
   return { base: base.replace(/\/+$/, ""), apiKey, model };
 }
 
@@ -42,6 +42,20 @@ export function resolveHttpProvider(env: Record<string, string | undefined> | nu
 export function redactSecret(input: string, config: HttpProviderConfig | null): string {
   if (!config?.apiKey) return input;
   return input.split(config.apiKey).join("***");
+}
+
+/**
+ * TLS rule for provider bases: keys only ever travel over TLS. The single
+ * exception is loopback http (localhost / 127.0.0.1 / [::1]) — that traffic
+ * never leaves the machine, and the exception exists so local dev and smoke
+ * scripts can point the secret-driven adapters at a local provider. Any
+ * other http base is rejected exactly as before.
+ */
+const LOOPBACK_HTTP_RE = /^http:\/\/(localhost|127\.0\.0\.1|\[::1\])(:\d+)?(\/|$)/i;
+
+export function isAllowedProviderBase(base: string): boolean {
+  if (/^https:\/\//i.test(base)) return true;
+  return LOOPBACK_HTTP_RE.test(base);
 }
 
 export interface ProviderMessage {

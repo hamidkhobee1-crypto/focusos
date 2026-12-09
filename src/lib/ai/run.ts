@@ -38,12 +38,22 @@ async function getAi(): Promise<AiBinding | null> {
   }
 }
 
-/** Worker env for the optional OpenAI-compatible provider (secrets only). */
+/**
+ * Worker env for the optional OpenAI-compatible provider (secrets only).
+ * On Workers the binding env is authoritative. Outside Workers (next dev /
+ * vitest, where getCloudflareContext throws or hands back a wrangler-only
+ * dev env) the same secrets may live in the regular Next env (.env.local) —
+ * the same source src/lib/env.ts (searchConfigured) already uses, so every
+ * AI feature stays locally testable. Production behavior is unchanged:
+ * there ctx.env carries the real secrets and the process.env lookup either
+ * finds the same values (node-compat copy) or nothing.
+ */
 function getEnv(): Record<string, string | undefined> | null {
   try {
     const ctx = getCloudflareContext();
-    return ctx.env as unknown as Record<string, string | undefined>;
+    return (ctx.env as unknown as Record<string, string | undefined>) ?? null;
   } catch {
+    // Not running on Workers — resolve from the Next env instead.
     return null;
   }
 }
@@ -54,7 +64,10 @@ function getEnv(): Record<string, string | undefined> | null {
  * situation honestly instead of pretending a provider exists.
  */
 async function secondaryProvider(): Promise<HttpProviderConfig | null> {
-  return resolveHttpProvider(getEnv());
+  return (
+    resolveHttpProvider(getEnv()) ??
+    resolveHttpProvider(process.env as Record<string, string | undefined>)
+  );
 }
 
 function toProviderMessages(messages: LlmMessage[]): ProviderMessage[] {

@@ -471,8 +471,12 @@ export const financeTxUpdateSchema = z.object({
 });
 
 // ---------- opportunities (رادار فرصت‌های درآمدی) ----------
+// "AI" = a hypothesis the user explicitly saved from the advisory AI radar —
+// provenance stays honest: AI proposals are never auto-persisted and always
+// land with credibility UNKNOWN until the user reviews them.
 export const opportunitySourceType = z.enum([
   "MANUAL",
+  "AI",
   "WEB",
   "NEWS",
   "REPORT",

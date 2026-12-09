@@ -13,6 +13,8 @@
  * payloads, or in logs/errors.
  */
 
+import { isAllowedProviderBase } from "@/lib/ai/provider";
+
 export interface SearchProviderConfig {
   base: string;
   apiKey: string;
@@ -42,7 +44,7 @@ export function resolveSearchProvider(
   const base = (env.SEARCH_API_BASE ?? "").trim();
   const apiKey = (env.SEARCH_API_KEY ?? "").trim();
   if (!base || !apiKey) return null;
-  if (!/^https:\/\//i.test(base)) return null; // keys only ever travel over TLS
+  if (!isAllowedProviderBase(base)) return null; // keys only ever travel over TLS (loopback dev exception)
   const parsed = Number.parseInt(env.SEARCH_API_COUNT ?? "", 10);
   const count = Number.isFinite(parsed) ? Math.min(Math.max(parsed, 1), 20) : 10;
   return { base: base.replace(/\/+$/, ""), apiKey, count };

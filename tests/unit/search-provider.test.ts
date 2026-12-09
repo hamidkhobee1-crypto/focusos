@@ -28,6 +28,10 @@ describe("resolveSearchProvider", () => {
     expect(
       resolveSearchProvider({ SEARCH_API_BASE: "http://insecure.com/res/v1", SEARCH_API_KEY: "k" })
     ).toBeNull();
+    // Loopback exception — http never leaves the machine (local dev/smoke).
+    expect(
+      resolveSearchProvider({ SEARCH_API_BASE: "http://localhost:9/v1", SEARCH_API_KEY: "k" })
+    ).toEqual({ base: "http://localhost:9/v1", apiKey: "k", count: 10 });
     expect(resolveSearchProvider({})).toBeNull();
     expect(resolveSearchProvider(null)).toBeNull();
     expect(resolveSearchProvider(undefined)).toBeNull();
