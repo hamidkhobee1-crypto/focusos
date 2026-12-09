@@ -18,10 +18,18 @@ export interface UserDto {
 
 export interface NotificationDto {
   id: string;
-  type: "IDEA_MERGED" | "IDEA_SCORED" | "OPPORTUNITY_SAVED" | "SYSTEM";
+  type:
+    | "IDEA_MERGED"
+    | "IDEA_SCORED"
+    | "OPPORTUNITY_SAVED"
+    | "TASK_DUE_SOON"
+    | "TASK_OVERDUE"
+    | "SYSTEM";
   title: string;
   body: string;
   linkUrl?: string | null;
+  /** Entity this row belongs to (e.g. taskId for deadline reminders). */
+  relatedId?: string | null;
   readAt?: string | null;
   createdAt: string;
 }

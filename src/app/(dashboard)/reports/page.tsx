@@ -6,6 +6,7 @@ import {
   BarChart3,
   CalendarCheck,
   CalendarClock,
+  FileDown,
   FolderKanban,
   GitBranch,
   Lightbulb,
@@ -15,6 +16,7 @@ import {
   Wallet,
 } from "lucide-react";
 import { toast } from "@/lib/toast";
+import { printFocusOsPdf, textToBullets, textToParagraphs } from "@/lib/print-pdf";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -199,6 +201,96 @@ export default function ReportsPage() {
   const act = report.time.actualMinutes;
   const timeMax = Math.max(est, act, 1);
 
+  // Decision #43 — «دریافت PDF» for the full report: the same honest numbers
+  // the page renders, handed to the browser's own print pipeline (no
+  // server-side PDF fabrication). Sections mirror the on-screen cards.
+  const exportReportPdf = () => {
+    if (!report) return;
+    const tz = settings?.timezone ?? report.timezone ?? "Asia/Tehran";
+    const exec = report.execution;
+    const fin = report.finance;
+    const bullets = (items: readonly string[]) =>
+      items.length > 0 ? textToBullets(items) : textToParagraphs("موردی ثبت نشده است.");
+    printFocusOsPdf("گزارش وضعیت FocusOS", [
+      {
+        heading: "شاخص اجرا",
+        html:
+          textToParagraphs(
+            `پروژهٔ اصلی: ${exec.primaryProject?.title ?? "انتخاب نشده"} — پیشرفت ${formatFa(exec.progressPercent)}٪`
+          ) +
+          bullets([
+            `وظایف انجام‌شده: ${formatFa(exec.doneTasks)}`,
+            `وظایف باز: ${formatFa(exec.openTasks)}`,
+            `انجام‌شده این هفته: ${formatFa(exec.doneThisWeek)}`,
+            ...exec.milestones.map(
+              (m) => `Milestone: ${m.title} — ${m.overdue ? "عقب‌افتاده" : "سر موعد"}`
+            ),
+          ]),
+      },
+      {
+        heading: "شاخص زمان",
+        html: bullets([
+          `تمرکز امروز: ${formatMinutes(report.time.focusMinutesToday)}`,
+          `تمرکز این هفته: ${formatMinutes(report.time.focusMinutesWeek)}`,
+          `زمان تخمینی پروژهٔ اصلی: ${formatMinutes(est)}`,
+          `زمان واقعی ثبت‌شده: ${formatMinutes(act)}`,
+        ]),
+      },
+      {
+        heading: "شاخص مالی",
+        html: fin.hasTransactions
+          ? bullets([
+              `دریافت‌شده: ${money(fin.receivedRevenue)}`,
+              `در انتظار دریافت: ${money(fin.pendingReceivables)}`,
+              `هزینهٔ واقعی: ${money(fin.actualExpenses)}`,
+              `سود خالص: ${money(fin.netProfit)}`,
+            ])
+          : textToParagraphs("تراکنش مالی واقعی ثبت نشده است."),
+      },
+      {
+        heading: "ایده‌ها و حافظهٔ تصمیم‌ها",
+        html: bullets([
+          `ایده‌های در صندوق: ${formatFa(report.ideas.backlog)}`,
+          `آرشیو: ${formatFa(report.ideas.archived)}`,
+          `امتیازگرفته: ${formatFa(report.ideas.scored)}`,
+          `تصمیم‌های باز: ${formatFa(report.decisionMemory?.openCount ?? 0)}`,
+          ...(report.decisionMemory?.latestEvaluated ?? []).map(
+            (d) => `ارزیابی‌شده: ${d.title} — پیش‌بینی: ${d.expectedOutcome || "ثبت نشده"} / واقعیت: ${d.actualOutcome || "ثبت نشده"}`
+          ),
+        ]),
+      },
+      ...(trends
+        ? [
+            {
+              heading: "روندها (دادهٔ ثبت‌شدهٔ واقعی)",
+              html: bullets([
+                `تمرکز ۱۴ روز اخیر: ${formatMinutes(trends.focusDaily.reduce((s, d) => s + (d.minutes ?? 0), 0))}`,
+                `دریافت واقعی ۸ هفتهٔ اخیر: ${money(trends.financeWeekly.reduce((s, w) => s + (w.income ?? 0), 0))}`,
+                `هزینهٔ واقعی ۸ هفتهٔ اخیر: ${money(trends.financeWeekly.reduce((s, w) => s + (w.expense ?? 0), 0))}`,
+                `وظایف تکمیل‌شدهٔ ۶ هفتهٔ اخیر: ${formatFa(trends.taskWeekly.reduce((s, w) => s + (w.count ?? 0), 0))}`,
+              ]),
+            },
+          ]
+        : []),
+      {
+        heading: "هشدارها",
+        html: bullets(report.warnings),
+      },
+      {
+        heading: `مرور هفتهٔ ${formatDayStringFa(report.weekStart ?? report.today, tz)}`,
+        html: bullets([
+          `چه ساختم: ${weekForm.builtWhat || "ثبت نشده"}`,
+          `جمع‌بندی شواهد: ${weekForm.evidenceSummary || "ثبت نشده"}`,
+          `فرضیه‌های تأییدشده: ${weekForm.hypothesesConfirmed || "ثبت نشده"}`,
+          `فرضیه‌های ردشده: ${weekForm.hypothesesRejected || "ثبت نشده"}`,
+          `زمان واقعی: ${weekForm.timeSpentMinutes ? `${weekForm.timeSpentMinutes} دقیقه` : "ثبت نشده"}`,
+          `اقدام بعدی: ${weekForm.nextKeyAction || "ثبت نشده"}`,
+        ]),
+      },
+    ]);
+    toast.success("پنجرهٔ چاپ باز شد — برای ذخیرهٔ PDF مقصد را «ذخیره به‌صورت PDF» بگذار.");
+  };
+
   return (
     <div className="space-y-6">
       <PageHeader
@@ -208,6 +300,10 @@ export default function ReportsPage() {
         actions={
           <>
             <AiInsightButton section="reports" />
+            <Button variant="outline" onClick={exportReportPdf} className="h-11">
+              <FileDown className="size-4" aria-hidden="true" />
+              دریافت PDF
+            </Button>
             <Button variant="outline" onClick={() => void load()} disabled={loading} className="h-11">
               <RefreshCw className="size-4" aria-hidden="true" />
               به‌روزرسانی

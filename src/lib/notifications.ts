@@ -17,6 +17,8 @@ export const NOTIFICATION_TYPES = [
   "IDEA_MERGED",
   "IDEA_SCORED",
   "OPPORTUNITY_SAVED",
+  "TASK_DUE_SOON",
+  "TASK_OVERDUE",
   "SYSTEM",
 ] as const;
 export type NotificationType = (typeof NOTIFICATION_TYPES)[number];
@@ -26,6 +28,8 @@ export const NOTIFICATION_TYPE_LABELS: Record<NotificationType, string> = {
   IDEA_MERGED: "ادغام ایده‌ها",
   IDEA_SCORED: "امتیاز ایده",
   OPPORTUNITY_SAVED: "فرصت درآمدی",
+  TASK_DUE_SOON: "ددلاین نزدیک",
+  TASK_OVERDUE: "وظیفه عقب‌افتاده",
   SYSTEM: "سیستم",
 };
 
@@ -40,6 +44,8 @@ export interface NotifyCopy {
   body: string;
   /** In-app navigation target — must start with "/" (honest internal link). */
   linkUrl?: string;
+  /** Entity this row belongs to (e.g. taskId) — dedupe key for reminders. */
+  relatedId?: string;
 }
 
 /** Ready-made Persian copy builders — one per notifying flow. */
@@ -70,6 +76,38 @@ export function opportunitySavedNotification(opportunityTitle: string): NotifyCo
   };
 }
 
+/** Honest coarse due label — «امروز» / «فردا» / «در N روز» — no fake precision. */
+export function dueSoonLabelFa(dueDate: Date, now: number): string {
+  const hours = Math.max(0, Math.round((dueDate.getTime() - now) / 3_600_000));
+  if (hours < 24) return hours <= 1 ? "کمتر از یک ساعت دیگر" : `حدود ${hours} ساعت دیگر`;
+  const days = Math.round(hours / 24);
+  return days === 1 ? "فردا" : `در ${days} روز`;
+}
+
+/** Task due within the reminder window — fires once per task (relatedId dedupe). */
+export function taskDueSoonNotification(
+  taskTitle: string,
+  dueDate: Date,
+  now: number = Date.now()
+): NotifyCopy {
+  return {
+    type: "TASK_DUE_SOON",
+    title: "ددلاین نزدیک است",
+    body: `«${taskTitle}» ${dueSoonLabelFa(dueDate, now)} موعد دارد؛ اگر در مسیر است، روی آن تمرکز کن.`,
+    linkUrl: "/tasks",
+  };
+}
+
+/** Task past its due date and still open — one honest nudge, not nagging. */
+export function taskOverdueNotification(taskTitle: string, dueDate: Date): NotifyCopy {
+  return {
+    type: "TASK_OVERDUE",
+    title: "وظیفه از موعد گذشته است",
+    body: `«${taskTitle}» از موعدش (${new Intl.DateTimeFormat("fa-IR", { dateStyle: "medium" }).format(dueDate)}) گذشته و هنوز باز است؛ برنامهٔ امروز را با آن هم‌تراز کن یا موعد را صادقانه جابه‌جا کن.`,
+    linkUrl: "/tasks",
+  };
+}
+
 function clamp(value: string, max: number): string {
   const trimmed = value.trim();
   return trimmed.length > max ? `${trimmed.slice(0, max - 1)}…` : trimmed;
@@ -91,6 +129,7 @@ export async function notifyUser(userId: string, copy: NotifyCopy): Promise<void
         title: clamp(copy.title, MAX_TITLE),
         body: clamp(copy.body ?? "", MAX_BODY),
         linkUrl: linkUrl && linkUrl.startsWith("/") ? linkUrl.slice(0, MAX_LINK) : null,
+        relatedId: copy.relatedId?.trim() ? copy.relatedId.trim() : null,
       },
     });
   } catch (error) {

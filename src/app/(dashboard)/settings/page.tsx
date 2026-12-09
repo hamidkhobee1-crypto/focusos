@@ -8,6 +8,7 @@ import {
   ClipboardList,
   DatabaseBackup,
   DownloadCloud,
+  FlaskConical,
   KeyRound,
   Loader2,
   Palette,
@@ -17,6 +18,7 @@ import {
   ScrollText,
   Settings2,
   Timer,
+  Trash2,
   TriangleAlert,
   UserRound,
   Volume2,
@@ -243,6 +245,8 @@ export default function SettingsPage() {
   const [restoreBusy, setRestoreBusy] = React.useState(false);
   const [backups, setBackups] = React.useState<BackupRecord[]>([]);
   const [backupsLoading, setBackupsLoading] = React.useState(true);
+  // Decision #43 — sample workspace (seed/clear); null = idle.
+  const [demoBusy, setDemoBusy] = React.useState<"seed" | "clear" | null>(null);
   // Honest-error contract (decision #37): a failed fetch must NEVER render as
   // «no backups yet» — that would fabricate a false fact about real data.
   const [backupsError, setBackupsError] = React.useState(false);
@@ -579,6 +583,34 @@ export default function SettingsPage() {
       await loadBackups();
     } finally {
       setRestoreBusy(false);
+    }
+  };
+
+  // Decision #43 — sample workspace lifecycle. Errors surface verbatim
+  // (the 409 DEMO_EXISTS message tells the user what to do next).
+  const seedDemo = async () => {
+    if (demoBusy !== null) return;
+    setDemoBusy("seed");
+    try {
+      const res = await api<{ message: string }>("/api/demo/seed", { method: "POST" });
+      toast.success(res.message ?? "دادهٔ نمونه بارگذاری شد");
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "خطای شبکه — دوباره تلاش کنید");
+    } finally {
+      setDemoBusy(null);
+    }
+  };
+
+  const clearDemo = async () => {
+    if (demoBusy !== null) return;
+    setDemoBusy("clear");
+    try {
+      const res = await api<{ message: string }>("/api/demo/clear", { method: "POST" });
+      toast.success(res.message ?? "دادهٔ نمونه پاک شد");
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "خطای شبکه — دوباره تلاش کنید");
+    } finally {
+      setDemoBusy(null);
     }
   };
 
@@ -1230,6 +1262,43 @@ export default function SettingsPage() {
               </div>
             )}
           </div>
+        </CardContent>
+      </Card>
+
+      {/* Decision #43 — sample workspace: learn the product on real-looking
+          data, or wipe the marker-scoped sample rows when done. */}
+      <Card>
+        <CardHeader className="pb-3">
+          <CardTitle className="flex items-center gap-2 text-base">
+            <FlaskConical className="size-4" aria-hidden="true" />
+            دادهٔ نمونهٔ دمو
+          </CardTitle>
+          <CardDescription>
+            یک فضای کاری کامل نمونه (ایده، پروژه، وظیفه، ریسک، مالی و آزمایش) بارگذاری می‌کند تا محصول را روی دادهٔ واقعی‌نما بشناسی. همهٔ ردیف‌های نمونه پیشوند «نمونه — » دارند و پاک‌سازی فقط همان‌ها را حذف می‌کند؛ توجه: اگر خودت داخل پروژهٔ نمونه دادهٔ تازه ساخته باشی، آن داده با حذف پروژهٔ نمونه همراهش می‌رود.
+          </CardDescription>
+        </CardHeader>
+        <CardContent className="flex flex-wrap gap-2">
+          <Button onClick={() => void seedDemo()} disabled={demoBusy !== null} className="h-11">
+            {demoBusy === "seed" ? (
+              <Loader2 className="size-4 animate-spin" aria-hidden="true" />
+            ) : (
+              <Sparkles className="size-4" aria-hidden="true" />
+            )}
+            بارگذاری دادهٔ نمونه
+          </Button>
+          <Button
+            variant="outline"
+            onClick={() => void clearDemo()}
+            disabled={demoBusy !== null}
+            className="h-11"
+          >
+            {demoBusy === "clear" ? (
+              <Loader2 className="size-4 animate-spin" aria-hidden="true" />
+            ) : (
+              <Trash2 className="size-4" aria-hidden="true" />
+            )}
+            پاک‌سازی دادهٔ نمونه
+          </Button>
         </CardContent>
       </Card>
 

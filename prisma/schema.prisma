@@ -647,11 +647,16 @@ model RateLimitWindow {
 model Notification {
   id        String    @id @default(cuid())
   userId    String
-  // IDEA_MERGED | IDEA_SCORED | OPPORTUNITY_SAVED | SYSTEM
+  // IDEA_MERGED | IDEA_SCORED | OPPORTUNITY_SAVED | TASK_DUE_SOON |
+  // TASK_OVERDUE | SYSTEM
   type      String
   title     String
   body      String    @default("")
   linkUrl   String? // in-app navigation target, e.g. /scoring
+  // Entity this row belongs to (e.g. taskId for deadline reminders) — a plain
+  // string on purpose: the referenced row may vanish while the notification
+  // history stays readable. Reminder sync dedupes on (userId, type, relatedId).
+  relatedId String?
   readAt    DateTime?
   createdAt DateTime  @default(now())
 
@@ -659,6 +664,7 @@ model Notification {
 
   @@index([userId, readAt])
   @@index([userId, createdAt])
+  @@index([userId, type, relatedId])
 }
 
 // Radar analysis history (decision #40). Every AI revenue-radar run over the

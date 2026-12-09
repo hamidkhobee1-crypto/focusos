@@ -6,10 +6,13 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { db } from "@/lib/db";
 import { hashPassword } from "@/lib/auth/password";
 import {
+  dueSoonLabelFa,
   ideaMergedNotification,
   ideaScoredNotification,
   notifyUser,
   opportunitySavedNotification,
+  taskDueSoonNotification,
+  taskOverdueNotification,
 } from "@/lib/notifications";
 
 let userId: string;
@@ -129,5 +132,48 @@ describe("merge flow produces a bell event (integration of the hook)", () => {
     expect(row).not.toBeNull();
     expect(row?.body).toContain("ایدهٔ اصلی ادغام");
     expect(row?.body).toContain("ایدهٔ ادغام‌شونده");
+  });
+});
+
+describe("deadline reminder builders (decision #43)", () => {
+  it("due-soon copy names the task and the honest coarse horizon", () => {
+    const now = Date.now();
+    const copy = taskDueSoonNotification("مصاحبه با سازنده‌ها", new Date(now + 2 * 3_600_000), now);
+    expect(copy.type).toBe("TASK_DUE_SOON");
+    expect(copy.title).toContain("ددلاین");
+    expect(copy.body).toContain("مصاحبه با سازنده‌ها");
+    expect(copy.body).toContain("موعد");
+    expect(copy.linkUrl).toBe("/tasks");
+  });
+
+  it("due-soon label stays honest for near and far horizons", () => {
+    const now = Date.now();
+    expect(dueSoonLabelFa(new Date(now + 30 * 60_000), now)).toContain("ساعت");
+    expect(dueSoonLabelFa(new Date(now + 26 * 3_600_000), now)).toBe("فردا");
+    expect(dueSoonLabelFa(new Date(now + 72 * 3_600_000), now)).toBe("در 3 روز");
+  });
+
+  it("overdue copy carries the date and the honest choice framing", () => {
+    const copy = taskOverdueNotification("تحلیل قیمت‌گذاری", new Date(Date.now() - 86_400_000));
+    expect(copy.type).toBe("TASK_OVERDUE");
+    expect(copy.body).toContain("تحلیل قیمت‌گذاری");
+    expect(copy.body).toContain("جابه‌جا");
+    expect(copy.linkUrl).toBe("/tasks");
+  });
+
+  it("notifyUser persists relatedId for reminder dedupe", async () => {
+    await notifyUser(userId, {
+      type: "TASK_DUE_SOON",
+      title: "ددلاین نزدیک است",
+      body: "«تست مربوط» 2 ساعت دیگر موعد دارد.",
+      linkUrl: "/tasks",
+      relatedId: "task-xyz-123",
+    });
+    const row = await db.notification.findFirst({
+      where: { userId, relatedId: "task-xyz-123" },
+    });
+    expect(row).not.toBeNull();
+    expect(row?.type).toBe("TASK_DUE_SOON");
+    await db.notification.deleteMany({ where: { userId, relatedId: "task-xyz-123" } });
   });
 });

@@ -9,6 +9,7 @@ import { z } from "zod";
 import { ApiError, jsonOk, withApi } from "@/lib/api/response";
 import { withHasMore, pageQuery, pagedParams, pagedResult } from "@/lib/api/pagination";
 import { db } from "@/lib/db";
+import { syncDeadlineReminders } from "@/modules/notifications/reminders";
 
 const listQuerySchema = z.object({
   filter: z.enum(["all", "unread"]).optional(),
@@ -20,6 +21,10 @@ export const GET = withApi({ auth: true }, async ({ req, user }) => {
   const query = listQuerySchema.parse(Object.fromEntries(req.nextUrl.searchParams));
   const paging = pagedParams(query);
   const where = { userId: user.id, ...(query.filter === "unread" ? { readAt: null } : {}) };
+
+  // Deadline reminders (decision #43): listing is also the sync trigger.
+  // Best-effort by contract — it never throws and never duplicates.
+  await syncDeadlineReminders(user.id);
 
   const [rows, unreadCount] = await Promise.all([
     (async () => {

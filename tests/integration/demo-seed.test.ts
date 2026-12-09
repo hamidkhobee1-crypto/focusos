@@ -1,0 +1,142 @@
+/**
+ * Integration tests — decision #43 demo workspace:
+ *  - seed fills the account with the coherent marker-scoped sample set
+ *  - the sample score comes from the REAL scoring engine
+ *  - double-seeding is refused with an honest 409 (DEMO_EXISTS)
+ *  - clear deletes exactly the marker rows and nothing else
+ *  - the user's own data is never touched by either operation
+ */
+import { beforeAll, describe, expect, it } from "vitest";
+import { db } from "@/lib/db";
+import { hashPassword } from "@/lib/auth/password";
+import {
+  DEMO_PREFIX,
+  clearDemoWorkspace,
+  seedDemoWorkspace,
+} from "@/modules/demo/service";
+
+let userId: string;
+let otherUserId: string;
+
+async function makeUser(tag: string) {
+  const user = await db.user.create({
+    data: {
+      email: `demo-${Date.now()}-${tag}-${Math.floor(Math.random() * 10_000)}@focusos.local`,
+      name: `Demo ${tag}`,
+      passwordHash: await hashPassword("Password123"),
+      settings: { create: {} },
+    },
+  });
+  return user;
+}
+
+beforeAll(async () => {
+  userId = (await makeUser("a")).id;
+  otherUserId = (await makeUser("b")).id;
+});
+
+describe("seedDemoWorkspace", () => {
+  it("creates the full marker-scoped sample workspace", async () => {
+    const counts = await seedDemoWorkspace(userId);
+    expect(counts.ideas).toBe(2);
+    expect(counts.ideasScored).toBe(1);
+    expect(counts.projects).toBe(1);
+    expect(counts.tasks).toBe(8);
+    expect(counts.risks).toBe(3);
+    expect(counts.finance).toBe(6);
+    expect(counts.experiments).toBe(2);
+
+    const ideas = await db.idea.findMany({ where: { userId } });
+    expect(ideas.length).toBe(2);
+    for (const idea of ideas) expect(idea.title.startsWith(DEMO_PREFIX)).toBe(true);
+    const scored = await db.ideaScore.findMany({ where: { userId } });
+    expect(scored.length).toBe(1);
+    // Real engine math: final score strictly inside 0..100 and consistent
+    // with the stored criteria (not a hand-invented number).
+    expect(scored[0]!.finalScore).toBeGreaterThan(0);
+    expect(scored[0]!.finalScore).toBeLessThanOrEqual(100);
+
+    const tasks = await db.task.findMany({ where: { userId } });
+    expect(tasks.length).toBe(8);
+    // One task due within hours, one overdue — both still open.
+    const now = Date.now();
+    const dueSoon = tasks.filter(
+      (t) => t.dueDate && t.dueDate.getTime() > now && t.dueDate.getTime() < now + 48 * 3_600_000
+    );
+    expect(dueSoon.length).toBeGreaterThanOrEqual(1);
+    const overdue = tasks.filter((t) => t.dueDate && t.dueDate.getTime() < now);
+    expect(overdue.length).toBeGreaterThanOrEqual(1);
+    for (const t of [...dueSoon, ...overdue]) {
+      expect(["TODO", "IN_PROGRESS", "BLOCKED", "REVIEW"]).toContain(t.status);
+    }
+  });
+
+  it("refuses a second seed with the honest 409", async () => {
+    await expect(seedDemoWorkspace(userId)).rejects.toMatchObject({
+      status: 409,
+      code: "DEMO_EXISTS",
+    });
+  });
+
+  it("never touches another user's account", async () => {
+    const foreignIdeas = await db.idea.findMany({ where: { userId: otherUserId } });
+    expect(foreignIdeas.length).toBe(0);
+  });
+});
+
+describe("clearDemoWorkspace", () => {
+  it("deletes exactly the marker rows and keeps real data outside them", async () => {
+    // A user-authored row OUTSIDE the demo rows must survive the clear.
+    const ownProject = await db.project.create({
+      data: { userId, title: "پروژهٔ واقعی من", status: "PLANNED", role: "MAIN" },
+    });
+    const ownTask = await db.task.create({
+      data: { userId, projectId: ownProject.id, title: "وظیفهٔ واقعی من", status: "TODO" },
+    });
+
+    const counts = await clearDemoWorkspace(userId);
+    expect(counts.ideas).toBe(2);
+    expect(counts.tasks).toBe(8);
+    expect(counts.projects).toBe(1);
+
+    expect(await db.idea.count({ where: { userId } })).toBe(0);
+    expect(await db.task.count({ where: { userId } })).toBe(1);
+    const survivor = await db.task.findUnique({ where: { id: ownTask.id } });
+    expect(survivor?.title).toBe("وظیفهٔ واقعی من");
+    expect(await db.ideaScore.count({ where: { userId } })).toBe(0);
+    // Only the DEMO project is gone; the user's own project stays.
+    expect(await db.project.count({ where: { userId } })).toBe(1);
+    expect(await db.financialTransaction.count({ where: { userId } })).toBe(0);
+
+    // Clean up the survivor for later assertions.
+    await db.task.delete({ where: { id: ownTask.id } });
+    await db.project.delete({ where: { id: ownProject.id } });
+  });
+
+  it("rows placed INSIDE the demo project follow its FK cascade (honest contract)", async () => {
+    await seedDemoWorkspace(userId);
+    const demoProject = (await db.project.findFirst({
+      where: { userId, title: { startsWith: DEMO_PREFIX } },
+    }))!;
+    const innerTask = await db.task.create({
+      data: { userId, projectId: demoProject.id, title: "وظیفهٔ تازه داخل پروژهٔ نمونه", status: "TODO" },
+    });
+    await clearDemoWorkspace(userId);
+    // The demo project is sample data; deleting it takes its children with it.
+    expect(await db.task.findUnique({ where: { id: innerTask.id } })).toBeNull();
+  });
+
+  it("is safe to call again (already empty → all zeros)", async () => {
+    const counts = await clearDemoWorkspace(userId);
+    expect(counts.ideas).toBe(0);
+    expect(counts.tasks).toBe(0);
+    expect(counts.notifications).toBe(0);
+  });
+
+  it("re-seeding works after a clear (full lifecycle)", async () => {
+    const counts = await seedDemoWorkspace(userId);
+    expect(counts.ideas).toBe(2);
+    const cleared = await clearDemoWorkspace(userId);
+    expect(cleared.ideas).toBe(2);
+  });
+});

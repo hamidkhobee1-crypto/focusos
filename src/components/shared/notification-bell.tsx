@@ -16,7 +16,16 @@
 
 import * as React from "react";
 import { useRouter } from "next/navigation";
-import { Bell, Gauge, GitMerge, Radar, Sparkles, Trash2 } from "lucide-react";
+import {
+  AlarmClock,
+  Bell,
+  CalendarClock,
+  Gauge,
+  GitMerge,
+  Radar,
+  Sparkles,
+  Trash2,
+} from "lucide-react";
 import { Button } from "@/components/ui/button";
 import {
   Popover,
@@ -38,6 +47,8 @@ const TYPE_META: Record<
   IDEA_MERGED: { label: "ادغام", icon: GitMerge, tone: "text-sky-500" },
   IDEA_SCORED: { label: "امتیاز", icon: Gauge, tone: "text-emerald-500" },
   OPPORTUNITY_SAVED: { label: "فرصت", icon: Radar, tone: "text-amber-500" },
+  TASK_DUE_SOON: { label: "ددلاین", icon: CalendarClock, tone: "text-orange-500" },
+  TASK_OVERDUE: { label: "عقب‌افتاده", icon: AlarmClock, tone: "text-red-500" },
   SYSTEM: { label: "سیستم", icon: Sparkles, tone: "text-violet-500" },
 };
 

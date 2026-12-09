@@ -70,6 +70,8 @@ export default function DashboardPage() {
   const [data, setData] = React.useState<DashboardData | null>(null);
   const [loading, setLoading] = React.useState(true);
   const [generateBusy, setGenerateBusy] = React.useState(false);
+  // Decision #43 — sample-workspace seeding from the empty dashboard.
+  const [seedBusy, setSeedBusy] = React.useState(false);
   // Decision #40 — 14-day focus trend for the professional dashboard chart.
   const [trends, setTrends] = React.useState<TrendsDto | null>(null);
 
@@ -132,6 +134,22 @@ export default function DashboardPage() {
       toast.error(error instanceof Error ? error.message : "خطای شبکه — دوباره تلاش کنید");
     } finally {
       setGenerateBusy(false);
+    }
+  };
+
+  // Decision #43 — one call fills the account with the coherent sample
+  // workspace, so an empty dashboard still teaches the product.
+  const seedDemo = async () => {
+    if (seedBusy) return;
+    setSeedBusy(true);
+    try {
+      const res = await api<{ message: string }>("/api/demo/seed", { method: "POST" });
+      toast.success(res.message ?? "دادهٔ نمونه بارگذاری شد");
+      await load();
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "خطای شبکه — دوباره تلاش کنید");
+    } finally {
+      setSeedBusy(false);
     }
   };
 
@@ -229,11 +247,23 @@ export default function DashboardPage() {
               <EmptyState
                 icon={FolderKanban}
                 title="پروژه‌ی اصلی فعالی ندارید"
-                hint="از میان ایده‌های تحلیل‌شده یک پروژه اصلی انتخاب کنید."
+                hint="از میان ایده‌های تحلیل‌شده یک پروژه اصلی انتخاب کنید، یا با دادهٔ نمونه محصول را بشناسید."
                 action={
-                  <Button asChild className="h-11">
-                    <Link href="/projects">انتخاب پروژه اصلی</Link>
-                  </Button>
+                  <div className="flex flex-col items-center gap-2">
+                    <Button asChild className="h-11">
+                      <Link href="/projects">انتخاب پروژه اصلی</Link>
+                    </Button>
+                    <Button
+                      variant="ghost"
+                      size="sm"
+                      onClick={() => void seedDemo()}
+                      disabled={seedBusy}
+                      className="h-9"
+                    >
+                      <Sparkles className="size-4" aria-hidden="true" />
+                      {seedBusy ? "در حال بارگذاری…" : "بارگذاری دادهٔ نمونه"}
+                    </Button>
+                  </div>
                 }
               />
             )}
