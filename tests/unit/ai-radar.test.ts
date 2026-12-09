@@ -9,6 +9,8 @@ import { INJECTION_HARDENING_RULE } from "@/lib/ai/guard";
 import {
   RADAR_BASES,
   RADAR_BASIS_LABELS,
+  RADAR_GEOGRAPHIES,
+  RADAR_GEOGRAPHY_LABELS,
   RADAR_HORIZONS,
   RADAR_HORIZON_LABELS,
   aiRadarSchema,
@@ -26,6 +28,8 @@ function validProposal(index: number): AiRadar["proposals"][number] {
     revenueModel: "اشتراک ماهانه",
     horizon: index % 3 === 0 ? "QUICK_WIN" : index % 3 === 1 ? "MID_TERM" : "LONG_TERM",
     basis: index % 2 === 0 ? "CATEGORY_INFER" : "OWN_DATA",
+    // Decision #44 — a mix of domestic and cross-border hypotheses.
+    geography: index % 2 === 0 ? "GLOBAL" : index === 5 ? "BOTH" : "IRAN",
     pros: ["شروع کم‌هزینه"],
     cons: ["نیاز به اعتبارسنجی بازار"],
     suggestedAction: "این هفته با پنج مشتری احتمالی صحبت کن.",
@@ -83,6 +87,19 @@ describe("aiRadarSchema", () => {
     if (withDefault.success) expect(withDefault.data.basis).toBe("CATEGORY_INFER");
   });
 
+  it("accepts a proposal with geography omitted (defaults to IRAN, decision #44)", () => {
+    const { geography: _drop, ...withoutGeography } = validProposal(7);
+    const withDefault = aiRadarSchema.shape.proposals.element.safeParse(withoutGeography);
+    expect(withDefault.success).toBe(true);
+    if (withDefault.success) expect(withDefault.data.geography).toBe("IRAN");
+  });
+
+  it("rejects an unknown geography label (the honest geography gate, decision #44)", () => {
+    const bad = validRadar();
+    bad.proposals[0].geography = "WORLDWIDE" as never;
+    expect(aiRadarSchema.safeParse(bad).success).toBe(false);
+  });
+
   it("rejects unknown horizon values (the honest-contract gate)", () => {
     const bad = validRadar();
     bad.proposals[0].horizon = "IMMEDIATE" as never;
@@ -113,6 +130,9 @@ describe("buildAiRadarMessages", () => {
     // Decision #40 — never-refusal contract: always five analyses.
     expect(system.content).toContain("دقیقاً ۵ فرضیهٔ درآمدی");
     expect(system.content).toContain("داده کافی نیست");
+    // Decision #44 — the geographic-mix mandate + geography in the JSON shape.
+    expect(system.content).toContain("ترکیب جغرافیایی الزامی است");
+    expect(system.content).toContain('"geography":"IRAN"');
   });
 
   it("carries the sanitized idea fields and parsed tags", () => {
@@ -160,6 +180,8 @@ describe("output hygiene", () => {
     expect(clean.proposals[0].horizon).toBe("MID_TERM");
     // basis passes through untouched — it is an enum too.
     expect(clean.proposals[0].basis).toBe("OWN_DATA");
+    // geography passes through untouched — decision #44 (validProposal(1) is IRAN).
+    expect(clean.proposals[0].geography).toBe("IRAN");
   });
 
   it("normalizeAiRadar trims fields and drops empty pros/cons entries", () => {
@@ -179,6 +201,19 @@ describe("output hygiene", () => {
     expect(clean.proposals[0].pros).toEqual(["امتیاز واقعی"]);
     expect(clean.proposals[0].cons).toEqual([]);
   });
+
+  it("normalizeAiRadar fills a missing geography with the honest IRAN default (decision #44)", () => {
+    const raw = validRadar();
+    const legacy = {
+      ...raw,
+      proposals: raw.proposals.map((p) => {
+        const { geography: _drop, ...rest } = p;
+        return rest;
+      }),
+    } as unknown as AiRadar;
+    const clean = normalizeAiRadar(legacy);
+    expect(clean.proposals.every((p) => p.geography === "IRAN")).toBe(true);
+  });
 });
 
 describe("horizon contract", () => {
@@ -195,6 +230,15 @@ describe("basis contract", () => {
     expect(RADAR_BASES).toEqual(["OWN_DATA", "CATEGORY_INFER"]);
     for (const b of RADAR_BASES) {
       expect(RADAR_BASIS_LABELS[b].length).toBeGreaterThan(2);
+    }
+  });
+});
+
+describe("geography contract (decision #44)", () => {
+  it("exposes exactly three geographies, each with a Persian label", () => {
+    expect(RADAR_GEOGRAPHIES).toEqual(["IRAN", "GLOBAL", "BOTH"]);
+    for (const g of RADAR_GEOGRAPHIES) {
+      expect(RADAR_GEOGRAPHY_LABELS[g].length).toBeGreaterThan(2);
     }
   });
 });

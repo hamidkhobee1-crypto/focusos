@@ -1,7 +1,7 @@
 "use client";
 
 import * as React from "react";
-import { ChevronDown, ExternalLink, History, Plus, Radar, RefreshCw, Search, Sparkles, Trash2 } from "lucide-react";
+import { ChevronDown, ExternalLink, Globe, History, Plus, Radar, RefreshCw, Search, Sparkles, Trash2 } from "lucide-react";
 import { toast } from "@/lib/toast";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -44,7 +44,7 @@ import type { Idea } from "@/components/shared/api-types";
    search secret is configured, the disabled state is shown, never fake
    results. AI proposals never auto-persist: «پیش‌ثبت» only opens the form. ── */
 
-import { RADAR_BASIS_LABELS, RADAR_HORIZON_LABELS, type AiRadarProposal } from "@/modules/opportunities/ai-radar";
+import { RADAR_BASIS_LABELS, RADAR_GEOGRAPHY_LABELS, RADAR_HORIZON_LABELS, type AiRadarProposal } from "@/modules/opportunities/ai-radar";
 import { MARKETPLACE_DISCLAIMER, type MarketplaceEntry } from "@/modules/opportunities/marketplaces";
 
 interface RadarHistoryItem {
@@ -500,6 +500,15 @@ export default function OpportunitiesPage() {
                         >
                           {RADAR_BASIS_LABELS[p.basis] ?? "استنتاج دسته‌بندی"}
                         </Badge>
+                        {/* Decision #44 — honest geography badge on every proposal. */}
+                        <Badge
+                          variant={p.geography === "IRAN" ? "outline" : "default"}
+                          className="gap-1"
+                          title={p.geography === "IRAN" ? "این مسیر درآمدی داخل ایران است" : "این مسیر درآمدی خارج از ایران یا ترکیبی است"}
+                        >
+                          <Globe className="size-3" aria-hidden="true" />
+                          {RADAR_GEOGRAPHY_LABELS[p.geography] ?? "داخل ایران"}
+                        </Badge>
                       </div>
                     </div>
                     <p className="text-xs leading-6 text-muted-foreground">{p.description}</p>
@@ -534,20 +543,57 @@ export default function OpportunitiesPage() {
               {/* Decision #40 — real sales channels from the static curated directory. */}
               {radarMarkets.length > 0 ? (
                 <div className="rounded-lg border bg-muted/30 p-3">
-                  <p className="text-xs font-semibold">بازارهای واقعی پیشنهادی برای فروش</p>
+                  <p className="text-xs font-semibold">بازارهای واقعی پیشنهادی برای فروش (ایران و جهان)</p>
                   <ul className="mt-2 grid grid-cols-1 gap-2 sm:grid-cols-2">
                     {radarMarkets.map((m) => (
                       <li key={m.name} className="rounded-md border bg-background p-2.5">
-                        <a
-                          href={m.url}
-                          target="_blank"
-                          rel="noopener noreferrer"
-                          className="flex items-center gap-1 text-sm font-medium hover:underline"
-                        >
-                          {m.name}
-                          <ExternalLink className="size-3 shrink-0" aria-hidden="true" />
-                        </a>
+                        <div className="flex flex-wrap items-center justify-between gap-1.5">
+                          <a
+                            href={m.url}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="flex items-center gap-1 text-sm font-medium hover:underline"
+                          >
+                            {m.name}
+                            <ExternalLink className="size-3 shrink-0" aria-hidden="true" />
+                          </a>
+                          {/* Decision #44 — explicit IRAN/GLOBAL badge per platform. */}
+                          <Badge
+                            variant={m.region === "GLOBAL" ? "default" : "outline"}
+                            className="gap-1 shrink-0"
+                            title={m.region === "GLOBAL" ? "پلتفرم جهانی — مشتری خارج از ایران" : "پلتفرم داخلی — مشتری در ایران"}
+                          >
+                            <Globe className="size-3" aria-hidden="true" />
+                            {m.region === "GLOBAL" ? "جهانی" : "ایران"}
+                          </Badge>
+                        </div>
                         <p className="mt-0.5 text-[11px] leading-5 text-muted-foreground">{m.bestFor}</p>
+                        {/* Decision #44 — registration + customer-acquisition guidance
+                            (disclosed on demand, advisory common knowledge). */}
+                        <details className="mt-1.5 group">
+                          <summary className="flex cursor-pointer select-none items-center gap-1 text-[11px] font-medium text-primary transition-colors hover:underline">
+                            <ChevronDown className="size-3 transition-transform group-open:rotate-180" aria-hidden="true" />
+                            راهنمای ثبت‌نام و مشتری‌گیری
+                          </summary>
+                          <div className="mt-1.5 space-y-1.5">
+                            <div>
+                              <p className="text-[11px] font-semibold">ثبت‌نام:</p>
+                              <ol className="mt-0.5 list-decimal space-y-0.5 pr-4 text-[11px] leading-5 text-muted-foreground">
+                                {m.signup.map((s) => (
+                                  <li key={s}>{s}</li>
+                                ))}
+                              </ol>
+                            </div>
+                            <div>
+                              <p className="text-[11px] font-semibold">مشتری‌گیری:</p>
+                              <ul className="mt-0.5 list-disc space-y-0.5 pr-4 text-[11px] leading-5 text-muted-foreground">
+                                {m.customers.map((c) => (
+                                  <li key={c}>{c}</li>
+                                ))}
+                              </ul>
+                            </div>
+                          </div>
+                        </details>
                       </li>
                     ))}
                   </ul>

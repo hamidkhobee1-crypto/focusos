@@ -48,6 +48,21 @@ export const RADAR_BASIS_LABELS: Record<RadarBasis, string> = {
   CATEGORY_INFER: "استنتاج دسته‌بندی",
 };
 
+/**
+ * Decision #44 — honest geography of each hypothesis: IRAN (داخلی),
+ * GLOBAL (فرامرزی) or BOTH (ترکیبی). The user asked for «فقط روش‌های داخل
+ * ایران نباشد و خارج ایران هم باشد» — so the prompt mandates at least two
+ * cross-border hypotheses and every proposal carries an explicit badge.
+ */
+export const RADAR_GEOGRAPHIES = ["IRAN", "GLOBAL", "BOTH"] as const;
+export type RadarGeography = (typeof RADAR_GEOGRAPHIES)[number];
+
+export const RADAR_GEOGRAPHY_LABELS: Record<RadarGeography, string> = {
+  IRAN: "داخل ایران",
+  GLOBAL: "بین‌المللی",
+  BOTH: "ایران و جهان",
+};
+
 export const aiRadarProposalSchema = z.object({
   title: z.string().min(5, "عنوان فرصت حداقل ۵ نویسه است").max(160),
   description: z.string().min(10).max(1000),
@@ -55,6 +70,8 @@ export const aiRadarProposalSchema = z.object({
   horizon: z.enum(RADAR_HORIZONS),
   // Decision #40 — honest basis label per proposal.
   basis: z.enum(RADAR_BASES).default("CATEGORY_INFER"),
+  // Decision #44 — honest geography label per proposal.
+  geography: z.enum(RADAR_GEOGRAPHIES).default("IRAN"),
   pros: z.array(z.string().min(2).max(200)).max(5).default([]),
   cons: z.array(z.string().min(2).max(200)).max(5).default([]),
   suggestedAction: z.string().min(5).max(300),
@@ -85,12 +102,13 @@ const RADAR_SYSTEM = `تو تحلیلگر فرصت‌های درآمدی FocusOS
 
 قواعد:
 - خروجی فقط JSON معتبر، بدون \`\`\` و بدون متن اضافه، دقیقاً این ساختار:
-{"summary":"...","proposals":[{"title":"...","description":"...","revenueModel":"...","horizon":"QUICK_WIN","basis":"OWN_DATA","pros":["..."],"cons":["..."],"suggestedAction":"...","evidenceNeed":"..."}]}
+{"summary":"...","proposals":[{"title":"...","description":"...","revenueModel":"...","horizon":"QUICK_WIN","basis":"OWN_DATA","geography":"IRAN","pros":["..."],"cons":["..."],"suggestedAction":"...","evidenceNeed":"..."}]}
 - هرگز ننویس «داده کافی نیست» یا «داده‌های کافی برای ارزیابی بازار و رقبا در دسترس نیست» — همیشه ۵ تحلیل بده.
 - basis: اگر فرضیه مستقیم از فیلدهای خود ایده ساخته شده «OWN_DATA» و اگر از شناخت کلی همان دسته‌بندیِ محصول/خدمت استنتاج شده «CATEGORY_INFER»؛ هر فرضیه باید دقیقاً یکی از این دو باشد و این برچسب صادقانه باشد.
 - summary: دو تا چهار جمله فارسی که صادقانه می‌گوید کدام فرضیه‌ها بر دادهٔ ایده تکیه دارند و کدام‌ها استنتاج دسته‌بندی‌اند؛ حدس را حدس بنام ولی تحلیل را رها نکن.
 - ۵ فرضیه باید پنج راه درآمدی «متفاوت» باشند (نه تکرار خودِ ایده و نه تکرار هم): عنوان کوتاه، توضیح مشخص، مدل درآمدی (چگونه پول وارد می‌شود)، افق (QUICK_WIN چند هفته، MID_TERM چند ماه، LONG_TERM بیشتر)، امتیازها و محدودیت‌های صادقانه، اقدام پیشنهادی کوچکِ همین‌هفته‌قابل‌انجام، و شواهد لازم.
-- هیچ URL، آمار، نام بازار یا منبعی از خودت نساز؛ اگر عدد یا دادهٔ بیرونی لازم است، فقط بنویس چه شواهدی باید پیدا شود.
+- ترکیب جغرافیایی الزامی است: دست‌کم دو فرضیه از پنج فرضیه باید مسیر درآمدی خارج از ایران یا ترکیبی باشد (فروش خدمت یا محصول به مشتری خارجی: فریلنسری جهانی، صادرات، محصول دیجیتال جهانی، گردشگری ورودی و مانند آن) با geography=GLOBAL یا BOTH؛ بقیه می‌توانند داخلی باشند. برای فرضیه‌های فرامرزی، چالش‌های واقعی پرداخت و انتقال ارز را صادقانه در cons بنویس ولی از ساختن نام سرویس یا آمار خودداری کن.
+- هیچ URL، آمار، نام بازار یا منبعی از خودت نساز؛ اگر عدد یا دادهٔ بیرونی لازم است، فقط بنویس چه شواهدی باید پیدا شود. (فهرست سایت‌های فروش واقعی با راهنمای ثبت‌نام و مشتری‌گیری، جداگانه از فهرست ثابتِ انتخاب‌شده به کاربر نشان داده می‌شود.)
 - فرضیه‌های تو مشورتی هستند و هرگز مدرک بازار یا شواهد اعتبارسنجی محسوب نمی‌شوند؛ سطح اعتماد همه «نامشخص» است تا خود کاربر بسنجد.
 - فقط فارسی بنویس.`;
 
@@ -143,6 +161,7 @@ export function sanitizeAiRadarOutput(radar: AiRadar): AiRadar {
       revenueModel: stripForeignScript(p.revenueModel),
       horizon: p.horizon,
       basis: p.basis,
+      geography: p.geography,
       pros: p.pros.map((x) => stripForeignScript(x)),
       cons: p.cons.map((x) => stripForeignScript(x)),
       suggestedAction: stripForeignScript(p.suggestedAction),
@@ -163,6 +182,7 @@ export function normalizeAiRadar(raw: AiRadar): AiRadar {
       suggestedAction: p.suggestedAction.trim(),
       evidenceNeed: p.evidenceNeed.trim(),
       basis: p.basis ?? "CATEGORY_INFER",
+      geography: p.geography ?? "IRAN",
       pros: Array.isArray(p.pros) ? p.pros.filter((x) => x.trim()) : [],
       cons: Array.isArray(p.cons) ? p.cons.filter((x) => x.trim()) : [],
     })),

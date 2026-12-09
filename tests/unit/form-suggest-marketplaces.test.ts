@@ -131,3 +131,58 @@ describe("marketplaces directory", () => {
     expect(MARKETPLACE_DISCLAIMER).toContain("آمار بازار");
   });
 });
+
+describe("marketplaces directory — global coverage (decision #44)", () => {
+  const REPRESENTATIVE_CATEGORIES: Array<[string, string[]]> = [
+    ["فروشگاه آنلاین کیف دست‌دوز", ["کیف", "تولید"]],
+    ["خدمات طراحی و برنامه‌نویسی", ["طراحی"]],
+    ["آموزش و مهارت", ["دوره", "آنلاین"]],
+    ["غذای خانگی", ["غذا"]],
+    ["گردشگری و بوم‌گردی", ["اقامتگاه"]],
+    ["مکمل و سلامت", ["سلامت"]],
+  ];
+
+  it("every category always carries at least one GLOBAL channel", () => {
+    for (const [category, tags] of REPRESENTATIVE_CATEGORIES) {
+      const list = suggestMarketplaces(category, tags);
+      expect(list.length).toBeGreaterThan(0);
+      expect(
+        list.some((m) => m.region === "GLOBAL"),
+        `no GLOBAL channel for «${category}»`
+      ).toBe(true);
+      expect(list.some((m) => m.region === "IRAN")).toBe(true);
+    }
+  });
+
+  it("every entry carries valid region, https URL and honest guidance arrays", () => {
+    for (const [category, tags] of REPRESENTATIVE_CATEGORIES) {
+      for (const m of suggestMarketplaces(category, tags)) {
+        expect(["IRAN", "GLOBAL"]).toContain(m.region);
+        expect(m.url).toMatch(/^https:\/\//);
+        expect(m.signup.length).toBeGreaterThanOrEqual(2);
+        expect(m.signup.length).toBeLessThanOrEqual(4);
+        expect(m.customers.length).toBeGreaterThanOrEqual(1);
+        for (const step of [...m.signup, ...m.customers]) {
+          expect(step.length).toBeGreaterThan(8);
+        }
+      }
+    }
+  });
+
+  it("global channels the user asked for are present by name", () => {
+    const services = suggestMarketplaces("خدمات فریلنسری");
+    expect(services.some((m) => m.name === "Fiverr")).toBe(true);
+    expect(services.some((m) => m.name === "Upwork")).toBe(true);
+    const tourism = suggestMarketplaces("گردشگری و اقامتگاه");
+    expect(tourism.some((m) => m.name === "Airbnb")).toBe(true);
+    const digital = suggestMarketplaces("دورهٔ آموزشی آنلاین");
+    expect(digital.some((m) => m.name === "Gumroad")).toBe(true);
+    expect(digital.some((m) => m.name === "Udemy")).toBe(true);
+  });
+
+  it("the disclaimer covers the #44 guidance (registration + customers)", () => {
+    expect(MARKETPLACE_DISCLAIMER).toContain("ثبت‌نام");
+    expect(MARKETPLACE_DISCLAIMER).toContain("مشتری‌گیری");
+    expect(MARKETPLACE_DISCLAIMER).toContain("فرامرزی");
+  });
+});
