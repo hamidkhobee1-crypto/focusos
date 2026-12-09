@@ -30,6 +30,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { ConfirmDialog } from "@/components/shared/confirm-dialog";
 import { PageHeader } from "@/components/shared/page-header";
 import { AiInsightButton } from "@/components/shared/ai-insight-button";
+import { SmartFillButton } from "@/components/shared/smart-fill-button";
 import { EmptyState } from "@/components/shared/empty-state";
 import { api } from "@/components/shared/api-client";
 import { useSettings } from "@/components/shared/settings-context";
@@ -215,6 +216,40 @@ export default function WeeklyReviewPage() {
               </div>
             </CardHeader>
             <CardContent className="space-y-3">
+              {/* Decision #40 — smart draft for the weekly review (uses this week's real numbers). */}
+              <SmartFillButton
+                kind="weekly-review"
+                formHint={form.builtWhat}
+                onApply={(fields) =>
+                  setForm((p) => ({
+                    ...p,
+                    builtWhat:
+                      typeof fields.builtWhat === "string" && fields.builtWhat
+                        ? fields.builtWhat
+                        : p.builtWhat,
+                    evidenceSummary:
+                      typeof fields.evidenceSummary === "string" && fields.evidenceSummary
+                        ? fields.evidenceSummary
+                        : p.evidenceSummary,
+                    hypothesesConfirmed:
+                      typeof fields.hypothesesConfirmed === "string" && fields.hypothesesConfirmed
+                        ? fields.hypothesesConfirmed
+                        : p.hypothesesConfirmed,
+                    hypothesesRejected:
+                      typeof fields.hypothesesRejected === "string" && fields.hypothesesRejected
+                        ? fields.hypothesesRejected
+                        : p.hypothesesRejected,
+                    blockers:
+                      typeof fields.blockers === "string" && fields.blockers
+                        ? fields.blockers
+                        : p.blockers,
+                    nextKeyAction:
+                      typeof fields.nextKeyAction === "string" && fields.nextKeyAction
+                        ? fields.nextKeyAction
+                        : p.nextKeyAction,
+                  }))
+                }
+              />
               <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                 <div className="space-y-1.5">
                   <Label htmlFor="wr-built">این هفته چه ساختم؟</Label>

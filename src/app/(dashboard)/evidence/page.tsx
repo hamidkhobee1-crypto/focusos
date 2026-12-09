@@ -36,6 +36,7 @@ import { ConfirmDialog } from "@/components/shared/confirm-dialog";
 import { EmptyState } from "@/components/shared/empty-state";
 import { PageHeader } from "@/components/shared/page-header";
 import { AiInsightButton } from "@/components/shared/ai-insight-button";
+import { SmartFillButton } from "@/components/shared/smart-fill-button";
 import { VoiceGuide } from "@/components/shared/voice-guide";
 import { Pager, type PagerInfo } from "@/components/shared/pager";
 import { api } from "@/components/shared/api-client";
@@ -290,6 +291,29 @@ export default function EvidencePage() {
             </DialogDescription>
           </DialogHeader>
           <div className="grid gap-4 py-2">
+            {/* Decision #40 — smart-fill draft for the new-evidence form (editable). */}
+            <SmartFillButton
+              kind="evidence"
+              projectId={form.projectId !== "NONE" ? form.projectId : undefined}
+              formHint={form.title}
+              onApply={(fields) =>
+                setForm((f) => ({
+                  ...f,
+                  type:
+                    typeof fields.type === "string" &&
+                    Object.keys(TYPE_LABELS).includes(String(fields.type))
+                      ? String(fields.type)
+                      : f.type,
+                  title:
+                    typeof fields.title === "string" && fields.title.trim() ? fields.title : f.title,
+                  url: typeof fields.url === "string" && fields.url ? fields.url : f.url,
+                  content:
+                    typeof fields.content === "string" && fields.content
+                      ? fields.content
+                      : f.content,
+                }))
+              }
+            />
             <div className="grid grid-cols-2 gap-3">
               <div className="space-y-2">
                 <Label htmlFor="ev-type">نوع مدرک</Label>

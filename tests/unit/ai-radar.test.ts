@@ -7,6 +7,8 @@
 import { describe, expect, it } from "vitest";
 import { INJECTION_HARDENING_RULE } from "@/lib/ai/guard";
 import {
+  RADAR_BASES,
+  RADAR_BASIS_LABELS,
   RADAR_HORIZONS,
   RADAR_HORIZON_LABELS,
   aiRadarSchema,
@@ -23,6 +25,7 @@ function validProposal(index: number): AiRadar["proposals"][number] {
     description: "توضیح مشخص فرضیه بر پایهٔ داده‌های ایدهٔ ثبت‌شدهٔ کاربر.",
     revenueModel: "اشتراک ماهانه",
     horizon: index % 3 === 0 ? "QUICK_WIN" : index % 3 === 1 ? "MID_TERM" : "LONG_TERM",
+    basis: index % 2 === 0 ? "CATEGORY_INFER" : "OWN_DATA",
     pros: ["شروع کم‌هزینه"],
     cons: ["نیاز به اعتبارسنجی بازار"],
     suggestedAction: "این هفته با پنج مشتری احتمالی صحبت کن.",
@@ -33,7 +36,8 @@ function validProposal(index: number): AiRadar["proposals"][number] {
 function validRadar(): AiRadar {
   return {
     summary: "دادهٔ ایده از مسئلهٔ مشخصی حکایت دارد؛ مسیرهای درآمدی زیر گمان‌های مشورتی‌اند.",
-    proposals: [validProposal(1), validProposal(2), validProposal(3)],
+    // Decision #40 — the radar always delivers exactly 5 analyses.
+    proposals: [1, 2, 3, 4, 5].map(validProposal),
   };
 }
 
@@ -48,19 +52,35 @@ const ideaInput: RadarIdeaInput = {
 };
 
 describe("aiRadarSchema", () => {
-  it("accepts a valid radar with three proposals", () => {
+  it("accepts a valid radar with five proposals (decision #40: always five)", () => {
     const parsed = aiRadarSchema.safeParse(validRadar());
     expect(parsed.success).toBe(true);
   });
 
-  it("rejects fewer than three or more than six proposals", () => {
-    const two = aiRadarSchema.safeParse({ ...validRadar(), proposals: [validProposal(1), validProposal(2)] });
-    expect(two.success).toBe(false);
+  it("rejects fewer than five or more than six proposals", () => {
+    const four = aiRadarSchema.safeParse({
+      ...validRadar(),
+      proposals: [validProposal(1), validProposal(2), validProposal(3), validProposal(4)],
+    });
+    expect(four.success).toBe(false);
     const seven = aiRadarSchema.safeParse({
       ...validRadar(),
       proposals: [1, 2, 3, 4, 5, 6, 7].map(validProposal),
     });
     expect(seven.success).toBe(false);
+  });
+
+  it("rejects an unknown basis label (the honest basis gate)", () => {
+    const bad = validRadar();
+    bad.proposals[0].basis = "MARKET_DATA" as never;
+    expect(aiRadarSchema.safeParse(bad).success).toBe(false);
+  });
+
+  it("accepts a proposal with basis omitted (defaults to CATEGORY_INFER)", () => {
+    const { basis: _drop, ...withoutBasis } = validProposal(6);
+    const withDefault = aiRadarSchema.shape.proposals.element.safeParse(withoutBasis);
+    expect(withDefault.success).toBe(true);
+    if (withDefault.success) expect(withDefault.data.basis).toBe("CATEGORY_INFER");
   });
 
   it("rejects unknown horizon values (the honest-contract gate)", () => {
@@ -90,6 +110,9 @@ describe("buildAiRadarMessages", () => {
     expect(system.content).toContain("هیچ URL، آمار، نام بازار یا منبعی از خودت نساز");
     expect(system.content).toContain("مشورتی");
     expect(system.content).toContain('{"summary"');
+    // Decision #40 — never-refusal contract: always five analyses.
+    expect(system.content).toContain("دقیقاً ۵ فرضیهٔ درآمدی");
+    expect(system.content).toContain("داده کافی نیست");
   });
 
   it("carries the sanitized idea fields and parsed tags", () => {
@@ -127,13 +150,16 @@ describe("output hygiene", () => {
   it("sanitizeAiRadarOutput strips foreign glyphs from every rendered string", () => {
     const leaked: AiRadar = {
       summary: "تحلیل 缺 صادقانه",
-      proposals: [{ ...validProposal(1), title: "فرضیه 缺 تمیز" }],
+      proposals: [validProposal(1), validProposal(2), validProposal(3), validProposal(4), validProposal(5)],
     };
+    leaked.proposals[0] = { ...leaked.proposals[0]!, title: "فرضیه 缺 تمیز" };
     const clean = sanitizeAiRadarOutput(leaked);
     expect(clean.summary).not.toContain("缺");
     expect(clean.proposals[0].title).not.toContain("缺");
     // horizon passes through untouched — it is an enum, never model prose.
     expect(clean.proposals[0].horizon).toBe("MID_TERM");
+    // basis passes through untouched — it is an enum too.
+    expect(clean.proposals[0].basis).toBe("OWN_DATA");
   });
 
   it("normalizeAiRadar trims fields and drops empty pros/cons entries", () => {
@@ -160,6 +186,15 @@ describe("horizon contract", () => {
     expect(RADAR_HORIZONS).toEqual(["QUICK_WIN", "MID_TERM", "LONG_TERM"]);
     for (const h of RADAR_HORIZONS) {
       expect(RADAR_HORIZON_LABELS[h].length).toBeGreaterThan(2);
+    }
+  });
+});
+
+describe("basis contract", () => {
+  it("exposes exactly two honest bases, each with a Persian label", () => {
+    expect(RADAR_BASES).toEqual(["OWN_DATA", "CATEGORY_INFER"]);
+    for (const b of RADAR_BASES) {
+      expect(RADAR_BASIS_LABELS[b].length).toBeGreaterThan(2);
     }
   });
 });

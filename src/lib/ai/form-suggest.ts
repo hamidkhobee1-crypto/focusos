@@ -1,0 +1,203 @@
+/**
+ * AI form-suggest engine (decision #40) — the professional «دریافت هوشمند»
+ * button inside every creation form: وظیفهٔ جدید، ریسک جدید، مدرک جدید،
+ * تصمیم جدید، تعریف آزمایش، استراتژی خروج (شرط ادامه/بازنگری/توقف) و
+ * بازنگری هفتگی.
+ *
+ * Honesty contract (same DNA as insight/radar):
+ * - The model only sees REAL recorded context (the user's own project/idea +
+ *   whatever the user already typed). Nothing is invented about the market.
+ * - Output is a draft suggestion: every field stays editable in the form and
+ *   the UI labels it «پیشنهاد هوشمند — قابل ویرایش».
+ * - This module is pure: per-kind Zod contracts + prompt builders. The route
+ *   (/api/ai/form-suggest) gathers context, runs the shared model chain and
+ *   degrades honestly.
+ */
+
+import { z } from "zod";
+import { hardenSystemPrompt, sanitizeUntrustedText } from "@/lib/ai/guard";
+import { stripForeignScript, type LlmMessage } from "@/lib/ai/helpers";
+
+/** Every form kind that carries the «دریافت هوشمند» button. */
+export const FORM_SUGGEST_KINDS = [
+  "task",
+  "risk",
+  "evidence",
+  "decision",
+  "experiment",
+  "exit-strategy",
+  "weekly-review",
+] as const;
+
+export type FormSuggestKind = (typeof FORM_SUGGEST_KINDS)[number];
+
+export const FORM_SUGGEST_KIND_LABELS: Record<FormSuggestKind, string> = {
+  task: "وظیفهٔ جدید",
+  risk: "ریسک جدید",
+  evidence: "مدرک جدید",
+  decision: "تصمیم جدید",
+  experiment: "تعریف آزمایش",
+  "exit-strategy": "استراتژی خروج",
+  "weekly-review": "بازنگری هفتگی",
+};
+
+/* ------------------------------- contracts ------------------------------- */
+
+export const taskSuggestSchema = z.object({
+  title: z.string().min(2).max(160),
+  priority: z.enum(["CRITICAL", "HIGH", "MEDIUM", "LOW"]),
+  estimatedMinutes: z.number().int().min(5).max(1200),
+  acceptanceCriteria: z.string().min(5).max(500),
+});
+
+export const riskSuggestSchema = z.object({
+  title: z.string().min(2).max(200),
+  description: z.string().max(2000).default(""),
+  probability: z.number().int().min(1).max(5),
+  impact: z.number().int().min(1).max(5),
+  mitigation: z.string().min(5).max(2000),
+  contingency: z.string().max(2000).default(""),
+});
+
+export const evidenceSuggestSchema = z.object({
+  type: z.enum(["LINK", "NOTE", "REPORT", "IMAGE", "FILE", "TEST_RESULT", "RECEIPT"]),
+  title: z.string().min(1).max(200),
+  url: z.string().max(2048).default(""),
+  content: z.string().min(10).max(4000),
+});
+
+export const decisionSuggestSchema = z.object({
+  kind: z.enum(["GENERAL", "PROJECT_SWITCH", "RECOVERY", "EXIT", "STOP", "RESUME"]),
+  title: z.string().min(2).max(200),
+  reason: z.string().min(10).max(2000),
+  evidence: z.string().max(2000).default(""),
+  rejectedOptions: z.string().max(2000).default(""),
+  expectedOutcome: z.string().min(10).max(2000),
+});
+
+export const experimentSuggestSchema = z.object({
+  title: z.string().min(2).max(200),
+  hypothesis: z.string().min(10).max(2000),
+  method: z.string().min(10).max(2000),
+  metricTarget: z.string().min(3).max(200),
+  costNotes: z.string().max(500).default(""),
+});
+
+export const exitStrategySuggestSchema = z.object({
+  continueCondition: z.string().min(10).max(1000),
+  reviseCondition: z.string().min(10).max(1000),
+  stopCondition: z.string().min(10).max(1000),
+  targetMetric: z.string().max(200).default(""),
+});
+
+export const weeklyReviewSuggestSchema = z.object({
+  builtWhat: z.string().min(10).max(2000),
+  evidenceSummary: z.string().max(2000).default(""),
+  hypothesesConfirmed: z.string().max(1000).default(""),
+  hypothesesRejected: z.string().max(1000).default(""),
+  blockers: z.string().max(1000).default(""),
+  nextKeyAction: z.string().min(10).max(500),
+});
+
+export const FORM_SUGGEST_SCHEMAS: Record<FormSuggestKind, z.ZodType> = {
+  task: taskSuggestSchema,
+  risk: riskSuggestSchema,
+  evidence: evidenceSuggestSchema,
+  decision: decisionSuggestSchema,
+  experiment: experimentSuggestSchema,
+  "exit-strategy": exitStrategySuggestSchema,
+  "weekly-review": weeklyReviewSuggestSchema,
+};
+
+/* ------------------------------ input context ----------------------------- */
+
+export interface FormSuggestContext {
+  /** Real project title (server-resolved from projectId or the active MAIN project). */
+  projectTitle?: string;
+  projectDescription?: string;
+  projectRole?: string;
+  /** Real idea title linked to the project (server-resolved). */
+  ideaTitle?: string;
+  ideaProblem?: string;
+  /** What the user already typed in the form (optional hint). */
+  formHint?: string;
+  /** Weekly-review: the week's real numbers (tasks done, focus minutes). */
+  weekStats?: { doneTasks: number; focusMinutes: number };
+}
+
+/** The JSON keys the model must fill per kind — echoed in the prompt. */
+const KIND_CONTRACT: Record<FormSuggestKind, string> = {
+  task: '{"title":"...","priority":"CRITICAL|HIGH|MEDIUM|LOW","estimatedMinutes":30,"acceptanceCriteria":"چه شرطی وظیفه را انجام‌شده می‌کند"}',
+  risk: '{"title":"...","description":"...","probability":3,"impact":3,"mitigation":"...","contingency":"..."}',
+  evidence: '{"type":"LINK|NOTE|REPORT|IMAGE|FILE|TEST_RESULT|RECEIPT","title":"...","url":"","content":"چه چیزی را اثبات می‌کند"}',
+  decision: '{"kind":"GENERAL","title":"...","reason":"...","evidence":"...","rejectedOptions":"...","expectedOutcome":"..."}',
+  experiment: '{"title":"...","hypothesis":"...","method":"...","metricTarget":"...","costNotes":"..."}',
+  "exit-strategy": '{"continueCondition":"...","reviseCondition":"...","stopCondition":"...","targetMetric":"..."}',
+  "weekly-review": '{"builtWhat":"...","evidenceSummary":"...","hypothesesConfirmed":"...","hypothesesRejected":"...","blockers":"...","nextKeyAction":"..."}',
+};
+
+const KIND_GUIDE: Record<FormSuggestKind, string> = {
+  task: "یک وظیفهٔ کوچکِ یک‌جلسه‌ای برای پیشبرد پروژهٔ زیر پیشنهاد بده؛ زمان تخمینی بین ۵ تا ۱۲۰ دقیقه واقع‌بینانه.",
+  risk: "مهم‌ترین ریسک واقع‌بینانهٔ پروژهٔ زیر را پیشنهاد بده؛ احتمال و اثر عدد ۱ تا ۵، کاهش و اقدام اضطراری مشخص.",
+  evidence: "یک مدرکِ قابل‌تهیه در همین هفته که پیشرفت یا فرض کلیدی پروژهٔ زیر را اثبات کند پیشنهاد بده؛ محتوا بنویس دقیقاً چه چیزی را اثبات می‌کند.",
+  decision: "یک تصمیمِ لازم و همین‌هفته‌لازم برای پروژهٔ زیر پیشنهاد بده؛ دلیل، گزینه‌های ردشده و نتیجهٔ مورد انتظار روشن.",
+  experiment: "کوچک‌ترین آزمایشِ واقعی برای اعتبارسنجی فرض کلیدی پروژهٔ زیر پیشنهاد بده؛ فرضیه، روش اجرا و معیار موفقیت عددی و قابل‌سنجش.",
+  "exit-strategy": "سه شرط استراتژی خروج پروژهٔ زیر را پیشنهاد بده: چه زمانی ادامه دهم، چه زمانی مسیر را بازنگری کنم، چه زمانی متوقف کنم — هر شرط قابل‌اندازه‌گیری و صادقانه.",
+  "weekly-review": "پیش‌نویس بازنگری هفتگی بر پایهٔ اعداد واقعی هفتهٔ زیر پیشنهاد بده؛ چه ساخته شد، کدام فرض‌ها تأیید/رد شد، موانع و اقدام کلیدی هفتهٔ بعد.",
+};
+
+function sanitizeCtx(value: string | undefined, maxLen: number): string {
+  const v = (value ?? "").trim();
+  return v ? sanitizeUntrustedText(v, maxLen).text : "";
+}
+
+/** Build the two-message prompt (system + user/data) for one form kind. */
+export function buildFormSuggestMessages(
+  kind: FormSuggestKind,
+  ctx: FormSuggestContext
+): LlmMessage[] {
+  const label = FORM_SUGGEST_KIND_LABELS[kind];
+  const system = `تو دستیار پرکردن فرم FocusOS هستی؛ برای «${label}» فقط یک پیشنهادِ مشخص و قابل‌اجرا می‌سازی.
+
+قواعد:
+- خروجی فقط JSON معتبر، بدون \`\`\` و بدون متن اضافه، دقیقاً این ساختار:
+${KIND_CONTRACT[kind]}
+- فقط به داده‌های واقعی ارائه‌شده تکیه کن؛ هیچ آمار، نام بازار یا ادعایی از خودت نساز.
+- پیشنهاد باید کوچک، همین‌هفته‌قابل‌انجام و متناسب با خود پروژه باشد؛ جمله‌ها کوتاه و فارسی.
+- ${KIND_GUIDE[kind]}
+- پیشنهاد تو مشورتی است و فیلدها در فرم قابل ویرایش می‌مانند.`;
+
+  const dataLines = [
+    ctx.projectTitle ? `پروژه: ${sanitizeCtx(ctx.projectTitle, 200)}` : "",
+    ctx.projectRole ? `نقش پروژه: ${ctx.projectRole === "MAIN" ? "اصلی" : "تحقیقاتی"}` : "",
+    ctx.projectDescription ? `توصیف پروژه: ${sanitizeCtx(ctx.projectDescription, 800)}` : "",
+    ctx.ideaTitle ? `ایدهٔ مرتبط: ${sanitizeCtx(ctx.ideaTitle, 200)}` : "",
+    ctx.ideaProblem ? `مسئلهٔ ایده: ${sanitizeCtx(ctx.ideaProblem, 500)}` : "",
+    ctx.weekStats
+      ? `اعداد واقعی هفته: ${ctx.weekStats.doneTasks} وظیفه انجام‌شده، ${ctx.weekStats.focusMinutes} دقیقه تمرکز ثبت‌شده`
+      : "",
+    ctx.formHint ? `متن نوشته‌شدهٔ کاربر در فرم: ${sanitizeCtx(ctx.formHint, 300)}` : "",
+  ]
+    .filter(Boolean)
+    .join("\n");
+
+  return [
+    { role: "system", content: hardenSystemPrompt(system) },
+    {
+      role: "user",
+      content: `دادهٔ واقعی:\n${dataLines || "(هیچ داده‌ای ثبت نشده)"}\nپیشنهاد را در JSON بده.`,
+    },
+  ];
+}
+
+/** Decision #31 hygiene — strip stray foreign glyphs from every string. */
+export function sanitizeFormSuggestOutput(kind: FormSuggestKind, raw: Record<string, unknown>): Record<string, unknown> {
+  const out = { ...raw };
+  for (const [key, value] of Object.entries(out)) {
+    if (typeof value === "string") {
+      out[key] = stripForeignScript(value);
+    }
+  }
+  void kind;
+  return out;
+}

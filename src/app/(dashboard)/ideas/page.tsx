@@ -678,7 +678,7 @@ export default function IdeasPage() {
         description="ایده‌ها را قبل از هر هزینه‌ای ثبت، رده‌بندی و پالایش کنید."
         voiceClip="ideas"
         actions={
-          <div className="flex gap-2">
+          <div className="flex flex-wrap gap-2">
             <Button variant="outline" onClick={() => void load()} disabled={loading} className="h-11">
               <RefreshCw className="size-4" aria-hidden="true" />
               به‌روزرسانی
@@ -1148,7 +1148,7 @@ export default function IdeasPage() {
               <p className="text-xs leading-6 text-muted-foreground">
                 فیلدهایی که تأیید نکنید با برچسب «استخراج‌شده» ثبت می‌شوند تا بعداً مشخص باشد چه چیزی تأیید شما را ندارد.
               </p>
-              <div className="flex gap-2">
+              <div className="flex flex-wrap gap-2">
                 <Button onClick={() => void saveIntake()} disabled={intakeSaving} className="h-11 flex-1">
                   {intakeSaving ? <Loader2 className="size-4 animate-spin" aria-hidden="true" /> : <Plus className="size-4" aria-hidden="true" />}
                   ثبت در صندوق ایده‌ها
@@ -1322,7 +1322,7 @@ export default function IdeasPage() {
               <ArrowLeftRight className="size-4" aria-hidden="true" />
               برعکس‌کردن جهت
             </Button>
-            <div className="flex gap-2">
+            <div className="flex flex-wrap gap-2">
               <Button
                 variant="outline"
                 onClick={() => {

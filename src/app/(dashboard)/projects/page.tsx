@@ -34,6 +34,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { Badge } from "@/components/ui/badge";
 import { EmptyState } from "@/components/shared/empty-state";
 import { PageHeader } from "@/components/shared/page-header";
+import { SmartFillButton } from "@/components/shared/smart-fill-button";
 import { VoiceGuide } from "@/components/shared/voice-guide";
 import { StatusBadge } from "@/components/shared/status-badge";
 import { api } from "@/components/shared/api-client";
@@ -146,7 +147,7 @@ export default function ProjectsPage() {
         description="پروژه‌های اصلی و تحقیقاتی با استراتژی خروج مشخص."
         voiceClip="projects"
         actions={
-          <div className="flex gap-2">
+          <div className="flex flex-wrap gap-2">
             <Button variant="outline" onClick={() => void load()} disabled={loading} className="h-11">
               <RefreshCw className="size-4" aria-hidden="true" />
               به‌روزرسانی
@@ -309,7 +310,35 @@ export default function ProjectsPage() {
             </div>
 
             <div className="space-y-4 rounded-xl border p-4">
-              <p className="text-sm font-medium">استراتژی خروج</p>
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <p className="text-sm font-medium">استراتژی خروج</p>
+                {/* Decision #40 — smart draft for the three exit conditions. */}
+                <SmartFillButton
+                  kind="exit-strategy"
+                  formHint={form.title}
+                  onApply={(fields) =>
+                    setForm((prev) => ({
+                      ...prev,
+                      continueCondition:
+                        typeof fields.continueCondition === "string" && fields.continueCondition
+                          ? fields.continueCondition
+                          : prev.continueCondition,
+                      reviseCondition:
+                        typeof fields.reviseCondition === "string" && fields.reviseCondition
+                          ? fields.reviseCondition
+                          : prev.reviseCondition,
+                      stopCondition:
+                        typeof fields.stopCondition === "string" && fields.stopCondition
+                          ? fields.stopCondition
+                          : prev.stopCondition,
+                      targetMetric:
+                        typeof fields.targetMetric === "string" && fields.targetMetric
+                          ? fields.targetMetric
+                          : prev.targetMetric,
+                    }))
+                  }
+                />
+              </div>
               <div className="grid gap-4 sm:grid-cols-2">
                 <div className="space-y-2">
                   <Label htmlFor="project-continue">شرط ادامه</Label>

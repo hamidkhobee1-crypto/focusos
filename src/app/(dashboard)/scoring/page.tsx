@@ -12,6 +12,7 @@ import {
   CardHeader,
   CardTitle,
 } from "@/components/ui/card";
+import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Progress } from "@/components/ui/progress";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -35,6 +36,7 @@ import type {
   IdeaScoreResponse,
 } from "@/components/shared/api-types";
 import { SCORE_TEXT_KEYS, type ScoreSuggestion } from "@/lib/ai/helpers";
+import { computeFinalScore } from "@/modules/scoring/boost";
 import { cn } from "@/lib/utils";
 
 const ZERO_SCORES: CriterionScores = {
@@ -93,6 +95,31 @@ const BUCKET_TONES: Record<string, string> = {
   ARCHIVED: "bg-muted text-muted-foreground border-border",
 };
 
+interface BoostStepDto {
+  key: CriterionKey;
+  label: string;
+  weight: number;
+  from: number;
+  to: number;
+  sliderTo: number;
+  finalGain: number;
+}
+
+interface BoostResponse {
+  plan: {
+    current: number;
+    target: number;
+    gap: number;
+    reachable: boolean;
+    ceiling: number;
+    steps: BoostStepDto[];
+  };
+  projected: number;
+  actions: { key: string; action: string }[];
+  actionsAvailable: boolean;
+  note: string;
+}
+
 function extractActiveTitle(details: unknown): string {
   if (details && typeof details === "object" && "activeProject" in details) {
     const ap: unknown = (details as Record<string, unknown>).activeProject;
@@ -120,6 +147,10 @@ export default function ScoringPage() {
   const [suggestion, setSuggestion] = React.useState<ScoreSuggestion | null>(null);
   const [autofilled, setAutofilled] = React.useState<ReadonlySet<string>>(new Set());
   const autofillTimer = React.useRef<number | null>(null);
+  // Decision #40 — score-boost planner («۶۵ چطور به ۸۲ برسد»).
+  const [boostLoading, setBoostLoading] = React.useState(false);
+  const [boostTarget, setBoostTarget] = React.useState<string>("15");
+  const [boost, setBoost] = React.useState<BoostResponse | null>(null);
 
   /** Highlight the fields the AI just drafted for a few seconds (#24). */
   const flashFields = React.useCallback((keys: readonly string[]) => {
@@ -153,6 +184,7 @@ export default function ScoringPage() {
     setSelected(idea);
     setResult(null);
     setSuggestion(null);
+    setBoost(null);
     setScoreLoading(true);
     try {
       const res = await api<IdeaScoreResponse>(`/api/ideas/${idea.id}/score`);
@@ -227,6 +259,41 @@ export default function ScoringPage() {
     }
   };
 
+  /** Build the deterministic boost plan for the selected idea (decision #40). */
+  const fetchBoost = async () => {
+    if (!selected || boostLoading) return;
+    const target = computeFinalScore(scores) + Number(boostTarget || "0");
+    setBoostLoading(true);
+    try {
+      const res = await api<BoostResponse>("/api/ideas/score-boost", {
+        method: "POST",
+        body: JSON.stringify({ ideaId: selected.id, target: Math.min(100, Math.round(target)) }),
+      });
+      setBoost(res);
+      if (res.plan.steps.length === 0) {
+        toast.info("امتیاز فعلی از هدف بالاتر است — هدف بیشتری انتخاب کنید.");
+      }
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "خطای شبکه — دوباره تلاش کنید");
+    } finally {
+      setBoostLoading(false);
+    }
+  };
+
+  /** Apply the plan's rounded raises to the sliders — a simulation the user
+   *  reviews and saves themselves (nothing is persisted here). */
+  const applyBoost = () => {
+    if (!boost || boost.plan.steps.length === 0) return;
+    setScores((prev) => {
+      const next = { ...prev };
+      for (const step of boost.plan.steps) next[step.key] = step.sliderTo;
+      return next;
+    });
+    toast.success(
+      `پیش‌نمایش اعمال شد — امتیاز زنده به حدود ${formatFa(boost.projected)} می‌رسد؛ ذخیره با شماست.`
+    );
+  };
+
   const saveScore = async () => {
     if (!selected) return;
     setSaving(true);
@@ -295,6 +362,8 @@ export default function ScoringPage() {
   const tier = result ? scoreTier(result.finalScore ?? 0) : null;
   const independent = result?.independent;
   const unknownKeys = result?.unknownCriteria ?? [];
+  /** Live what-if score — recomputed on every slider move with engine-v2 weights. */
+  const liveScore = computeFinalScore(scores);
 
   return (
     <div className="space-y-6">
@@ -409,6 +478,108 @@ export default function ScoringPage() {
                 ) : null}
 
                 <div className="space-y-4">
+                  {/* Decision #40 — live what-if score above the sliders */}
+                  <div className="flex items-center justify-between gap-2 rounded-lg border bg-muted/40 px-3 py-2">
+                    <span className="text-sm text-muted-foreground">
+                      امتیاز زندهٔ فرم — با هر حرکت اسلایدر همین‌جا تغییر می‌کند
+                    </span>
+                    <span className="text-lg font-bold tabular-nums text-primary">{formatFa(liveScore)}</span>
+                  </div>
+
+                  {/* Decision #40 — deterministic boost planner («۶۵ چطور به ۸۲ برسد») */}
+                  <div className="rounded-xl border border-primary/25 bg-primary/5 p-3">
+                    <p className="text-sm font-semibold text-primary">برنامهٔ ارتقای امتیاز</p>
+                    <p className="mt-1 text-xs leading-6 text-muted-foreground">
+                      چقدر می‌خواهید امتیاز بالاتر برود؟ برنامهٔ دقیق و قابل‌راستی‌آزمایی می‌سازیم —
+                      مثلاً از ۶۵ به ۸۲ با تغییر همین پارامترها.
+                    </p>
+                    <div className="mt-2 flex flex-wrap items-center gap-2">
+                      {["5", "10", "15", "20"].map((v) => (
+                        <button
+                          key={v}
+                          type="button"
+                          onClick={() => setBoostTarget(v)}
+                          className={cn(
+                            "h-8 rounded-full border px-3 text-xs font-medium transition-colors",
+                            boostTarget === v
+                              ? "border-primary bg-primary/10 text-primary"
+                              : "border-border bg-background text-muted-foreground hover:border-primary/50"
+                          )}
+                        >
+                          +{formatFa(Number(v))}
+                        </button>
+                      ))}
+                      <Input
+                        value={boostTarget}
+                        onChange={(e) => {
+                          const n = e.target.value.replace(/[^0-9]/g, "");
+                          setBoostTarget(n);
+                        }}
+                        inputMode="numeric"
+                        aria-label="هدف دلخواه افزایش امتیاز"
+                        placeholder="دلخواه"
+                        className="h-8 w-20 text-xs"
+                      />
+                      <Button
+                        variant="outline"
+                        size="sm"
+                        className="h-8"
+                        onClick={() => void fetchBoost()}
+                        disabled={boostLoading || !selected}
+                      >
+                        {boostLoading ? (
+                          <Loader2 className="size-4 animate-spin" aria-hidden="true" />
+                        ) : (
+                          <Sparkles className="size-4 text-primary" aria-hidden="true" />
+                        )}
+                        برنامهٔ ارتقا را بساز
+                      </Button>
+                    </div>
+
+                    {boost && boost.plan.steps.length > 0 ? (
+                      <div className="mt-3 space-y-2">
+                        <p className="text-xs leading-6">
+                          <span className="font-semibold">
+                            {formatFa(boost.plan.current)} → هدف {formatFa(boost.plan.target)}
+                          </span>
+                          {" "}
+                          — با این تغییرها به حدود {formatFa(boost.projected)} می‌رسید (سقف فعلی:
+                          {" "}
+                          {formatFa(boost.plan.ceiling)}).
+                        </p>
+                        <ol className="space-y-2">
+                          {boost.plan.steps.map((step) => {
+                            const action = boost.actions.find((a) => a.key === step.key);
+                            return (
+                              <li key={step.key} className="rounded-lg border bg-background p-2.5">
+                                <div className="flex flex-wrap items-center justify-between gap-2">
+                                  <span className="text-sm font-medium">
+                                    {step.label} <span className="text-muted-foreground">(وزن {formatFa(step.weight)}٪)</span>
+                                  </span>
+                                  <span className="text-xs font-semibold tabular-nums text-primary">
+                                    {formatFa(step.from)} → {formatFa(step.sliderTo)}
+                                    <span className="text-muted-foreground"> (+{formatFa(Math.round(step.finalGain * 10) / 10)})</span>
+                                  </span>
+                                </div>
+                                {action ? (
+                                  <p className="mt-1.5 text-xs leading-6 text-muted-foreground">
+                                    اقدام پیشنهادی: {action.action}
+                                  </p>
+                                ) : null}
+                              </li>
+                            );
+                          })}
+                        </ol>
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <Button variant="outline" size="sm" className="h-8" onClick={applyBoost}>
+                            اعمال روی اسلایدرها (پیش‌نمایش)
+                          </Button>
+                          <p className="text-[11px] leading-5 text-muted-foreground">{boost.note}</p>
+                        </div>
+                      </div>
+                    ) : null}
+                  </div>
+
                   {CRITERIA.map((c) => {
                     const isUnknown = unknownKeys.includes(c.key);
                     return (

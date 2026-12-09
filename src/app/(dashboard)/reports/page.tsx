@@ -34,6 +34,7 @@ import { PageHeader } from "@/components/shared/page-header";
 import { AiInsightButton } from "@/components/shared/ai-insight-button";
 import { StatCard } from "@/components/shared/stat-card";
 import { api } from "@/components/shared/api-client";
+import { FinanceTrendChart, FocusTrendChart, TaskWeeklyChart, type TrendsDto } from "@/components/shared/trend-charts";
 import { useSettings } from "@/components/shared/settings-context";
 import { currencyLabel, formatDayStringFa, formatFa, formatMinutes } from "@/components/shared/format";
 import type { Report, WeeklyReview } from "@/components/shared/api-types";
@@ -59,6 +60,8 @@ export default function ReportsPage() {
   const [weekForm, setWeekForm] = React.useState({ ...EMPTY_WEEK_FORM });
   const [weekLoading, setWeekLoading] = React.useState(true);
   const [weekSaving, setWeekSaving] = React.useState(false);
+  // Decision #40 — professional trend charts (real data, additive on failure).
+  const [trends, setTrends] = React.useState<TrendsDto | null>(null);
 
   const loadReviews = React.useCallback(async () => {
     setWeekLoading(true);
@@ -85,6 +88,10 @@ export default function ReportsPage() {
     } finally {
       setLoading(false);
     }
+    // Charts are additive — their failure never blocks the report.
+    void api<TrendsDto>("/api/reports/trends")
+      .then((t) => setTrends(t))
+      .catch(() => setTrends(null));
   }, []);
 
   React.useEffect(() => {
@@ -304,6 +311,50 @@ export default function ReportsPage() {
           </CardContent>
         </Card>
       </div>
+
+      {/* Decision #40 — professional trend charts (real recorded data; zero = real zero). */}
+      {trends ? (
+        <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
+          <Card>
+            <CardHeader className="pb-3">
+              <CardTitle className="flex items-center gap-2 text-base">
+                <Timer className="size-4" aria-hidden="true" />
+                روند تمرکز — ۱۴ روز اخیر
+              </CardTitle>
+              <CardDescription>دقیقهٔ ثبت‌شدهٔ واقعی هر روز؛ روز بی‌تمرکز صادقانه صفر است.</CardDescription>
+            </CardHeader>
+            <CardContent>
+              <FocusTrendChart data={trends.focusDaily} />
+            </CardContent>
+          </Card>
+
+          <Card>
+            <CardHeader className="pb-3">
+              <CardTitle className="flex items-center gap-2 text-base">
+                <Wallet className="size-4" aria-hidden="true" />
+                درآمد و هزینه — ۸ هفتهٔ اخیر
+              </CardTitle>
+              <CardDescription>فقط تراکنش‌های تأییدشده؛ مبالغ تخمینی/بالقوه اینجا نمی‌آیند.</CardDescription>
+            </CardHeader>
+            <CardContent>
+              <FinanceTrendChart data={trends.financeWeekly} />
+            </CardContent>
+          </Card>
+
+          <Card>
+            <CardHeader className="pb-3">
+              <CardTitle className="flex items-center gap-2 text-base">
+                <ListChecks className="size-4" aria-hidden="true" />
+                وظایف تکمیل‌شده — ۶ هفتهٔ اخیر
+              </CardTitle>
+              <CardDescription>روند اتمام کار واقعی به‌تفکیک هفته (شنبه‌محور).</CardDescription>
+            </CardHeader>
+            <CardContent>
+              <TaskWeeklyChart data={trends.taskWeekly} />
+            </CardContent>
+          </Card>
+        </div>
+      ) : null}
 
       <div className="grid grid-cols-1 gap-4 lg:grid-cols-3">
         {/* Milestones */}

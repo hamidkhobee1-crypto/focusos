@@ -24,6 +24,7 @@ import {
 import { Separator } from "@/components/ui/separator";
 import { Textarea } from "@/components/ui/textarea";
 import { api } from "@/components/shared/api-client";
+import { SmartFillButton } from "@/components/shared/smart-fill-button";
 import { VoiceGuide } from "@/components/shared/voice-guide";
 import {
   PRIORITY_LABELS,
@@ -240,6 +241,36 @@ export function TaskFormDialog({
           <DialogDescription>وظیفه‌ی کوچک و مشخص بسازید؛ معیار پذیرش را از ابتدا تعریف کنید.</DialogDescription>
         </DialogHeader>
         <form onSubmit={submit} className="space-y-4">
+          {/* Decision #40 — smart-fill draft for the new-task form (editable). */}
+          {!task ? (
+            <SmartFillButton
+              kind="task"
+              projectId={form.projectId || undefined}
+              formHint={form.title}
+              onApply={(fields) =>
+                setForm((p) => ({
+                  ...p,
+                  title:
+                    typeof fields.title === "string" && fields.title.trim()
+                      ? fields.title
+                      : p.title,
+                  priority: (["CRITICAL", "HIGH", "MEDIUM", "LOW"] as readonly string[]).includes(
+                    String(fields.priority)
+                  )
+                    ? (String(fields.priority) as TaskPriority)
+                    : p.priority,
+                  estimatedMinutes:
+                    typeof fields.estimatedMinutes === "number"
+                      ? String(Math.max(5, Math.min(1200, Math.round(fields.estimatedMinutes))))
+                      : p.estimatedMinutes,
+                  acceptanceCriteria:
+                    typeof fields.acceptanceCriteria === "string" && fields.acceptanceCriteria
+                      ? fields.acceptanceCriteria
+                      : p.acceptanceCriteria,
+                }))
+              }
+            />
+          ) : null}
           <div className="space-y-2">
             <Label htmlFor="task-title">عنوان</Label>
             <Input

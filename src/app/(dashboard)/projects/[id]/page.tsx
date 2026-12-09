@@ -52,7 +52,9 @@ import { Badge } from "@/components/ui/badge";
 import { EmptyState } from "@/components/shared/empty-state";
 import { StatusBadge } from "@/components/shared/status-badge";
 import { ConfirmDialog } from "@/components/shared/confirm-dialog";
+import { SmartFillButton } from "@/components/shared/smart-fill-button";
 import { api } from "@/components/shared/api-client";
+import { cn } from "@/lib/utils";
 import { useSettings } from "@/components/shared/settings-context";
 import { ProjectActionButtons } from "@/components/projects/project-actions";
 import {
@@ -381,6 +383,21 @@ export default function ProjectDetailPage({ params }: { params: Promise<{ id: st
   const { project, goals, milestones, phases, deliverables, tasks, evidence } = bundle;
   const openMilestones = milestones.filter((m) => m.status === "OPEN");
 
+  /* Decision #40 — professional flow chart: phases as a connected stepper
+     (done → emerald, open/next → primary, pending → muted) + honest progress
+     bars for goals/milestones/tasks. Pure CSS, RTL-native. */
+  const donePhases = phases.filter((p) => p.status === "DONE").length;
+  const nextPhaseIdx = phases.findIndex((p) => p.status !== "DONE");
+  const goalsDone = goals.filter((g) => g.done).length;
+  const milestonesDone = milestones.filter((m) => m.status === "DONE").length;
+  const tasksDone = tasks.filter((t) => t.status === "DONE").length;
+  const pct = (a: number, b: number) => (b > 0 ? Math.round((a / b) * 100) : 0);
+  const flowRows: Array<{ label: string; done: number; total: number; tone: string }> = [
+    { label: "اهداف", done: goalsDone, total: goals.length, tone: "bg-primary" },
+    { label: "نقاط عطف", done: milestonesDone, total: milestones.length, tone: "bg-violet-500" },
+    { label: "وظایف", done: tasksDone, total: tasks.length, tone: "bg-emerald-500" },
+  ];
+
   return (
     <div className="space-y-6">
       <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
@@ -409,6 +426,87 @@ export default function ProjectDetailPage({ params }: { params: Promise<{ id: st
         </div>
       </div>
 
+      {/* Decision #40 — flow chart of phases + honest progress bars */}
+      {phases.length > 0 || goals.length > 0 || milestones.length > 0 || tasks.length > 0 ? (
+        <Card>
+          <CardHeader className="pb-3">
+            <CardTitle className="text-base">فلوچارت پیشرفت پروژه</CardTitle>
+            <CardDescription>
+              فازها به‌ترتیب اجرا با رنگ وضعیت: سبز = کامل، آبی/اصلی = فاز جاری، خاکستری = در انتظار.
+            </CardDescription>
+          </CardHeader>
+          <CardContent className="space-y-4">
+            {phases.length > 0 ? (
+              <div className="flex flex-wrap items-stretch gap-1.5" role="list" aria-label="فلوچارت فازها">
+                {phases.map((p, i) => {
+                  const done = p.status === "DONE";
+                  const isNext = i === nextPhaseIdx;
+                  return (
+                    <React.Fragment key={p.id}>
+                      <div
+                        role="listitem"
+                        className={cn(
+                          "flex min-w-28 flex-1 flex-col gap-0.5 rounded-lg border p-2.5 text-center transition-colors",
+                          done
+                            ? "border-emerald-500/40 bg-emerald-500/10"
+                            : isNext
+                              ? "border-primary/50 bg-primary/10"
+                              : "border-border bg-muted/30"
+                        )}
+                      >
+                        <span className="text-[10px] text-muted-foreground">فاز {formatFa(i + 1)}</span>
+                        <span className="line-clamp-2 min-h-8 text-xs font-medium">{p.title}</span>
+                        <span
+                          className={cn(
+                            "mx-auto mt-1 size-2 rounded-full",
+                            done ? "bg-emerald-500" : isNext ? "bg-primary" : "bg-muted-foreground/40"
+                          )}
+                          aria-hidden="true"
+                        />
+                      </div>
+                      {i < phases.length - 1 ? (
+                        <span
+                          className={cn(
+                            "mt-5 self-start text-lg leading-none",
+                            i < nextPhaseIdx ? "text-emerald-500" : "text-muted-foreground/50"
+                          )}
+                          aria-hidden="true"
+                        >
+                          ←
+                        </span>
+                      ) : null}
+                    </React.Fragment>
+                  );
+                })}
+              </div>
+            ) : null}
+            <div className="grid gap-3 sm:grid-cols-3">
+              {flowRows.map((row) => (
+                <div key={row.label} className="space-y-1.5">
+                  <div className="flex items-center justify-between text-xs">
+                    <span className="font-medium">{row.label}</span>
+                    <span className="text-muted-foreground tabular-nums">
+                      {formatFa(row.done)}/{formatFa(row.total)} — {formatFa(pct(row.done, row.total))}٪
+                    </span>
+                  </div>
+                  <div className="h-2 w-full overflow-hidden rounded-full bg-muted">
+                    <div
+                      className={cn("h-full rounded-full transition-all", row.tone)}
+                      style={{ width: `${pct(row.done, row.total)}%` }}
+                    />
+                  </div>
+                </div>
+              ))}
+            </div>
+            {phases.length > 0 ? (
+              <p className="text-[11px] text-muted-foreground">
+                {formatFa(donePhases)} فاز از {formatFa(phases.length)} فاز کامل شده است.
+              </p>
+            ) : null}
+          </CardContent>
+        </Card>
+      ) : null}
+
       {/* Exit strategy */}
       <Card>
         <CardHeader className="pb-3">
@@ -416,7 +514,35 @@ export default function ProjectDetailPage({ params }: { params: Promise<{ id: st
           <CardDescription>شرط ادامه، بازنگری و توقف را از روز اول روشن نگه دارید.</CardDescription>
         </CardHeader>
         <CardContent>
-          <form onSubmit={saveExitStrategy} className="grid gap-4 sm:grid-cols-2">
+          {/* Decision #40 — «شرط‌ها» smart draft: the assistant drafts the three
+              exit conditions + target metric from the project's own real data. */}
+          <SmartFillButton
+            kind="exit-strategy"
+            projectId={id}
+            formHint={exitForm.continueCondition}
+            onApply={(fields) =>
+              setExitForm((p) => ({
+                ...p,
+                continueCondition:
+                  typeof fields.continueCondition === "string" && fields.continueCondition
+                    ? fields.continueCondition
+                    : p.continueCondition,
+                reviseCondition:
+                  typeof fields.reviseCondition === "string" && fields.reviseCondition
+                    ? fields.reviseCondition
+                    : p.reviseCondition,
+                stopCondition:
+                  typeof fields.stopCondition === "string" && fields.stopCondition
+                    ? fields.stopCondition
+                    : p.stopCondition,
+                targetMetric:
+                  typeof fields.targetMetric === "string" && fields.targetMetric
+                    ? fields.targetMetric
+                    : p.targetMetric,
+              }))
+            }
+          />
+          <form onSubmit={saveExitStrategy} className="mt-3 grid gap-4 sm:grid-cols-2">
             <div className="space-y-2">
               <Label htmlFor="exit-continue">شرط ادامه</Label>
               <Textarea
@@ -492,7 +618,7 @@ export default function ProjectDetailPage({ params }: { params: Promise<{ id: st
 
         {/* Goals */}
         <TabsContent value="goals" className="space-y-3 pt-4">
-          <div className="flex gap-2">
+          <div className="flex flex-wrap gap-2">
             <Input
               value={goalTitle}
               onChange={(e) => setGoalTitle(e.target.value)}

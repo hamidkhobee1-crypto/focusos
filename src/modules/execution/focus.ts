@@ -223,3 +223,52 @@ export async function abandonFocus(userId: string) {
   });
   return { id: session.id };
 }
+
+/**
+ * Decision #40 — paginated focus history. The «جلسات اخیر» strip stays
+ * limited to the last 8 for the overview; this adds a real history the user
+ * can page through (20 per page), same honest minutes rule as `recent`:
+ * COMPLETED sessions carry the real recorded minutes, ABANDONED never do.
+ */
+export async function focusHistory(
+  userId: string,
+  page: number,
+  pageSize = 20
+): Promise<{
+  sessions: FocusRecentSessionDto[];
+  page: number;
+  pageSize: number;
+  hasMore: boolean;
+}> {
+  const safePage = Math.max(1, Math.floor(page));
+  const safeSize = Math.min(50, Math.max(5, Math.floor(pageSize)));
+  const [rows, total] = await Promise.all([
+    db.focusSession.findMany({
+      where: { userId },
+      include: { task: { select: { title: true } } },
+      orderBy: { startedAt: "desc" },
+      skip: (safePage - 1) * safeSize,
+      take: safeSize,
+    }),
+    db.focusSession.count({ where: { userId } }),
+  ]);
+  const sessions: FocusRecentSessionDto[] = rows.map((s) => ({
+    id: s.id,
+    taskTitle: s.task.title,
+    plannedMinutes: s.plannedMinutes,
+    status: s.status,
+    startedAt: s.startedAt.toISOString(),
+    endedAt: s.endedAt ? s.endedAt.toISOString() : null,
+    minutes:
+      s.status === "COMPLETED" && s.endedAt
+        ? Math.max(1, Math.round((s.endedAt.getTime() - s.startedAt.getTime()) / 60000))
+        : null,
+    result: s.status === "COMPLETED" && s.result ? s.result : null,
+  }));
+  return {
+    sessions,
+    page: safePage,
+    pageSize: safeSize,
+    hasMore: safePage * safeSize < total,
+  };
+}

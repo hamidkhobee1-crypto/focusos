@@ -15,70 +15,71 @@ datasource db {
 }
 
 model User {
-  id             String       @id @default(cuid())
-  email          String       @unique
+  id             String   @id @default(cuid())
+  email          String   @unique
   name           String
   passwordHash   String
   // Profile picture: a size-capped, server-validated image data-URL
   // (PNG/JPEG/WebP, ≤120KB after client-side downscale to 256×256).
   // Stored inline on the user row — no external bucket needed at current scale.
   avatar         String?
-  sessionVersion Int          @default(0)
-  createdAt      DateTime     @default(now())
-  updatedAt      DateTime     @updatedAt
+  sessionVersion Int      @default(0)
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
 
-  settings              UserSettings?
-  ideas                 Idea[]
-  ideaScores            IdeaScore[]
-  projects              Project[]
-  tasks                 Task[]
-  timeEntries           TimeEntry[]
-  focusSessions         FocusSession[]
-  dailyPlans            DailyPlan[]
-  evidence              Evidence[]
-  experiments           Experiment[]
-  risks                 Risk[]
-  transactions          FinancialTransaction[]
-  decisions             Decision[]
-  aiRequests            AIRequest[]
-  aiUsage               AIUsage[]
-  auditLogs             AuditLog[]
-  backups               BackupRecord[]
-  integrations          Integration[]
-  weeklyReviews         WeeklyReview[]
-  opportunities         Opportunity[]
-  projectGoals          ProjectGoal[]
-  projectMilestones     ProjectMilestone[]
-  projectPhases         ProjectPhase[]
-  deliverables          Deliverable[]
-  taskChecklists        TaskChecklist[]
-  notifications         Notification[]
+  settings          UserSettings?
+  ideas             Idea[]
+  ideaScores        IdeaScore[]
+  projects          Project[]
+  tasks             Task[]
+  timeEntries       TimeEntry[]
+  focusSessions     FocusSession[]
+  dailyPlans        DailyPlan[]
+  evidence          Evidence[]
+  experiments       Experiment[]
+  risks             Risk[]
+  transactions      FinancialTransaction[]
+  decisions         Decision[]
+  aiRequests        AIRequest[]
+  aiUsage           AIUsage[]
+  auditLogs         AuditLog[]
+  backups           BackupRecord[]
+  integrations      Integration[]
+  weeklyReviews     WeeklyReview[]
+  opportunities     Opportunity[]
+  projectGoals      ProjectGoal[]
+  projectMilestones ProjectMilestone[]
+  projectPhases     ProjectPhase[]
+  deliverables      Deliverable[]
+  taskChecklists    TaskChecklist[]
+  notifications     Notification[]
+  radarAnalyses     RadarAnalysis[]
 }
 
 model UserSettings {
-  id                    String   @id @default(cuid())
-  userId                String   @unique
-  theme                 String   @default("DARK") // DARK default since the dark-first decision (2026-12-04); SYSTEM | LIGHT | DARK | OCEAN | FOREST | SUNSET | SEPIA | MIDNIGHT | AURORA
-  timezone              String   @default("Asia/Tehran")
-  dailyCapacityMinutes  Int      @default(180)
-  currency              String   @default("IRR")
-  aiProvider            String?  // e.g. "openai" | "anthropic" | null = disabled (V5)
-  aiMonthlyRequestCap   Int      @default(0) // 0 = AI disabled
+  id                   String    @id @default(cuid())
+  userId               String    @unique
+  theme                String    @default("DARK") // DARK default since the dark-first decision (2026-12-04); SYSTEM | LIGHT | DARK | OCEAN | FOREST | SUNSET | SEPIA | MIDNIGHT | AURORA
+  timezone             String    @default("Asia/Tehran")
+  dailyCapacityMinutes Int       @default(180)
+  currency             String    @default("IRR")
+  aiProvider           String? // e.g. "openai" | "anthropic" | null = disabled (V5)
+  aiMonthlyRequestCap  Int       @default(0) // 0 = AI disabled
   // ── Personal Operating Profile (feeds idea analysis & recommendations) ──
   // Empty/0/UNKNOWN = honest "not provided yet", never fabricated.
-  skills                String   @default("[]") // JSON string[]
-  weeklyFreeHours       Int      @default(0) // 0 = unknown
-  budgetCap             Int      @default(0) // minor currency units, 0 = unknown
-  devices               String   @default("")
-  experienceLevel       String   @default("UNKNOWN") // BEGINNER | INTERMEDIATE | EXPERIENCED | EXPERT | UNKNOWN
-  projectPreferences    String   @default("")
-  automationLevel       String   @default("UNKNOWN") // LOW | MEDIUM | HIGH | UNKNOWN
-  constraints           String   @default("") // time & technical constraints
-  shortTermGoals        String   @default("")
-  longTermGoals         String   @default("")
-  profileCompletedAt    DateTime? // set when the user explicitly saves the profile
-  createdAt             DateTime @default(now())
-  updatedAt             DateTime @updatedAt
+  skills               String    @default("[]") // JSON string[]
+  weeklyFreeHours      Int       @default(0) // 0 = unknown
+  budgetCap            Int       @default(0) // minor currency units, 0 = unknown
+  devices              String    @default("")
+  experienceLevel      String    @default("UNKNOWN") // BEGINNER | INTERMEDIATE | EXPERIENCED | EXPERT | UNKNOWN
+  projectPreferences   String    @default("")
+  automationLevel      String    @default("UNKNOWN") // LOW | MEDIUM | HIGH | UNKNOWN
+  constraints          String    @default("") // time & technical constraints
+  shortTermGoals       String    @default("")
+  longTermGoals        String    @default("")
+  profileCompletedAt   DateTime? // set when the user explicitly saves the profile
+  createdAt            DateTime  @default(now())
+  updatedAt            DateTime  @updatedAt
 
   user User @relation(fields: [userId], references: [id], onDelete: Cascade)
 
@@ -86,73 +87,74 @@ model UserSettings {
 }
 
 model Idea {
-  id                   String   @id @default(cuid())
-  userId               String
-  title                String
-  description          String   @default("")
-  problem              String   @default("")
-  targetCustomer       String   @default("")
-  revenueModel         String   @default("")
-  capitalNotes         String   @default("")
-  difficultyNotes      String   @default("")
-  riskNotes            String   @default("")
-  researchLinks        String   @default("[]") // JSON: [{title,url}]
-  category             String   @default("")
-  tags                 String   @default("[]") // JSON: string[]
-  status               String   @default("BACKLOG") // BACKLOG | ARCHIVED
+  id                String    @id @default(cuid())
+  userId            String
+  title             String
+  description       String    @default("")
+  problem           String    @default("")
+  targetCustomer    String    @default("")
+  revenueModel      String    @default("")
+  capitalNotes      String    @default("")
+  difficultyNotes   String    @default("")
+  riskNotes         String    @default("")
+  researchLinks     String    @default("[]") // JSON: [{title,url}]
+  category          String    @default("")
+  tags              String    @default("[]") // JSON: string[]
+  status            String    @default("BACKLOG") // BACKLOG | ARCHIVED
   // Provenance of the saved fields — AI extraction ≠ user confirmation.
-  intakeSource         String   @default("MANUAL") // MANUAL | AI_INTAKE
+  intakeSource      String    @default("MANUAL") // MANUAL | AI_INTAKE
   // 7-tag provenance ledger (see src/lib/provenance.ts):
   // v2 shape {field:{tag,confidence?,sourceUrl?,reviewedAt?,version}} with tags
   // EXTRACTED|RESEARCHED|INFERRED|ESTIMATED|USER_CONFIRMED|UNKNOWN|REJECTED.
   // Legacy v1 rows ({field:"EXTRACTED"|"USER_CONFIRMED"|"USER_EDITED"|"UNKNOWN"})
   // are read through the same parser and never rewritten until the user acts.
-  fieldSources         String   @default("{}")
-  intakeConfirmedAt    DateTime?
-  createdAt            DateTime @default(now())
-  updatedAt            DateTime @updatedAt
+  fieldSources      String    @default("{}")
+  intakeConfirmedAt DateTime?
+  createdAt         DateTime  @default(now())
+  updatedAt         DateTime  @updatedAt
 
-  user     User       @relation(fields: [userId], references: [id], onDelete: Cascade)
-  score    IdeaScore?
-  projects Project[]
+  user          User            @relation(fields: [userId], references: [id], onDelete: Cascade)
+  score         IdeaScore?
+  projects      Project[]
+  radarAnalyses RadarAnalysis[]
 
   @@index([userId, status])
   @@index([userId, updatedAt])
 }
 
 model IdeaScore {
-  id                 String   @id @default(cuid())
-  ideaId             String   @unique
-  userId             String
+  id                   String   @id @default(cuid())
+  ideaId               String   @unique
+  userId               String
   // ── 8 weighted criteria (v2, sum of weights = 100) ──
-  revenue            Int // 0..100
-  problemIntensity   Int
+  revenue              Int // 0..100
+  problemIntensity     Int
   technicalFeasibility Int
-  lowCapital         Int // higher = less capital needed
-  automation         Int
-  customerReach      Int // higher = easier to reach customers
-  testSpeed          Int // higher = faster to test
-  competitiveEdge    Int
+  lowCapital           Int // higher = less capital needed
+  automation           Int
+  customerReach        Int // higher = easier to reach customers
+  testSpeed            Int // higher = faster to test
+  competitiveEdge      Int
   // Criteria that could not be assessed (migrated rows / missing data) —
   // listed here instead of silently pretending they were scored.
-  unknownCriteria    String   @default("[]") // JSON: CriterionKey[]
+  unknownCriteria      String   @default("[]") // JSON: CriterionKey[]
   // ── Three independent scores (computed server-side, never merged) ──
-  attractivenessScore Float    @default(0)
-  profileFitScore     Float    @default(0)
-  evidenceScore       Float    @default(0)
-  finalScore         Float
-  strengths          String   @default("")
-  weaknesses         String   @default("")
-  costEstimate       String   @default("")
-  timeEstimate       String   @default("")
-  assumptions        String   @default("") // unproven assumptions
-  missingInfo        String   @default("")
-  risks              String   @default("")
-  nextResearchAction String   @default("")
-  rationale          String   @default("")
-  source             String   @default("MANUAL") // MANUAL | AI_SUGGESTED_EDITED | MIGRATED (AI is advisory only, never evidence)
-  createdAt          DateTime @default(now())
-  updatedAt          DateTime @updatedAt
+  attractivenessScore  Float    @default(0)
+  profileFitScore      Float    @default(0)
+  evidenceScore        Float    @default(0)
+  finalScore           Float
+  strengths            String   @default("")
+  weaknesses           String   @default("")
+  costEstimate         String   @default("")
+  timeEstimate         String   @default("")
+  assumptions          String   @default("") // unproven assumptions
+  missingInfo          String   @default("")
+  risks                String   @default("")
+  nextResearchAction   String   @default("")
+  rationale            String   @default("")
+  source               String   @default("MANUAL") // MANUAL | AI_SUGGESTED_EDITED | MIGRATED (AI is advisory only, never evidence)
+  createdAt            DateTime @default(now())
+  updatedAt            DateTime @updatedAt
 
   idea Idea @relation(fields: [ideaId], references: [id], onDelete: Cascade)
   user User @relation(fields: [userId], references: [id], onDelete: Cascade)
@@ -180,8 +182,8 @@ model Project {
   createdAt         DateTime  @default(now())
   updatedAt         DateTime  @updatedAt
 
-  user         User              @relation(fields: [userId], references: [id], onDelete: Cascade)
-  idea         Idea?             @relation(fields: [ideaId], references: [id], onDelete: SetNull)
+  user         User                   @relation(fields: [userId], references: [id], onDelete: Cascade)
+  idea         Idea?                  @relation(fields: [ideaId], references: [id], onDelete: SetNull)
   goals        ProjectGoal[]
   milestones   ProjectMilestone[]
   phases       ProjectPhase[]
@@ -289,16 +291,16 @@ model Task {
   createdAt          DateTime  @default(now())
   updatedAt          DateTime  @updatedAt
 
-  user        User             @relation(fields: [userId], references: [id], onDelete: Cascade)
-  project     Project          @relation(fields: [projectId], references: [id], onDelete: Cascade)
-  milestone   ProjectMilestone? @relation(fields: [milestoneId], references: [id], onDelete: SetNull)
-  phase       ProjectPhase?    @relation(fields: [phaseId], references: [id], onDelete: SetNull)
-  deliverables Deliverable[]
-  checklist   TaskChecklist[]
-  timeEntries TimeEntry[]
+  user          User              @relation(fields: [userId], references: [id], onDelete: Cascade)
+  project       Project           @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  milestone     ProjectMilestone? @relation(fields: [milestoneId], references: [id], onDelete: SetNull)
+  phase         ProjectPhase?     @relation(fields: [phaseId], references: [id], onDelete: SetNull)
+  deliverables  Deliverable[]
+  checklist     TaskChecklist[]
+  timeEntries   TimeEntry[]
   focusSessions FocusSession[]
-  dependencies  TaskDependency[] @relation("TaskDependencyTask")
-  dependents    TaskDependency[] @relation("TaskDependencyDependsOn")
+  dependencies  TaskDependency[]  @relation("TaskDependencyTask")
+  dependents    TaskDependency[]  @relation("TaskDependencyDependsOn")
 
   @@index([userId, projectId, status])
   @@index([userId, dueDate])
@@ -306,13 +308,13 @@ model Task {
 }
 
 model TaskDependency {
-  id             String   @id @default(cuid())
-  taskId         String
+  id              String   @id @default(cuid())
+  taskId          String
   dependsOnTaskId String
-  createdAt      DateTime @default(now())
+  createdAt       DateTime @default(now())
 
-  task       Task @relation("TaskDependencyTask", fields: [taskId], references: [id], onDelete: Cascade)
-  dependsOn  Task @relation("TaskDependencyDependsOn", fields: [dependsOnTaskId], references: [id], onDelete: Cascade)
+  task      Task @relation("TaskDependencyTask", fields: [taskId], references: [id], onDelete: Cascade)
+  dependsOn Task @relation("TaskDependencyDependsOn", fields: [dependsOnTaskId], references: [id], onDelete: Cascade)
 
   @@unique([taskId, dependsOnTaskId])
   @@index([dependsOnTaskId])
@@ -335,19 +337,19 @@ model TaskChecklist {
 }
 
 model TimeEntry {
-  id        String   @id @default(cuid())
+  id        String    @id @default(cuid())
   userId    String
   taskId    String
   projectId String
   minutes   Int
   startedAt DateTime
   endedAt   DateTime?
-  source    String   @default("FOCUS") // FOCUS | MANUAL
-  note      String   @default("")
-  createdAt DateTime @default(now())
+  source    String    @default("FOCUS") // FOCUS | MANUAL
+  note      String    @default("")
+  createdAt DateTime  @default(now())
 
-  user    User @relation(fields: [userId], references: [id], onDelete: Cascade)
-  task    Task @relation(fields: [taskId], references: [id], onDelete: Cascade)
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+  task Task @relation(fields: [taskId], references: [id], onDelete: Cascade)
 
   @@index([userId, startedAt])
   @@index([taskId])
@@ -381,25 +383,25 @@ model DailyPlan {
   createdAt       DateTime @default(now())
   updatedAt       DateTime @updatedAt
 
-  user User             @relation(fields: [userId], references: [id], onDelete: Cascade)
+  user  User            @relation(fields: [userId], references: [id], onDelete: Cascade)
   items DailyPlanItem[]
 
   @@unique([userId, date])
 }
 
 model DailyPlanItem {
-  id              String   @id @default(cuid())
+  id              String    @id @default(cuid())
   planId          String
   taskId          String?
   title           String
-  plannedMinutes  Int      @default(30)
-  order           Int      @default(0)
-  done            Boolean  @default(false)
-  movedReason     String   @default("")
-  suggestionScore Float    @default(0)
-  source          String   @default("SYSTEM") // SYSTEM | USER
+  plannedMinutes  Int       @default(30)
+  order           Int       @default(0)
+  done            Boolean   @default(false)
+  movedReason     String    @default("")
+  suggestionScore Float     @default(0)
+  source          String    @default("SYSTEM") // SYSTEM | USER
   completedAt     DateTime?
-  createdAt       DateTime @default(now())
+  createdAt       DateTime  @default(now())
 
   plan DailyPlan @relation(fields: [planId], references: [id], onDelete: Cascade)
 
@@ -407,20 +409,20 @@ model DailyPlanItem {
 }
 
 model Experiment {
-  id          String    @id @default(cuid())
-  userId      String
-  projectId   String?
-  title       String
-  hypothesis  String    @default("")
-  method      String    @default("")
-  metricTarget String   @default("")
-  result      String    @default("")
-  costNotes   String    @default("")
-  status      String    @default("PLANNED") // PLANNED | RUNNING | DONE | CANCELLED
-  startedAt   DateTime?
-  endedAt     DateTime?
-  createdAt   DateTime  @default(now())
-  updatedAt   DateTime  @updatedAt
+  id           String    @id @default(cuid())
+  userId       String
+  projectId    String?
+  title        String
+  hypothesis   String    @default("")
+  method       String    @default("")
+  metricTarget String    @default("")
+  result       String    @default("")
+  costNotes    String    @default("")
+  status       String    @default("PLANNED") // PLANNED | RUNNING | DONE | CANCELLED
+  startedAt    DateTime?
+  endedAt      DateTime?
+  createdAt    DateTime  @default(now())
+  updatedAt    DateTime  @updatedAt
 
   user    User     @relation(fields: [userId], references: [id], onDelete: Cascade)
   project Project? @relation(fields: [projectId], references: [id], onDelete: SetNull)
@@ -446,19 +448,19 @@ model Evidence {
 }
 
 model Risk {
-  id             String    @id @default(cuid())
-  userId         String
-  projectId      String?
-  title          String
-  description    String    @default("")
-  probability    Int       @default(3) // 1..5
-  impact         Int       @default(3) // 1..5
-  mitigation     String    @default("")
-  contingency    String    @default("")
-  status         String    @default("OPEN") // OPEN | MONITORING | MITIGATED | CLOSED
-  reviewedAt     DateTime?
-  createdAt      DateTime  @default(now())
-  updatedAt      DateTime  @updatedAt
+  id          String    @id @default(cuid())
+  userId      String
+  projectId   String?
+  title       String
+  description String    @default("")
+  probability Int       @default(3) // 1..5
+  impact      Int       @default(3) // 1..5
+  mitigation  String    @default("")
+  contingency String    @default("")
+  status      String    @default("OPEN") // OPEN | MONITORING | MITIGATED | CLOSED
+  reviewedAt  DateTime?
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
 
   user    User     @relation(fields: [userId], references: [id], onDelete: Cascade)
   project Project? @relation(fields: [projectId], references: [id], onDelete: Cascade)
@@ -529,12 +531,12 @@ model AIRequest {
 }
 
 model AIUsage {
-  id           String   @id @default(cuid())
+  id           String @id @default(cuid())
   userId       String
   period       String // YYYY-MM
-  requestCount Int      @default(0)
-  tokensIn     Int      @default(0)
-  tokensOut    Int      @default(0)
+  requestCount Int    @default(0)
+  tokensIn     Int    @default(0)
+  tokensOut    Int    @default(0)
 
   user User @relation(fields: [userId], references: [id], onDelete: Cascade)
 
@@ -656,5 +658,30 @@ model Notification {
   user User @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@index([userId, readAt])
+  @@index([userId, createdAt])
+}
+
+// Radar analysis history (decision #40). Every AI revenue-radar run over the
+// user's own idea is persisted so «تاریخچهٔ تحلیل» stays reachable — the user
+// can revisit past hypotheses and compare how their thinking evolved. The
+// proposals JSON is the advisory AI output snapshot; nothing here is market
+// evidence. IdeaId is SetNull so deleting the idea keeps the history honest
+// (ideaTitle snapshot shows which idea it was about).
+model RadarAnalysis {
+  id        String   @id @default(cuid())
+  userId    String
+  ideaId    String?
+  // Title snapshot — survives idea deletion/deletion of linked idea.
+  ideaTitle String
+  summary   String
+  // JSON array of the radar proposals (title/description/revenueModel/
+  // horizon/pros/cons/suggestedAction/evidenceNeed/basis).
+  proposals String
+  source    String   @default("") // model id that produced it
+  createdAt DateTime @default(now())
+
+  user User  @relation(fields: [userId], references: [id], onDelete: Cascade)
+  idea Idea? @relation(fields: [ideaId], references: [id], onDelete: SetNull)
+
   @@index([userId, createdAt])
 }

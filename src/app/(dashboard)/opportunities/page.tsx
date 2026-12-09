@@ -1,7 +1,7 @@
 "use client";
 
 import * as React from "react";
-import { ExternalLink, Plus, Radar, RefreshCw, Search, Sparkles, Trash2 } from "lucide-react";
+import { ChevronDown, ExternalLink, History, Plus, Radar, RefreshCw, Search, Sparkles, Trash2 } from "lucide-react";
 import { toast } from "@/lib/toast";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -31,7 +31,8 @@ import { PageHeader } from "@/components/shared/page-header";
 import { VoiceGuide } from "@/components/shared/voice-guide";
 import { Pager, type PagerInfo } from "@/components/shared/pager";
 import { api } from "@/components/shared/api-client";
-import { formatDateTimeFa } from "@/components/shared/format";
+import { formatDateTimeFa, formatFa } from "@/components/shared/format";
+import { cn } from "@/lib/utils";
 import type { Idea } from "@/components/shared/api-types";
 
 /* ── Honest-by-design: FocusOS never fabricates opportunities. Items below
@@ -43,7 +44,18 @@ import type { Idea } from "@/components/shared/api-types";
    search secret is configured, the disabled state is shown, never fake
    results. AI proposals never auto-persist: «پیش‌ثبت» only opens the form. ── */
 
-import { RADAR_HORIZON_LABELS, type AiRadarProposal } from "@/modules/opportunities/ai-radar";
+import { RADAR_BASIS_LABELS, RADAR_HORIZON_LABELS, type AiRadarProposal } from "@/modules/opportunities/ai-radar";
+import { MARKETPLACE_DISCLAIMER, type MarketplaceEntry } from "@/modules/opportunities/marketplaces";
+
+interface RadarHistoryItem {
+  id: string;
+  ideaId: string | null;
+  ideaTitle: string;
+  summary: string;
+  proposals: AiRadarProposal[];
+  source: string;
+  createdAt: string;
+}
 
 interface OpportunityProposal {
   title: string;
@@ -188,6 +200,10 @@ export default function OpportunitiesPage() {
   const [radarSummary, setRadarSummary] = React.useState("");
   const [radarProposals, setRadarProposals] = React.useState<AiRadarProposal[]>([]);
   const [radarMessage, setRadarMessage] = React.useState("");
+  // Decision #40 — real-marketplace suggestions + analysis history.
+  const [radarMarkets, setRadarMarkets] = React.useState<MarketplaceEntry[]>([]);
+  const [radarHistory, setRadarHistory] = React.useState<RadarHistoryItem[]>([]);
+  const [historyOpen, setHistoryOpen] = React.useState(false);
 
   // Keep the radar selector on a real idea once the list arrives.
   React.useEffect(() => {
@@ -236,6 +252,15 @@ export default function OpportunitiesPage() {
   React.useEffect(() => {
     void load();
   }, [load]);
+
+  // Decision #40 — load the radar analysis history once (bounded to 30 rows).
+  React.useEffect(() => {
+    if (historyOpen && radarHistory.length === 0) {
+      void api<{ history: RadarHistoryItem[] }>("/api/opportunities/radar")
+        .then((res) => setRadarHistory(Array.isArray(res?.history) ? res.history : []))
+        .catch(() => setRadarHistory([]));
+    }
+  }, [historyOpen, radarHistory.length]);
 
   const openCreate = () => {
     setEditingId(null);
@@ -353,14 +378,18 @@ export default function OpportunitiesPage() {
     setRadarStatus("loading");
     setRadarMessage("");
     try {
-      const res = await api<{ status: string; summary?: string; proposals?: AiRadarProposal[] }>(
-        "/api/opportunities/radar",
-        { method: "POST", body: JSON.stringify({ ideaId: radarIdeaId }) }
-      );
+      const res = await api<{
+        status: string;
+        summary?: string;
+        proposals?: AiRadarProposal[];
+        marketplaces?: MarketplaceEntry[];
+      }>("/api/opportunities/radar", { method: "POST", body: JSON.stringify({ ideaId: radarIdeaId }) });
       setRadarSummary(typeof res?.summary === "string" ? res.summary : "");
       setRadarProposals(Array.isArray(res?.proposals) ? res.proposals : []);
+      setRadarMarkets(Array.isArray(res?.marketplaces) ? res.marketplaces : []);
       setRadarStatus("ok");
-      toast.success(`${res?.proposals?.length ?? 0} فرضیهٔ درآمدی ساخته شد`);
+      setRadarHistory([]); // refetch on next history open
+      toast.success(`${res?.proposals?.length ?? 0} تحلیل فرآصتی ساخته شد و در تاریخچه ثبت شد`);
     } catch (error) {
       setRadarStatus("error");
       setRadarMessage(error instanceof Error ? error.message : "خطای شبکه — دوباره تلاش کنید");
@@ -392,7 +421,7 @@ export default function OpportunitiesPage() {
         voiceClip="opportunities"
         description="روی ایده‌های خودتان تحلیل هوشمند فرصت‌های درآمدی بگیرید، وب را جست‌وجو کنید و فرصت‌هایی که خودتان می‌بینید را با منبع و سطح اعتماد ثبت کنید؛ سیستم هرگز فرصت یا منبع جعلی نمی‌سازد."
         actions={
-          <div className="flex gap-2">
+          <div className="flex flex-wrap gap-2">
             <Button variant="outline" onClick={() => void load()} disabled={loading} className="h-11">
               <RefreshCw className="size-4" aria-hidden="true" />
               به‌روزرسانی
@@ -462,8 +491,16 @@ export default function OpportunitiesPage() {
                 {radarProposals.map((p, i) => (
                   <li key={`${p.title}-${i}`} className="space-y-2 rounded-md border p-3">
                     <div className="flex flex-wrap items-center justify-between gap-2">
-                      <h3 className="text-sm font-semibold">{p.title}</h3>
-                      <Badge variant="outline">{RADAR_HORIZON_LABELS[p.horizon]}</Badge>
+                      <h3 className="text-sm font-semibold">{formatFa(i + 1)}. {p.title}</h3>
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <Badge variant="outline">{RADAR_HORIZON_LABELS[p.horizon]}</Badge>
+                        <Badge
+                          variant={p.basis === "OWN_DATA" ? "default" : "secondary"}
+                          title={p.basis === "OWN_DATA" ? "این فرضیه مستقیم از فیلدهای ایدهٔ شما ساخته شده" : "این فرضیه از شناخت کلی دستهٔ محصول/خدمت استنتاج شده"}
+                        >
+                          {RADAR_BASIS_LABELS[p.basis] ?? "استنتاج دسته‌بندی"}
+                        </Badge>
+                      </div>
                     </div>
                     <p className="text-xs leading-6 text-muted-foreground">{p.description}</p>
                     <p className="text-xs leading-6">
@@ -493,11 +530,70 @@ export default function OpportunitiesPage() {
               <p className="text-[11px] leading-6 text-muted-foreground">
                 فرضیه‌های بالا مشورتی‌اند و هرگز مدرک بازار محسوب نمی‌شوند؛ با «پیش‌ثبت» وارد فرم شوید، بازبینی کنید و خودتان ذخیره کنید — سطح اعتماد «نامشخص» می‌ماند.
               </p>
+
+              {/* Decision #40 — real sales channels from the static curated directory. */}
+              {radarMarkets.length > 0 ? (
+                <div className="rounded-lg border bg-muted/30 p-3">
+                  <p className="text-xs font-semibold">بازارهای واقعی پیشنهادی برای فروش</p>
+                  <ul className="mt-2 grid grid-cols-1 gap-2 sm:grid-cols-2">
+                    {radarMarkets.map((m) => (
+                      <li key={m.name} className="rounded-md border bg-background p-2.5">
+                        <a
+                          href={m.url}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="flex items-center gap-1 text-sm font-medium hover:underline"
+                        >
+                          {m.name}
+                          <ExternalLink className="size-3 shrink-0" aria-hidden="true" />
+                        </a>
+                        <p className="mt-0.5 text-[11px] leading-5 text-muted-foreground">{m.bestFor}</p>
+                      </li>
+                    ))}
+                  </ul>
+                  <p className="mt-2 text-[10.5px] leading-5 text-muted-foreground">{MARKETPLACE_DISCLAIMER}</p>
+                </div>
+              ) : null}
             </div>
           ) : null}
           {radarStatus === "error" && radarMessage ? (
             <p className="text-xs leading-6 text-destructive">{radarMessage}</p>
           ) : null}
+
+          {/* Decision #40 — analysis history (persisted on every successful run). */}
+          <div className="border-t pt-2">
+            <button
+              type="button"
+              onClick={() => setHistoryOpen((v) => !v)}
+              className="flex items-center gap-1.5 text-xs font-medium text-muted-foreground transition-colors hover:text-foreground"
+              aria-expanded={historyOpen}
+            >
+              <History className="size-3.5" aria-hidden="true" />
+              {historyOpen ? "بستن تاریخچهٔ تحلیل" : "تاریخچهٔ تحلیل"}
+              <ChevronDown className={cn("size-3.5 transition-transform", historyOpen && "rotate-180")} aria-hidden="true" />
+            </button>
+            {historyOpen ? (
+              radarHistory.length === 0 ? (
+                <p className="mt-2 text-xs leading-6 text-muted-foreground">
+                  تاریخچه در حال بارگذاری است یا هنوز تحلیلی ثبت نشده؛ با هر تحلیلِ موفق یک رکورد اینجا ذخیره می‌شود.
+                </p>
+              ) : (
+                <ul className="mt-2 space-y-2">
+                  {radarHistory.map((h) => (
+                    <li key={h.id} className="rounded-md border p-3">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <p className="text-xs font-medium">ایده: {h.ideaTitle}</p>
+                        <span className="text-[11px] text-muted-foreground">
+                          {formatDateTimeFa(h.createdAt, "Asia/Tehran")} · {formatFa(h.proposals.length)} تحلیل
+                        </span>
+                      </div>
+                      <p className="mt-1 text-xs leading-6 text-muted-foreground">{h.summary}</p>
+                    </li>
+                  ))}
+                </ul>
+              )
+            ) : null}
+          </div>
         </CardContent>
       </Card>
 

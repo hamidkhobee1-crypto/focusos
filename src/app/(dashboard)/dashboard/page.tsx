@@ -31,6 +31,7 @@ import { StatusBadge } from "@/components/shared/status-badge";
 import { StatCard } from "@/components/shared/stat-card";
 import { PageHeader } from "@/components/shared/page-header";
 import { api } from "@/components/shared/api-client";
+import { FocusTrendChart, type TrendsDto } from "@/components/shared/trend-charts";
 import { extractPlan } from "@/components/shared/plan-utils";
 import { useSettings } from "@/components/shared/settings-context";
 import { formatFa, formatMinutes } from "@/components/shared/format";
@@ -69,6 +70,8 @@ export default function DashboardPage() {
   const [data, setData] = React.useState<DashboardData | null>(null);
   const [loading, setLoading] = React.useState(true);
   const [generateBusy, setGenerateBusy] = React.useState(false);
+  // Decision #40 — 14-day focus trend for the professional dashboard chart.
+  const [trends, setTrends] = React.useState<TrendsDto | null>(null);
 
   const load = React.useCallback(async () => {
     setLoading(true);
@@ -88,6 +91,10 @@ export default function DashboardPage() {
 
   React.useEffect(() => {
     void load();
+    // Additive chart data — its failure never blocks the dashboard.
+    void api<TrendsDto>("/api/reports/trends")
+      .then((t) => setTrends(t))
+      .catch(() => setTrends(null));
   }, [load]);
 
   const togglePlanItem = async (itemId: string, done: boolean) => {
@@ -288,6 +295,8 @@ export default function DashboardPage() {
               <StatCard label="امروز" value={formatMinutes(report.time.focusMinutesToday)} />
               <StatCard label="این هفته" value={formatMinutes(report.time.focusMinutesWeek)} />
             </div>
+            {/* Decision #40 — 14-day real focus trend, honest zeros. */}
+            {trends ? <FocusTrendChart data={trends.focusDaily} /> : null}
             {focus.session ? (
               <Button asChild variant="secondary" className="h-11 w-full">
                 <Link href="/focus">

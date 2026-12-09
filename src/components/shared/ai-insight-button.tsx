@@ -1,10 +1,15 @@
 "use client";
 
 /**
- * AiInsightButton (decision #26) — the Sparkles «دستیار هوشمند» control that
- * exists in EVERY dashboard section. One shared implementation: opens a dialog,
- * POSTs /api/ai/insight for its section and renders the analyst's summary,
- * observations and suggested actions.
+ * AiInsightButton (decision #26, upgraded #40) — the Sparkles «دستیار هوشمند»
+ * control that exists in EVERY dashboard section. One shared implementation:
+ * opens a dialog, POSTs /api/ai/insight for its section and renders the
+ * analyst's summary, observations and suggested actions.
+ *
+ * Decision #40 upgrades: professional layout (iconed sections, numbered
+ * actions), an explicit «بستن» button plus the always-visible X (RTL-safe),
+ * and a «دانلود PDF» export that hands the user a clean Persian print
+ * document of the analysis.
  *
  * Voice contract: dynamic feedback rides the runtime announcer (#22) — the
  * ready toast is announced by the toast wrapper and the summary lead-in is
@@ -13,7 +18,15 @@
  */
 
 import * as React from "react";
-import { ChevronLeft, Loader2, RefreshCw, Sparkles, TriangleAlert } from "lucide-react";
+import {
+  ChevronLeft,
+  Download,
+  ListChecks,
+  Loader2,
+  RefreshCw,
+  Sparkles,
+  TriangleAlert,
+} from "lucide-react";
 import { toast } from "@/lib/toast";
 import { voiceAnnouncer } from "@/lib/voice-announce";
 import { Button } from "@/components/ui/button";
@@ -22,10 +35,12 @@ import {
   Dialog,
   DialogContent,
   DialogDescription,
+  DialogFooter,
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
 import { api } from "@/components/shared/api-client";
+import { printFocusOsPdf, textToBullets, textToParagraphs } from "@/lib/print-pdf";
 import { INSIGHT_SECTIONS, type Insight, type InsightSection } from "@/lib/ai/insight";
 import { formatFa } from "@/components/shared/format";
 
@@ -73,6 +88,18 @@ export function AiInsightButton({ section, title, className }: AiInsightButtonPr
     void load();
   };
 
+  const downloadPdf = () => {
+    if (!insight) return;
+    printFocusOsPdf(dialogTitle, [
+      { heading: "خلاصهٔ تحلیل", html: textToParagraphs(insight.summary) },
+      { heading: "مشاهده‌ها", html: textToBullets(insight.points) },
+      {
+        heading: "اقدام‌های پیشنهادی",
+        html: `<ol>${insight.actions.map((a) => `<li>${escapeHtml(a)}</li>`).join("")}</ol>`,
+      },
+    ]);
+  };
+
   return (
     <>
       <Button
@@ -88,7 +115,7 @@ export function AiInsightButton({ section, title, className }: AiInsightButtonPr
       <Dialog open={open} onOpenChange={setOpen}>
         <DialogContent className="sm:max-w-md">
           <DialogHeader>
-            <DialogTitle className="flex items-center gap-2">
+            <DialogTitle className="flex items-center gap-2 pe-6">
               <Sparkles className="size-4 text-primary" aria-hidden="true" />
               {dialogTitle}
             </DialogTitle>
@@ -119,17 +146,26 @@ export function AiInsightButton({ section, title, className }: AiInsightButtonPr
                 {insight.summary}
               </p>
 
-              <ul className="space-y-2">
-                {insight.points.map((point, i) => (
-                  <li key={i} className="flex items-start gap-2 text-sm leading-6">
-                    <ChevronLeft className="mt-1 size-4 shrink-0 text-primary" aria-hidden="true" />
-                    <span className="min-w-0">{point}</span>
-                  </li>
-                ))}
-              </ul>
+              <div className="space-y-2">
+                <p className="flex items-center gap-1.5 text-xs font-medium text-muted-foreground">
+                  <TriangleAlert className="size-3.5" aria-hidden="true" />
+                  مشاهده‌ها
+                </p>
+                <ul className="space-y-2">
+                  {insight.points.map((point, i) => (
+                    <li key={i} className="flex items-start gap-2 text-sm leading-6">
+                      <ChevronLeft className="mt-1 size-4 shrink-0 text-primary" aria-hidden="true" />
+                      <span className="min-w-0">{point}</span>
+                    </li>
+                  ))}
+                </ul>
+              </div>
 
               <div className="space-y-2">
-                <p className="text-xs font-medium text-muted-foreground">اقدام‌های پیشنهادی</p>
+                <p className="flex items-center gap-1.5 text-xs font-medium text-muted-foreground">
+                  <ListChecks className="size-3.5" aria-hidden="true" />
+                  اقدام‌های پیشنهادی
+                </p>
                 <ol className="space-y-2">
                   {insight.actions.map((action, i) => (
                     <li key={i} className="flex items-start gap-2 text-sm leading-6">
@@ -148,8 +184,28 @@ export function AiInsightButton({ section, title, className }: AiInsightButtonPr
               </p>
             </div>
           ) : null}
+
+          {insight && !loading && !errorText ? (
+            <DialogFooter className="flex-col-reverse gap-2 sm:flex-row sm:items-center sm:justify-between">
+              <Button variant="outline" className="h-10" onClick={downloadPdf}>
+                <Download className="size-4" aria-hidden="true" />
+                دانلود PDF
+              </Button>
+              <Button className="h-10 sm:min-w-28" onClick={() => setOpen(false)}>
+                بستن
+              </Button>
+            </DialogFooter>
+          ) : null}
         </DialogContent>
       </Dialog>
     </>
   );
+}
+
+function escapeHtml(text: string): string {
+  return text
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;");
 }

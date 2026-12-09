@@ -30,6 +30,7 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { Input } from "@/components/ui/input";
+import { SmartFillButton } from "@/components/shared/smart-fill-button";
 import { Label } from "@/components/ui/label";
 import {
   Select,
@@ -367,6 +368,41 @@ export default function RisksPage() {
             </DialogDescription>
           </DialogHeader>
           <div className="grid gap-4 py-2">
+            {/* Decision #40 — smart-fill draft for the new-risk form (editable). */}
+            {!editing ? (
+              <SmartFillButton
+                kind="risk"
+                projectId={form.projectId !== "NONE" ? form.projectId : undefined}
+                formHint={form.title}
+                onApply={(fields) =>
+                  setForm((f) => ({
+                    ...f,
+                    title:
+                      typeof fields.title === "string" && fields.title.trim() ? fields.title : f.title,
+                    description:
+                      typeof fields.description === "string" && fields.description
+                        ? fields.description
+                        : f.description,
+                    probability:
+                      typeof fields.probability === "number" && fields.probability >= 1 && fields.probability <= 5
+                        ? String(fields.probability)
+                        : f.probability,
+                    impact:
+                      typeof fields.impact === "number" && fields.impact >= 1 && fields.impact <= 5
+                        ? String(fields.impact)
+                        : f.impact,
+                    mitigation:
+                      typeof fields.mitigation === "string" && fields.mitigation
+                        ? fields.mitigation
+                        : f.mitigation,
+                    contingency:
+                      typeof fields.contingency === "string" && fields.contingency
+                        ? fields.contingency
+                        : f.contingency,
+                  }))
+                }
+              />
+            ) : null}
             <div className="space-y-2">
               <Label htmlFor="risk-title">عنوان</Label>
               <Input

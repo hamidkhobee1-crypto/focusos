@@ -39,6 +39,10 @@ const DIRECT_COLLECTIONS = [
   "decisions",
   "weeklyReviews",
   "opportunities",
+  // Decision #39/#40 — in-app notifications and radar analysis history are
+  // user-owned data too: the full backup covers EVERY section.
+  "notifications",
+  "radarAnalyses",
 ] as const;
 
 const INDIRECT_COLLECTIONS = ["taskDependencies", "dailyPlanItems"] as const;
@@ -64,6 +68,8 @@ const DELEGATES: Record<string, string> = {
   decisions: "decision",
   weeklyReviews: "weeklyReview",
   opportunities: "opportunity",
+  notifications: "notification",
+  radarAnalyses: "radarAnalysis",
 };
 
 type Delegate = {
@@ -270,6 +276,30 @@ export async function restoreBackup(userId: string, raw: unknown, ip?: string) {
         .filter((r) => !existing.has((r as { id: string }).id))
         .map((r) => coerceRowDates(r));
       if (owned.length === 0) continue;
+      // radarAnalyses may carry an ideaId — keep the link only when it is
+      // provably resolvable (restored in this backup or already owned);
+      // otherwise SetNull semantics apply (row kept, link dropped honestly).
+      if (name === "radarAnalyses" && owned.length > 0) {
+        const claimed = [...new Set(
+          owned.map((r) => r.ideaId).filter((v): v is string => typeof v === "string" && v.length > 0)
+        )];
+        const backupIdeaIds = new Set(
+          uniqIds((Array.isArray(data.ideas) ? data.ideas : []).filter(isRow))
+        );
+        const resolvable = claimed.length
+          ? await findExistingIds(delegateOf(tx, "idea"), { userId }, claimed)
+          : new Set<string>();
+        for (const r of owned) {
+          if (
+            typeof r.ideaId === "string" &&
+            r.ideaId.length > 0 &&
+            !resolvable.has(r.ideaId) &&
+            !backupIdeaIds.has(r.ideaId)
+          ) {
+            r.ideaId = null;
+          }
+        }
+      }
       // NOTE: the LibSQL driver adapter does not support createMany(skipDuplicates) —
       // dedup happens above via the bounded existing-id probe.
       const res = await delegateOf(tx, DELEGATES[name]).createMany({ data: owned });

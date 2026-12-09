@@ -1075,15 +1075,19 @@ export default function SettingsPage() {
         <CardHeader className="pb-3">
           <CardTitle className="flex items-center gap-2 text-base">
             <DatabaseBackup className="size-4" aria-hidden="true" />
-            پشتیبان‌گیری
+            پشتیبان‌گیری کامل حساب
           </CardTitle>
-          <CardDescription>داده‌ی شما مال شماست؛ خروجی بگیرید یا پشتیبان قبلی را بازیابی کنید.</CardDescription>
+          <CardDescription>
+            «دریافت پشتیبان JSON» کل داده‌های شماست — همه‌ی بخش‌ها با هم: ایده‌ها، امتیازها، پروژه‌ها،
+            وظایف، زمان‌ها، جلسات تمرکز، آزمایش‌ها، ریسک‌ها، مالی، تصمیم‌ها، بازنگری‌ها، فرصت‌ها،
+            نوتفیکشن‌ها و تاریخچهٔ تحلیل. داده‌ی شما مال شماست؛ خروجی بگیرید یا پشتیبان قبلی را بازیابی کنید.
+          </CardDescription>
         </CardHeader>
         <CardContent className="space-y-6">
           <div className="flex flex-wrap items-end gap-3">
             <Button onClick={() => void exportBackup("json")} disabled={downloadBusy} className="h-11">
               {downloadBusy ? <Loader2 className="size-4 animate-spin" aria-hidden="true" /> : <DownloadCloud className="size-4" aria-hidden="true" />}
-              دریافت پشتیبان JSON
+              دریافت پشتیبان کامل (JSON)
             </Button>
             <div className="space-y-2">
               <Label htmlFor="backup-csv-entity">موجودیت CSV</Label>

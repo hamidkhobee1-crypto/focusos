@@ -36,6 +36,7 @@ import { ConfirmDialog } from "@/components/shared/confirm-dialog";
 import { EmptyState } from "@/components/shared/empty-state";
 import { PageHeader } from "@/components/shared/page-header";
 import { AiInsightButton } from "@/components/shared/ai-insight-button";
+import { SmartFillButton } from "@/components/shared/smart-fill-button";
 import { VoiceGuide } from "@/components/shared/voice-guide";
 import { Pager, type PagerInfo } from "@/components/shared/pager";
 import { api } from "@/components/shared/api-client";
@@ -338,6 +339,34 @@ export default function ExperimentsPage() {
             </DialogDescription>
           </DialogHeader>
           <div className="grid gap-4 py-2">
+            {/* Decision #40 — smart draft based on the SELECTED project type; fills
+                hypothesis/method/metric from the project's own real data (editable). */}
+            <SmartFillButton
+              kind="experiment"
+              projectId={form.projectId !== "NONE" ? form.projectId : undefined}
+              formHint={form.title}
+              onApply={(fields) =>
+                setForm((f) => ({
+                  ...f,
+                  title:
+                    typeof fields.title === "string" && fields.title.trim() ? fields.title : f.title,
+                  hypothesis:
+                    typeof fields.hypothesis === "string" && fields.hypothesis
+                      ? fields.hypothesis
+                      : f.hypothesis,
+                  method:
+                    typeof fields.method === "string" && fields.method ? fields.method : f.method,
+                  metricTarget:
+                    typeof fields.metricTarget === "string" && fields.metricTarget
+                      ? fields.metricTarget
+                      : f.metricTarget,
+                  costNotes:
+                    typeof fields.costNotes === "string" && fields.costNotes
+                      ? fields.costNotes
+                      : f.costNotes,
+                }))
+              }
+            />
             <div className="space-y-2">
               <Label htmlFor="exp-title">عنوان</Label>
               <Input

@@ -37,6 +37,7 @@ import { PageHeader } from "@/components/shared/page-header";
 import { AiInsightButton } from "@/components/shared/ai-insight-button";
 import { ConfirmDialog } from "@/components/shared/confirm-dialog";
 import { StatCard } from "@/components/shared/stat-card";
+import { Pager } from "@/components/shared/pager";
 import { api } from "@/components/shared/api-client";
 import { formatDateTimeFa, formatFa, formatMinutes, OPEN_TASK_STATUSES } from "@/components/shared/format";
 import type {
@@ -64,6 +65,10 @@ function FocusPageInner() {
   const [recent, setRecent] = React.useState<FocusRecentSessionDto[]>([]);
   const [tasks, setTasks] = React.useState<Task[]>([]);
   const [loading, setLoading] = React.useState(true);
+  // Decision #40 — full paginated history (درخواست صریح: «بخش تمرکز هم تاریخچه داشته باشد»).
+  const [historyPage, setHistoryPage] = React.useState(1);
+  const [history, setHistory] = React.useState<FocusRecentSessionDto[] | null>(null);
+  const [historyPager, setHistoryPager] = React.useState<{ page: number; pageSize: number; hasMore: boolean } | null>(null);
   const [selectedTaskId, setSelectedTaskId] = React.useState(searchParams.get("taskId") ?? "");
   const [plannedMinutes, setPlannedMinutes] = React.useState("25");
   const [result, setResult] = React.useState("");
@@ -94,6 +99,26 @@ function FocusPageInner() {
   React.useEffect(() => {
     void load();
   }, [load]);
+
+  // Decision #40 — fetch a history page (additive; a failure never blocks the page).
+  const loadHistory = React.useCallback(async (page: number) => {
+    try {
+      const res = await api<{ history: { sessions: FocusRecentSessionDto[]; page: number; pageSize: number; hasMore: boolean } | null }>(
+        `/api/focus?page=${page}`
+      );
+      if (res?.history) {
+        setHistory(res.history.sessions);
+        setHistoryPager({ page: res.history.page, pageSize: res.history.pageSize, hasMore: res.history.hasMore });
+        setHistoryPage(res.history.page);
+      }
+    } catch {
+      setHistory(null);
+    }
+  }, []);
+
+  React.useEffect(() => {
+    void loadHistory(historyPage);
+  }, [loadHistory, historyPage]);
 
   const sessionId = session?.id ?? null;
   React.useEffect(() => {
@@ -427,6 +452,87 @@ function FocusPageInner() {
               </Table>
             </div>
           )}
+        </CardContent>
+      </Card>
+
+      {/* Decision #40 — full paginated history (every session, not just the last 8). */}
+      <Card>
+        <CardHeader className="pb-3">
+          <CardTitle className="text-base">تاریخچهٔ جلسات</CardTitle>
+          <CardDescription>
+            همهٔ جلسات ثبت‌شده، صفحه‌به‌صفحه؛ جلسه‌های رهاشده صادقانه «ثبت نشد» می‌خورند و هیچ زمانی ندارند.
+          </CardDescription>
+        </CardHeader>
+        <CardContent>
+          {history === null ? (
+            <EmptyState
+              icon={Timer}
+              title="تاریخچه در دسترس نیست"
+              hint="دوباره تلاش کنید — تاریخچه وقتی ساخته می‌شود که جلسات ثبت شده باشند."
+            />
+          ) : history.length === 0 ? (
+            <EmptyState
+              icon={Timer}
+              title="هنوز جلسه‌ای ثبت نشده است"
+              hint="اولین جلسهٔ تمرکز را شروع کنید تا زمان واقعی و نتیجهٔ آن اینجا دیده شود."
+            />
+          ) : (
+            <div className="overflow-x-auto">
+              <Table>
+                <TableHeader>
+                  <TableRow>
+                    <TableHead>شروع</TableHead>
+                    <TableHead>وظیفه</TableHead>
+                    <TableHead>برنامه</TableHead>
+                    <TableHead>زمان واقعی</TableHead>
+                    <TableHead>وضعیت</TableHead>
+                    <TableHead>نتیجه</TableHead>
+                  </TableRow>
+                </TableHeader>
+                <TableBody>
+                  {history.map((s) => (
+                    <TableRow key={s.id}>
+                      <TableCell className="whitespace-nowrap text-xs">
+                        {formatDateTimeFa(s.startedAt, "Asia/Tehran")}
+                      </TableCell>
+                      <TableCell className="max-w-44 truncate text-xs">{s.taskTitle}</TableCell>
+                      <TableCell className="text-xs">{formatMinutes(s.plannedMinutes)}</TableCell>
+                      <TableCell className="whitespace-nowrap text-xs font-medium">
+                        {s.status === "COMPLETED" && s.minutes !== null
+                          ? formatMinutes(s.minutes)
+                          : s.status === "ACTIVE"
+                            ? "در حال اجرا"
+                            : "ثبت نشد"}
+                      </TableCell>
+                      <TableCell>
+                        <Badge
+                          variant={
+                            s.status === "COMPLETED"
+                              ? "secondary"
+                              : s.status === "ABANDONED"
+                                ? "outline"
+                                : "default"
+                          }
+                        >
+                          {s.status === "COMPLETED" ? "تکمیل‌شده" : s.status === "ABANDONED" ? "رهاشده" : "فعال"}
+                        </Badge>
+                      </TableCell>
+                      <TableCell className="max-w-52 truncate text-xs">{s.result || "—"}</TableCell>
+                    </TableRow>
+                  ))}
+                </TableBody>
+              </Table>
+            </div>
+          )}
+          {historyPager && (history?.length ?? 0) > 0 ? (
+            <div className="mt-3">
+              <Pager
+                info={{ page: historyPager.page, pageSize: historyPager.pageSize, hasMore: historyPager.hasMore }}
+                onPage={(p) => void loadHistory(p)}
+                disabled={false}
+              />
+            </div>
+          ) : null}
         </CardContent>
       </Card>
 

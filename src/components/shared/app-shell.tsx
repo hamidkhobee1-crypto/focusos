@@ -56,26 +56,84 @@ import { AssistantWidget } from "./assistant-widget";
 import { NotificationBell } from "./notification-bell";
 import { UserAvatar } from "./user-avatar";
 
-const NAV_ITEMS = [
-  { href: "/dashboard", label: "داشبورد", icon: LayoutDashboard },
-  { href: "/ideas", label: "صندوق ایده‌ها", icon: Lightbulb },
-  { href: "/scoring", label: "هوشمندی ایده‌ها", icon: Gauge },
-  { href: "/projects", label: "پروژه‌ها", icon: FolderKanban },
-  { href: "/experiments", label: "اعتبارسنجی بازار", icon: FlaskConical },
-  { href: "/opportunities", label: "فرصت‌های درآمدی", icon: Radar },
-  { href: "/tasks", label: "وظایف", icon: ListChecks },
-  { href: "/planner", label: "برنامه روزانه", icon: CalendarDays },
-  { href: "/focus", label: "تمرکز", icon: Timer },
-  { href: "/finance", label: "مالی", icon: Wallet },
-  { href: "/risks", label: "ریسک‌ها", icon: ShieldAlert },
-  { href: "/evidence", label: "اسناد و شواهد", icon: FolderOpen },
-  { href: "/decisions", label: "تاریخچه تصمیم‌ها", icon: GitBranch },
-  { href: "/reports", label: "گزارش‌ها", icon: BarChart3 },
-  { href: "/weekly-review", label: "بازنگری هفتگی", icon: CalendarCheck2 },
-  { href: "/profile", label: "پروفایل عملیاتی", icon: UserRound },
-  { href: "/settings", label: "تنظیمات", icon: Settings },
-  { href: "/help", label: "راهنما", icon: CircleHelp },
+/**
+ * Grouped, color-coded navigation (decision #40) — 18 flat entries grew too
+ * long for one scan, so sections are organized into six thematic groups with
+ * a tinted group header (dot + label) and a consistent ordering:
+ * ایده → اجرا → درآمد → ریسک/دانش → پایش → حساب.
+ */
+const NAV_GROUPS = [
+  {
+    key: "core",
+    label: "مسیر ایده",
+    tone: "primary",
+    items: [
+      { href: "/dashboard", label: "داشبورد", icon: LayoutDashboard },
+      { href: "/ideas", label: "صندوق ایده‌ها", icon: Lightbulb },
+      { href: "/scoring", label: "هوشمندی ایده‌ها", icon: Gauge },
+    ],
+  },
+  {
+    key: "execution",
+    label: "اجرا و پروژه",
+    tone: "emerald",
+    items: [
+      { href: "/projects", label: "پروژه‌ها", icon: FolderKanban },
+      { href: "/experiments", label: "اعتبارسنجی بازار", icon: FlaskConical },
+      { href: "/tasks", label: "وظایف", icon: ListChecks },
+      { href: "/planner", label: "برنامه روزانه", icon: CalendarDays },
+      { href: "/focus", label: "تمرکز", icon: Timer },
+    ],
+  },
+  {
+    key: "revenue",
+    label: "درآمد و مالی",
+    tone: "amber",
+    items: [
+      { href: "/opportunities", label: "فرصت‌های درآمدی", icon: Radar },
+      { href: "/finance", label: "مالی", icon: Wallet },
+    ],
+  },
+  {
+    key: "risk",
+    label: "ریسک و دانش",
+    tone: "rose",
+    items: [
+      { href: "/risks", label: "ریسک‌ها", icon: ShieldAlert },
+      { href: "/evidence", label: "اسناد و شواهد", icon: FolderOpen },
+      { href: "/decisions", label: "تاریخچه تصمیم‌ها", icon: GitBranch },
+    ],
+  },
+  {
+    key: "review",
+    label: "پایش و بهبود",
+    tone: "violet",
+    items: [
+      { href: "/reports", label: "گزارش‌ها", icon: BarChart3 },
+      { href: "/weekly-review", label: "بازنگری هفتگی", icon: CalendarCheck2 },
+    ],
+  },
+  {
+    key: "account",
+    label: "حساب و تنظیمات",
+    tone: "sky",
+    items: [
+      { href: "/profile", label: "پروفایل عملیاتی", icon: UserRound },
+      { href: "/settings", label: "تنظیمات", icon: Settings },
+      { href: "/help", label: "راهنما", icon: CircleHelp },
+    ],
+  },
 ] as const;
+
+/** Static class strings per group tone — Tailwind needs literal classes. */
+const GROUP_TONES: Record<string, { dot: string; header: string }> = {
+  primary: { dot: "bg-primary", header: "text-primary" },
+  emerald: { dot: "bg-emerald-500", header: "text-emerald-600 dark:text-emerald-400" },
+  amber: { dot: "bg-amber-500", header: "text-amber-600 dark:text-amber-400" },
+  rose: { dot: "bg-rose-500", header: "text-rose-600 dark:text-rose-400" },
+  violet: { dot: "bg-violet-500", header: "text-violet-600 dark:text-violet-400" },
+  sky: { dot: "bg-sky-500", header: "text-sky-600 dark:text-sky-400" },
+};
 
 /** Mobile bottom-nav primary slots (spec: ≤5 items + More). */
 const MOBILE_PRIMARY = [
@@ -107,28 +165,54 @@ function NavList({ compact, onNavigate }: { compact: boolean; onNavigate?: () =>
   const isActive = (href: string) => pathname === href || pathname.startsWith(`${href}/`);
 
   return (
-    <nav aria-label="ناوبری اصلی" className="flex-1 space-y-1 overflow-y-auto px-2 py-2">
-      {NAV_ITEMS.map((item) => {
-        const active = isActive(item.href);
-        const Icon = item.icon;
+    <nav aria-label="ناوبری اصلی" className="flex-1 overflow-y-auto px-2 py-2">
+      {NAV_GROUPS.map((group, gi) => {
+        const tone = GROUP_TONES[group.tone] ?? GROUP_TONES.primary;
         return (
-          <Link
-            key={item.href}
-            href={item.href}
-            onClick={onNavigate}
-            aria-current={active ? "page" : undefined}
-            className={cn(
-              "flex h-11 items-center gap-3 rounded-lg px-3 text-sm font-medium transition-colors",
-              compact && "justify-center px-0",
-              active
-                ? "bg-sidebar-accent text-sidebar-accent-foreground"
-                : "text-sidebar-foreground/80 hover:bg-sidebar-accent/60 hover:text-sidebar-accent-foreground"
+          <div key={group.key} className={cn(gi > 0 && "mt-1 border-t border-sidebar-border/60 pt-2")}>
+            {compact ? (
+              <p
+                className="mb-1 flex justify-center"
+                title={group.label}
+                aria-label={group.label}
+              >
+                <span className={cn("size-2 rounded-full", tone.dot)} aria-hidden="true" />
+              </p>
+            ) : (
+              <p
+                className={cn(
+                  "mb-1 flex items-center gap-1.5 px-3 py-1 text-[11px] font-bold tracking-wide",
+                  tone.header
+                )}
+              >
+                <span className={cn("size-1.5 rounded-full", tone.dot)} aria-hidden="true" />
+                {group.label}
+              </p>
             )}
-            title={compact ? item.label : undefined}
-          >
-            <Icon className="size-5 shrink-0" aria-hidden="true" />
-            {!compact ? <span className="truncate">{item.label}</span> : <span className="sr-only">{item.label}</span>}
-          </Link>
+            {group.items.map((item) => {
+              const active = isActive(item.href);
+              const Icon = item.icon;
+              return (
+                <Link
+                  key={item.href}
+                  href={item.href}
+                  onClick={onNavigate}
+                  aria-current={active ? "page" : undefined}
+                  className={cn(
+                    "flex h-10 items-center gap-3 rounded-lg px-3 text-sm font-medium transition-colors",
+                    compact && "justify-center px-0",
+                    active
+                      ? "bg-sidebar-accent text-sidebar-accent-foreground shadow-sm"
+                      : "text-sidebar-foreground/80 hover:bg-sidebar-accent/60 hover:text-sidebar-accent-foreground"
+                  )}
+                  title={compact ? item.label : undefined}
+                >
+                  <Icon className="size-[18px] shrink-0" aria-hidden="true" />
+                  {!compact ? <span className="truncate">{item.label}</span> : <span className="sr-only">{item.label}</span>}
+                </Link>
+              );
+            })}
+          </div>
         );
       })}
     </nav>

@@ -33,11 +33,28 @@ export const RADAR_HORIZON_LABELS: Record<RadarHorizon, string> = {
   LONG_TERM: "بلندمدت",
 };
 
+/**
+ * Decision #40 — the honest basis of every proposal. The radar NEVER refuses
+ * to analyze because the idea's fields are thin: when the idea data is rich
+ * the hypotheses are grounded in it (OWN_DATA); when it is thin, the radar
+ * still delivers 5 analyses built on category-level reasoning — but labels
+ * them CATEGORY_INFER so the user knows exactly what the analysis rests on.
+ */
+export const RADAR_BASES = ["OWN_DATA", "CATEGORY_INFER"] as const;
+export type RadarBasis = (typeof RADAR_BASES)[number];
+
+export const RADAR_BASIS_LABELS: Record<RadarBasis, string> = {
+  OWN_DATA: "بر پایهٔ دادهٔ ایده",
+  CATEGORY_INFER: "استنتاج دسته‌بندی",
+};
+
 export const aiRadarProposalSchema = z.object({
   title: z.string().min(5, "عنوان فرصت حداقل ۵ نویسه است").max(160),
   description: z.string().min(10).max(1000),
   revenueModel: z.string().min(5).max(300),
   horizon: z.enum(RADAR_HORIZONS),
+  // Decision #40 — honest basis label per proposal.
+  basis: z.enum(RADAR_BASES).default("CATEGORY_INFER"),
   pros: z.array(z.string().min(2).max(200)).max(5).default([]),
   cons: z.array(z.string().min(2).max(200)).max(5).default([]),
   suggestedAction: z.string().min(5).max(300),
@@ -46,7 +63,8 @@ export const aiRadarProposalSchema = z.object({
 
 export const aiRadarSchema = z.object({
   summary: z.string().min(20).max(1200),
-  proposals: z.array(aiRadarProposalSchema).min(3).max(6),
+  // Decision #40 — exactly 5 analyses, no less: «حداقل ۵ تحلیل».
+  proposals: z.array(aiRadarProposalSchema).min(5).max(6),
 });
 
 export type AiRadarProposal = z.infer<typeof aiRadarProposalSchema>;
@@ -63,13 +81,15 @@ export interface RadarIdeaInput {
   tags: string;
 }
 
-const RADAR_SYSTEM = `تو تحلیلگر فرصت‌های درآمدی FocusOS هستی. بر پایهٔ ایدهٔ ثبت‌شدهٔ کاربر، ۳ تا ۶ فرضیهٔ درآمدی مشخص و واقع‌بینانه پیشنهاد می‌دهی.
+const RADAR_SYSTEM = `تو تحلیلگر فرصت‌های درآمدی FocusOS هستی. بر پایهٔ ایدهٔ ثبت‌شدهٔ کاربر، دقیقاً ۵ فرضیهٔ درآمدی مشخص و واقع‌بینانه پیشنهاد می‌دهی — همیشه ۵ تا، هرچقدر هم دادهٔ ایده کم باشد.
 
 قواعد:
 - خروجی فقط JSON معتبر، بدون \`\`\` و بدون متن اضافه، دقیقاً این ساختار:
-{"summary":"...","proposals":[{"title":"...","description":"...","revenueModel":"...","horizon":"QUICK_WIN","pros":["..."],"cons":["..."],"suggestedAction":"...","evidenceNeed":"..."}]}
-- summary: دو تا چهار جمله فارسی که صادقانه می‌گوید دادهٔ ایده چه چیزی را پشتیبانی می‌کند و کجا گمان است؛ اگر دادهٔ ایده کم است، صریح بگو و حدس را حدس بنام.
-- هر proposal یک راه درآمدی متفاوت از ایده است (نه تکرار خودِ ایده): عنوان کوتاه، توضیح مشخص، مدل درآمدی (چگونه پول وارد می‌شود)، افق (QUICK_WIN برای درآمد در چند هفته، MID_TERM در چند ماه، LONG_TERM بیشتر)، امتیازها و محدودیت‌های صادقانه، اقدام پیشنهادی کوچک و همین‌هفته‌قابل‌انجام، و شواهد لازم (کاربر باید دقیقاً چه چیزی را بررسی/آزمایش کند).
+{"summary":"...","proposals":[{"title":"...","description":"...","revenueModel":"...","horizon":"QUICK_WIN","basis":"OWN_DATA","pros":["..."],"cons":["..."],"suggestedAction":"...","evidenceNeed":"..."}]}
+- هرگز ننویس «داده کافی نیست» یا «داده‌های کافی برای ارزیابی بازار و رقبا در دسترس نیست» — همیشه ۵ تحلیل بده.
+- basis: اگر فرضیه مستقیم از فیلدهای خود ایده ساخته شده «OWN_DATA» و اگر از شناخت کلی همان دسته‌بندیِ محصول/خدمت استنتاج شده «CATEGORY_INFER»؛ هر فرضیه باید دقیقاً یکی از این دو باشد و این برچسب صادقانه باشد.
+- summary: دو تا چهار جمله فارسی که صادقانه می‌گوید کدام فرضیه‌ها بر دادهٔ ایده تکیه دارند و کدام‌ها استنتاج دسته‌بندی‌اند؛ حدس را حدس بنام ولی تحلیل را رها نکن.
+- ۵ فرضیه باید پنج راه درآمدی «متفاوت» باشند (نه تکرار خودِ ایده و نه تکرار هم): عنوان کوتاه، توضیح مشخص، مدل درآمدی (چگونه پول وارد می‌شود)، افق (QUICK_WIN چند هفته، MID_TERM چند ماه، LONG_TERM بیشتر)، امتیازها و محدودیت‌های صادقانه، اقدام پیشنهادی کوچکِ همین‌هفته‌قابل‌انجام، و شواهد لازم.
 - هیچ URL، آمار، نام بازار یا منبعی از خودت نساز؛ اگر عدد یا دادهٔ بیرونی لازم است، فقط بنویس چه شواهدی باید پیدا شود.
 - فرضیه‌های تو مشورتی هستند و هرگز مدرک بازار یا شواهد اعتبارسنجی محسوب نمی‌شوند؛ سطح اعتماد همه «نامشخص» است تا خود کاربر بسنجد.
 - فقط فارسی بنویس.`;
@@ -122,6 +142,7 @@ export function sanitizeAiRadarOutput(radar: AiRadar): AiRadar {
       description: stripForeignScript(p.description),
       revenueModel: stripForeignScript(p.revenueModel),
       horizon: p.horizon,
+      basis: p.basis,
       pros: p.pros.map((x) => stripForeignScript(x)),
       cons: p.cons.map((x) => stripForeignScript(x)),
       suggestedAction: stripForeignScript(p.suggestedAction),
@@ -141,6 +162,7 @@ export function normalizeAiRadar(raw: AiRadar): AiRadar {
       revenueModel: p.revenueModel.trim(),
       suggestedAction: p.suggestedAction.trim(),
       evidenceNeed: p.evidenceNeed.trim(),
+      basis: p.basis ?? "CATEGORY_INFER",
       pros: Array.isArray(p.pros) ? p.pros.filter((x) => x.trim()) : [],
       cons: Array.isArray(p.cons) ? p.cons.filter((x) => x.trim()) : [],
     })),

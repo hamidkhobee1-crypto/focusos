@@ -36,6 +36,7 @@ import { ConfirmDialog } from "@/components/shared/confirm-dialog";
 import { EmptyState } from "@/components/shared/empty-state";
 import { PageHeader } from "@/components/shared/page-header";
 import { AiInsightButton } from "@/components/shared/ai-insight-button";
+import { SmartFillButton } from "@/components/shared/smart-fill-button";
 import { VoiceGuide } from "@/components/shared/voice-guide";
 import { Pager, type PagerInfo } from "@/components/shared/pager";
 import { api } from "@/components/shared/api-client";
@@ -339,6 +340,35 @@ export default function DecisionsPage() {
             </DialogDescription>
           </DialogHeader>
           <div className="grid gap-4 py-2">
+            {/* Decision #40 — smart-fill draft for the new-decision form (editable). */}
+            <SmartFillButton
+              kind="decision"
+              projectId={form.projectId !== "NONE" ? form.projectId : undefined}
+              formHint={form.title}
+              onApply={(fields) =>
+                setForm((f) => ({
+                  ...f,
+                  kind:
+                    typeof fields.kind === "string" && Object.keys(KIND_LABELS).includes(String(fields.kind))
+                      ? String(fields.kind)
+                      : f.kind,
+                  title:
+                    typeof fields.title === "string" && fields.title.trim() ? fields.title : f.title,
+                  reason:
+                    typeof fields.reason === "string" && fields.reason ? fields.reason : f.reason,
+                  evidence:
+                    typeof fields.evidence === "string" && fields.evidence ? fields.evidence : f.evidence,
+                  rejectedOptions:
+                    typeof fields.rejectedOptions === "string" && fields.rejectedOptions
+                      ? fields.rejectedOptions
+                      : f.rejectedOptions,
+                  expectedOutcome:
+                    typeof fields.expectedOutcome === "string" && fields.expectedOutcome
+                      ? fields.expectedOutcome
+                      : f.expectedOutcome,
+                }))
+              }
+            />
             <div className="space-y-2">
               <Label htmlFor="dec-title">عنوان تصمیم</Label>
               <Input
