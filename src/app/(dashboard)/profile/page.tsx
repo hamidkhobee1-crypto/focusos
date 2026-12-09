@@ -30,6 +30,7 @@ import { PageHeader } from "@/components/shared/page-header";
 import { AiInsightButton } from "@/components/shared/ai-insight-button";
 import { VoiceGuide } from "@/components/shared/voice-guide";
 import { useSettings } from "@/components/shared/settings-context";
+import { AvatarCard } from "@/components/shared/avatar-card";
 import { currencyLabel, formatDateTimeFa, formatFa } from "@/components/shared/format";
 
 /**
@@ -253,6 +254,9 @@ export default function ProfilePage() {
           </>
         }
       />
+
+      {/* Decision #39 — profile picture: upload/preview/remove, shown everywhere identity appears */}
+      <AvatarCard />
 
       {/* وضعیت تکمیل — فقط شمارش واقعی فیلدهای پرشده */}
       <Card>

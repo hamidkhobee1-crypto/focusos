@@ -11,6 +11,7 @@ import { clientIp } from "@/lib/api/origin";
 import { ideaScoreSchema } from "@/lib/validation/schemas";
 import { countConfirmedFields, parseFieldSources } from "@/lib/provenance";
 import { writeAudit } from "@/lib/audit";
+import { notifyUser, ideaScoredNotification } from "@/lib/notifications";
 import {
   computeFinalScore,
   computeIndependentScores,
@@ -44,7 +45,7 @@ export const PUT = withApi<{ id: string }>(
   const body = ideaScoreSchema.parse(await req.json());
   const idea = await db.idea.findFirst({
     where: { id, userId: user.id },
-    select: { id: true, researchLinks: true, fieldSources: true },
+    select: { id: true, title: true, researchLinks: true, fieldSources: true },
   });
   if (!idea) throw new ApiError(404, "IDEA_NOT_FOUND", "ایده یافت نشد.");
 
@@ -149,5 +150,7 @@ export const PUT = withApi<{ id: string }>(
     meta: { finalScore, unknownCriteria },
     ip: clientIp(req),
   });
+  // Decision #39: bell event for the saved score — best-effort.
+  await notifyUser(user.id, ideaScoredNotification(idea.title, finalScore));
   return jsonOk({ score, breakdown, finalScore, independent, unknownCriteria });
 });

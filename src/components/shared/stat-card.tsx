@@ -21,7 +21,7 @@ interface StatCardProps {
 
 export function StatCard({ label, value, hint, icon: Icon, tone = "primary" }: StatCardProps) {
   return (
-    <Card>
+    <Card className="transition-shadow duration-300 hover:shadow-md">
       <CardContent className="flex items-start justify-between gap-3 p-4">
         <div className="min-w-0 space-y-1">
           <p className="text-sm text-muted-foreground">{label}</p>
@@ -31,7 +31,7 @@ export function StatCard({ label, value, hint, icon: Icon, tone = "primary" }: S
         {Icon ? (
           <div
             className={cn(
-              "flex size-10 shrink-0 items-center justify-center rounded-lg",
+              "flex size-10 shrink-0 items-center justify-center rounded-lg transition-transform duration-300 group-hover:scale-105",
               toneClasses[tone]
             )}
           >

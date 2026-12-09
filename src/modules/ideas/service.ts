@@ -7,6 +7,7 @@
 import { db } from "@/lib/db";
 import { ApiError } from "@/lib/api/api-error";
 import { writeAudit } from "@/lib/audit";
+import { notifyUser, ideaMergedNotification } from "@/lib/notifications";
 import { parseFieldSources, serializeFieldSources } from "@/lib/provenance";
 import { similarity, pairSimilarityFromTokens, tokenize } from "@/modules/scoring/similar";
 import {
@@ -232,6 +233,10 @@ export async function mergeIdeas(
     meta: { primaryId: primary.id, absorbId: absorb.id, fieldsTaken },
     ip,
   });
+
+  // Decision #39: the merge outcome deserves a bell event — best-effort,
+  // never breaks the merge itself.
+  await notifyUser(userId, ideaMergedNotification(primary.title, absorb.title));
 
   return {
     primary: {

@@ -10,6 +10,29 @@ export interface UserDto {
   id: string;
   email: string;
   name: string;
+  /** Decision #39 — profile picture data-URL (null/absent = initial-letter avatar). */
+  avatar?: string | null;
+}
+
+/* ---------------------------- Notifications --------------------------- */
+
+export interface NotificationDto {
+  id: string;
+  type: "IDEA_MERGED" | "IDEA_SCORED" | "OPPORTUNITY_SAVED" | "SYSTEM";
+  title: string;
+  body: string;
+  linkUrl?: string | null;
+  readAt?: string | null;
+  createdAt: string;
+}
+
+export interface NotificationsPageDto {
+  notifications: NotificationDto[];
+  /** Honest unread total — a real count query, never a guess. */
+  unreadCount: number;
+  hasMore?: boolean;
+  page?: number;
+  pageSize?: number;
 }
 
 export interface SettingsDto {

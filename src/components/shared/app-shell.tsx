@@ -53,6 +53,8 @@ import {
 import { cn } from "@/lib/utils";
 import { SettingsProvider, useSettings } from "./settings-context";
 import { AssistantWidget } from "./assistant-widget";
+import { NotificationBell } from "./notification-bell";
+import { UserAvatar } from "./user-avatar";
 
 const NAV_ITEMS = [
   { href: "/dashboard", label: "داشبورد", icon: LayoutDashboard },
@@ -144,16 +146,24 @@ function SidebarBody({ compact, onNavigate }: { compact: boolean; onNavigate?: (
       <NavList compact={compact} onNavigate={onNavigate} />
       <div className="border-t border-sidebar-border px-3 py-3">
         {compact ? (
-          <div
-            className="mx-auto flex size-9 items-center justify-center rounded-full bg-sidebar-primary text-sm font-bold text-sidebar-primary-foreground"
-            title={user?.name ?? ""}
-          >
-            {(user?.name ?? "؟").trim().charAt(0)}
-          </div>
+          <UserAvatar
+            name={user?.name}
+            avatar={user?.avatar}
+            className="mx-auto size-9"
+            fallbackClassName="text-sm font-bold"
+          />
         ) : (
-          <div className="min-w-0">
-            <p className="truncate text-sm font-medium">{user?.name ?? "کاربر"}</p>
-            <p className="truncate text-xs text-muted-foreground">{user?.email ?? ""}</p>
+          <div className="flex items-center gap-3">
+            <UserAvatar
+              name={user?.name}
+              avatar={user?.avatar}
+              className="size-9 shrink-0"
+              fallbackClassName="text-sm font-bold"
+            />
+            <div className="min-w-0">
+              <p className="truncate text-sm font-medium">{user?.name ?? "کاربر"}</p>
+              <p className="truncate text-xs text-muted-foreground">{user?.email ?? ""}</p>
+            </div>
           </div>
         )}
       </div>
@@ -212,9 +222,12 @@ function UserMenu() {
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
         <Button variant="ghost" className="h-11 gap-2 px-2" aria-label="منوی کاربر">
-          <span className="flex size-8 items-center justify-center rounded-full bg-primary text-sm font-bold text-primary-foreground">
-            {(user?.name ?? "؟").trim().charAt(0)}
-          </span>
+          <UserAvatar
+            name={user?.name}
+            avatar={user?.avatar}
+            className="size-8"
+            fallbackClassName="text-sm font-bold"
+          />
           <span className="hidden max-w-28 truncate text-sm sm:inline">{user?.name ?? "کاربر"}</span>
         </Button>
       </DropdownMenuTrigger>
@@ -258,6 +271,7 @@ function MobileBottomNav({ onMore }: { onMore: () => void }) {
     <nav
       aria-label="ناوبری موبایل"
       className="fixed inset-x-0 bottom-0 z-40 border-t bg-background/95 backdrop-blur supports-[backdrop-filter]:bg-background/85 lg:hidden"
+      style={{ paddingBottom: "env(safe-area-inset-bottom)" }}
     >
       <div className="mx-auto grid max-w-lg grid-cols-5">
         {MOBILE_PRIMARY.map((item) => {
@@ -370,6 +384,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                 </Button>
               </div>
               <div className="flex items-center gap-1">
+                <NotificationBell />
                 <ThemeToggle />
                 <UserMenu />
               </div>

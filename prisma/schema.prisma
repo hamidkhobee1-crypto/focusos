@@ -19,6 +19,10 @@ model User {
   email          String       @unique
   name           String
   passwordHash   String
+  // Profile picture: a size-capped, server-validated image data-URL
+  // (PNG/JPEG/WebP, ≤120KB after client-side downscale to 256×256).
+  // Stored inline on the user row — no external bucket needed at current scale.
+  avatar         String?
   sessionVersion Int          @default(0)
   createdAt      DateTime     @default(now())
   updatedAt      DateTime     @updatedAt
@@ -48,6 +52,7 @@ model User {
   projectPhases         ProjectPhase[]
   deliverables          Deliverable[]
   taskChecklists        TaskChecklist[]
+  notifications         Notification[]
 }
 
 model UserSettings {
@@ -631,4 +636,25 @@ model RateLimitWindow {
   windowStart Int // epoch ms — start of the fixed window this bucket covers
   count       Int      @default(0)
   updatedAt   DateTime @updatedAt
+}
+
+// In-app notifications (decision #39). Written best-effort by the same flows
+// that already write audit entries (merge, score save, opportunity save) — a
+// notification failure never breaks the main flow. Persian copy lives in
+// src/lib/notifications.ts; the DB only stores neutral fields.
+model Notification {
+  id        String    @id @default(cuid())
+  userId    String
+  // IDEA_MERGED | IDEA_SCORED | OPPORTUNITY_SAVED | SYSTEM
+  type      String
+  title     String
+  body      String    @default("")
+  linkUrl   String? // in-app navigation target, e.g. /scoring
+  readAt    DateTime?
+  createdAt DateTime  @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, readAt])
+  @@index([userId, createdAt])
 }

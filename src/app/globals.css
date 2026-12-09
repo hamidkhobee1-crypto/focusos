@@ -442,4 +442,92 @@
     @apply bg-background text-foreground;
     font-family: var(--font-vazirmatn), Tahoma, sans-serif;
   }
+  /* Decision #39 — professional polish layer */
+  ::selection {
+    background: color-mix(in oklab, var(--primary) 30%, transparent);
+  }
+  html {
+    scroll-behavior: smooth;
+  }
+  /* Slim, palette-aware scrollbars (WebKit) — the stock dark bar felt loud. */
+  *::-webkit-scrollbar {
+    width: 8px;
+    height: 8px;
+  }
+  *::-webkit-scrollbar-track {
+    background: transparent;
+  }
+  *::-webkit-scrollbar-thumb {
+    background: color-mix(in oklab, var(--muted-foreground) 35%, transparent);
+    border-radius: 999px;
+  }
+  *::-webkit-scrollbar-thumb:hover {
+    background: color-mix(in oklab, var(--muted-foreground) 55%, transparent);
+  }
+}
+
+/* Motion system (decision #39): one entrance vocabulary for the whole app —
+   cards and headers fade-up, dialogs scale-in, skeletons shimmer. All are
+   subtle (8px travel, 300–400ms) so the app feels alive, not busy. */
+@keyframes focusos-fade-up {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+@keyframes focusos-scale-in {
+  from {
+    opacity: 0;
+    transform: scale(0.97);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+@keyframes focusos-shimmer {
+  from {
+    background-position: 200% 0;
+  }
+  to {
+    background-position: -200% 0;
+  }
+}
+
+@utility animate-fade-up {
+  animation: focusos-fade-up 0.35s ease-out both;
+}
+@utility animate-scale-in {
+  animation: focusos-scale-in 0.2s ease-out both;
+}
+@utility shimmer {
+  background-image: linear-gradient(
+    100deg,
+    transparent 40%,
+    color-mix(in oklab, var(--foreground) 6%, transparent) 50%,
+    transparent 60%
+  );
+  background-size: 200% 100%;
+  animation: focusos-shimmer 1.6s ease-in-out infinite;
+}
+
+/* Respect the OS reduce-motion setting — animations become instant fades. */
+@media (prefers-reduced-motion: reduce) {
+  html {
+    scroll-behavior: auto;
+  }
+  .animate-fade-up,
+  .animate-scale-in,
+  .shimmer {
+    animation: none !important;
+  }
+  *,
+  *::before,
+  *::after {
+    transition-duration: 0.01ms !important;
+  }
 }

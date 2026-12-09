@@ -13,6 +13,7 @@ import { withHasMore, pageQuery, pagedParams, pagedResult } from "@/lib/api/pagi
 import { clientIp } from "@/lib/api/origin";
 import { opportunityCreateSchema } from "@/lib/validation/schemas";
 import { writeAudit } from "@/lib/audit";
+import { notifyUser, opportunitySavedNotification } from "@/lib/notifications";
 import { searchConfigured } from "@/lib/env";
 import { db } from "@/lib/db";
 
@@ -76,5 +77,7 @@ export const POST = withApi(
     entityId: opportunity.id,
     ip,
   });
+  // Decision #39: bell event for the saved opportunity — best-effort.
+  await notifyUser(user.id, opportunitySavedNotification(opportunity.title));
   return jsonOk({ opportunity });
 });
