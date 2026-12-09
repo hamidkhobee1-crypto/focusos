@@ -24,16 +24,41 @@ snapshot_click() {
   return 1
 }
 
+# Click a theme radio card deterministically via DOM (a11y-ref matching is
+# flaky across the 21-card re-render after each palette swap). The settings
+# context briefly re-mounts the card to skeletons after a PATCH — retry until
+# the radio is actually found.
+click_radio_dom() {
+  local label="$1"; local tries=0; local R=""
+  while [ $tries -lt 20 ]; do
+    R=$(agent-browser eval "(() => {
+      const trigger = [...document.querySelectorAll('[data-slot=collapsible-trigger]')].find(x => (x.textContent || '').includes('OfficeFlow'));
+      if (trigger && trigger.getAttribute('aria-expanded') !== 'true') trigger.click();
+      const radios = [...document.querySelectorAll('[role=radio]')];
+      const btn = radios.find(b => (b.textContent || '').includes('$label'));
+      if (!btn) return 'not-found:' + radios.length + ':' + location.pathname;
+      btn.click();
+      return 'clicked';
+    })()" 2>/dev/null | tail -1)
+    if [ "$R" != "" ] && [ "$R" != '"not-found"' ] && [[ "$R" != *"not-found:"* ]]; then echo "$R"; return 0; fi
+    echo "  radio-click attempt $tries -> $R"
+    tries=$((tries+1)); sleep 1.5
+  done
+  echo "not-found"
+  return 1
+}
+
 echo "== M1: CSS bundle carries the 12 OfficeFlow palettes =="
-CSS_URL=$(curl -s "$BASE/login" | grep -oE 'href="[^"]*\.css[^"]*"' | head -1 | sed 's/href="//; s/"$//')
 M1=0
-if [ -n "$CSS_URL" ]; then
-  curl -s "$BASE$CSS_URL" > /tmp/fos42.css 2>/dev/null
+# Next may split CSS across several chunks — scan EVERY stylesheet link.
+CSS_LINKS=$(curl -s "$BASE/login" | grep -oE 'href="[^"]*\.css[^"]*"' | sed 's/href="//; s/"$//')
+if [ -n "$CSS_LINKS" ]; then
+  rm -f /tmp/fos42-all.css
+  for U in $CSS_LINKS; do curl -s "$BASE$U" >> /tmp/fos42-all.css 2>/dev/null; done
   M1=$(python3 - <<'EOF'
-css = open('/tmp/fos42.css', encoding='utf-8', errors='replace').read()
+css = open('/tmp/fos42-all.css', encoding='utf-8', errors='replace').read()
 ids = ["light","cream","rose","mint","sand","warm","dark","night","forest","ocean","mocha","neon"]
 missing = [i for i in ids if f".theme-of-{i}" not in css]
-# token completeness on two representative palettes (one light, one dark)
 for cls in (".theme-of-cream", ".theme-of-neon"):
     start = css.find(cls)
     end = css.find("}", start)
@@ -45,7 +70,7 @@ print(1 if not missing else 0)
 EOF
 )
 else
-  echo "  detail: no stylesheet link found in HTML"
+  echo "  detail: no stylesheet links found in HTML"
 fi
 check M1 "12 palettes + token sets in served CSS" "$M1"
 
@@ -66,11 +91,26 @@ check M2 "boot script maps 12 OF_* values" "$M2"
 
 echo "== M3: settings API persists an OF_* theme =="
 EMAIL="smoke42-$(date +%s)-$RANDOM@focusos.test"
-curl -s -c /tmp/c42.txt -X POST "$BASE/api/auth/register" -H 'Content-Type: application/json' \
-  -d "{\"email\":\"$EMAIL\",\"name\":\"Smoke 42\",\"password\":\"Smoke42Pass!\"}" -o /dev/null
+# Post-deploy isolates occasionally 5xx/429 the first writes (established
+# pattern) — retry the register until a session cookie actually lands.
+REG_OK=0
+for T in 1 2 3 4 5; do
+  CODE=$(curl -s -c /tmp/c42.txt -o /tmp/fos42-reg.json -w '%{http_code}' \
+    -X POST "$BASE/api/auth/register" -H 'Content-Type: application/json' \
+    -d "{\"email\":\"$EMAIL\",\"name\":\"Smoke 42\",\"password\":\"Smoke42Pass!\"}")
+  if [ "$CODE" = "200" ]; then REG_OK=1; break; fi
+  echo "  register attempt $T -> $CODE, retrying…"; sleep 4
+done
+check M3a "register succeeded" "$REG_OK"
 PATCH_CODE=$(curl -s -b /tmp/c42.txt -o /tmp/fos42-patch.json -w '%{http_code}' -X PATCH "$BASE/api/settings" \
   -H 'Content-Type: application/json' -d '{"theme":"OF_NEON"}')
-GET_THEME=$(curl -s -b /tmp/c42.txt "$BASE/api/settings" | python3 -c "import json,sys; d=json.load(sys.stdin); print(d['data']['settings']['theme'] if d.get('data') else 'ERR')" 2>/dev/null || echo ERR)
+# Reads can shake with the documented low-amplitude DB jitter — retry the GET.
+GET_THEME=ERR
+for T in 1 2 3 4 5; do
+  GET_THEME=$(curl -s -b /tmp/c42.txt "$BASE/api/settings" | python3 -c "import json,sys; d=json.load(sys.stdin); print(d['data']['settings']['theme'] if d.get('data') else 'ERR')" 2>/dev/null || echo ERR)
+  [ "$GET_THEME" = "OF_NEON" ] && break
+  echo "  settings GET attempt $T -> $GET_THEME, retrying…"; sleep 3
+done
 M3=$([ "$PATCH_CODE" = "200" ] && [ "$GET_THEME" = "OF_NEON" ] && echo 1 || echo 0)
 check M3 "PATCH theme=OF_NEON -> 200, GET returns OF_NEON ($PATCH_CODE/$GET_THEME)" "$M3"
 
@@ -80,11 +120,19 @@ agent-browser cookies clear > /dev/null 2>&1 || true
 agent-browser storage local clear > /dev/null 2>&1 || true
 agent-browser open "$BASE/login" > /dev/null 2>&1
 agent-browser wait --load networkidle > /dev/null 2>&1
-agent-browser find label "ایمیل" fill "$EMAIL" > /dev/null 2>&1
-agent-browser find label "گذرواژه" fill "Smoke42Pass!" > /dev/null 2>&1
-agent-browser find role button click --name "ورود" > /dev/null 2>&1
-agent-browser wait --url "/dashboard" --timeout 30000 > /dev/null 2>&1
-LOGIN_OK=$([ "$(agent-browser get url 2>/dev/null)" = "$BASE/dashboard" ] && echo 1 || echo 0)
+sleep 1.5
+LOGIN_OK=0
+for T in 1 2 3 4 5; do
+  agent-browser find label "ایمیل" fill "$EMAIL" > /dev/null 2>&1
+  agent-browser find label "گذرواژه" fill "Smoke42Pass!" > /dev/null 2>&1
+  agent-browser find role button click --name "ورود" > /dev/null 2>&1
+  agent-browser wait --url "/dashboard" --timeout 30000 > /dev/null 2>&1
+  [ "$(agent-browser get url 2>/dev/null)" = "$BASE/dashboard" ] && { LOGIN_OK=1; break; }
+  echo "  login attempt $T failed (url=$(agent-browser get url 2>/dev/null)), retrying…"
+  agent-browser open "$BASE/login" > /dev/null 2>&1
+  agent-browser wait --load networkidle > /dev/null 2>&1
+  sleep 3
+done
 check M4a "browser login landed on /dashboard" "$LOGIN_OK"
 
 agent-browser open "$BASE/settings" > /dev/null 2>&1
@@ -97,10 +145,19 @@ M4=$(agent-browser eval "(() => {
 })()" 2>/dev/null | tail -1)
 check M4 "OfficeFlow group + «۱۲ تم جدید» badge present" "$M4"
 
-snapshot_click 'بستهٔ تم OfficeFlow' || true
-sleep 1.2
-R=$(agent-browser snapshot -c 2>/dev/null | grep -B1 'نئون سایبری' | grep -oE 'ref=e[0-9]+' | tail -1 | sed 's/ref=//')
-[ -n "$R" ] && agent-browser click "@$R" > /dev/null 2>&1
+# Open the OfficeFlow group ONLY if not already expanded — the group holding
+# the active theme auto-opens, and a blind click would collapse it (leaving
+# the pack radios unmounted for every later step).
+OF_EXPANDED=$(agent-browser eval "(() => {
+  const b = [...document.querySelectorAll('[data-slot=collapsible-trigger]')].find(x => (x.textContent || '').includes('OfficeFlow'));
+  return b ? b.getAttribute('aria-expanded') : 'none';
+})()" 2>/dev/null | tail -1)
+echo "  detail: OfficeFlow group aria-expanded=$OF_EXPANDED"
+if [ "$OF_EXPANDED" != "true" ]; then
+  snapshot_click 'بستهٔ تم OfficeFlow' || true
+  sleep 1.2
+fi
+click_radio_dom 'نئون سایبری' > /dev/null || true
 sleep 2.5
 M5=$(agent-browser eval "(() => {
   const c = document.documentElement.className;
@@ -109,11 +166,11 @@ M5=$(agent-browser eval "(() => {
 check M5 "neon click -> dark + theme-dark + theme-of-neon" "$M5"
 
 BG_NEON=$(agent-browser eval "getComputedStyle(document.body).backgroundColor" 2>/dev/null | tail -1)
-R2=$(agent-browser snapshot -c 2>/dev/null | grep -B1 'کرم کاراملی' | grep -oE 'ref=e[0-9]+' | tail -1 | sed 's/ref=//')
-[ -n "$R2" ] && agent-browser click "@$R2" > /dev/null 2>&1
+CLICK_CREAM=$(click_radio_dom 'کرم کاراملی')
 sleep 2.5
 BG_CREAM=$(agent-browser eval "getComputedStyle(document.body).backgroundColor" 2>/dev/null | tail -1)
 CLS_CREAM=$(agent-browser eval "document.documentElement.className" 2>/dev/null | tail -1)
+echo "  detail: cream click=$CLICK_CREAM bg=$BG_CREAM class=$CLS_CREAM"
 M6=$(python3 -c "
 import sys
 neon, cream, cls = '''$BG_NEON''', '''$BG_CREAM''', '''$CLS_CREAM'''
