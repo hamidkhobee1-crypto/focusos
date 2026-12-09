@@ -102,7 +102,9 @@ function NavList({ compact, onNavigate }: { compact: boolean; onNavigate?: () =>
 
   const toggleGroup = (key: string) => {
     setOpenGroups((prev) => {
-      const next = { ...(prev ?? {}), [key]: !(prev?.[key] ?? true) };
+      // Flip the CURRENT effective state — missing key means collapsed
+      // (same default as isOpen below), never assume it was open.
+      const next = { ...(prev ?? {}), [key]: !(prev?.[key] ?? false) };
       try {
         window.localStorage.setItem(NAV_GROUPS_STORAGE_KEY, JSON.stringify(next));
       } catch {
