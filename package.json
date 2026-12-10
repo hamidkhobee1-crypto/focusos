@@ -131,7 +131,7 @@
       "minimatch": "11.0.12"
     },
     "@typescript-eslint/typescript-estree": {
-      "minimatch": "9.0.7",
+      "minimatch": "11.0.12",
       "brace-expansion": "2.1.7"
     },
     "micromatch": {

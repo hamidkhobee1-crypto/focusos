@@ -17,7 +17,7 @@ jobs:
 
       - uses: oven-sh/setup-bun@v2
         with:
-          bun-version: latest
+          bun-version: "1.4.5" # pinned — bun.lock is saved under 1.4.5 (nested overrides)
 
       - name: Install dependencies (pinned lockfile)
         run: bun install --frozen-lockfile
