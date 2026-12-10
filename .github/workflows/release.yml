@@ -1,0 +1,185 @@
+name: Release
+
+# موج ۵۱ (2026-12-11): فعال‌سازی GitHub Releases — هر تگ `v*` پس از عبور از
+# همهٔ گیت‌های کیفیت به یک ریلیز رسمی با یادداشت خودکار (تولیدشده از تاریخچهٔ
+# واقعی گیت) و آرتیفکت مانیفست تبدیل می‌شود.
+#
+# قراردادهای صداقت:
+#   - گیت نسخه: تگ باید عیناً برابر `v{package.json}` باشد وگرنه ریلیز رد می‌شود.
+#   - شمارش تست‌ها از لاگ واقعی همین ران خوانده می‌شود؛ هیچ عددی دستی نوشته نمی‌شود.
+#   - یادداشت‌ها فقط از `git log` ساخته می‌شوند (scripts/release-notes.mjs).
+#   - مانیفست فقط حقایق همین تگ را دارد (نه وضعیت لایو) — ریلیز ≠ دیپلوی.
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "تگ موجود برای ریلیز (خالی = آخرین تگ v*)"
+        required: false
+        type: string
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0 # تاریخچهٔ کامل برای یادداشت ریلیز
+
+      - name: Resolve and checkout release tag
+        env:
+          TAG_IN: ${{ inputs.tag }}
+        run: |
+          git fetch --force --tags
+          if [ "${GITHUB_EVENT_NAME}" = "workflow_dispatch" ]; then
+            TAG="${TAG_IN}"
+            if [ -z "$TAG" ]; then
+              TAG="$(git tag --list 'v*' --sort=-v:refname | head -1)"
+            fi
+          else
+            TAG="${GITHUB_REF_NAME}"
+          fi
+          if [ -z "$TAG" ]; then
+            echo "::error::هیچ تگ v* یافت نشد"
+            exit 1
+          fi
+          git checkout --force "$TAG"
+          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
+        id: tag
+
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: "1.4.5" # pinned — bun.lock under 1.4.5 (nested overrides)
+
+      - name: Install dependencies (pinned lockfile)
+        run: bun install --frozen-lockfile
+
+      - name: Generate Prisma client
+        run: bunx prisma generate
+
+      - name: Tag/version honesty gate (tag must equal package.json)
+        env:
+          TAG: ${{ steps.tag.outputs.tag }}
+        run: |
+          PKG_VERSION="$(node -p "require('./package.json').version")"
+          if [ "v$PKG_VERSION" != "$TAG" ]; then
+            echo "::error::تگ $TAG با package.json (v$PKG_VERSION) برابر نیست — ریلیز رد شد"
+            exit 1
+          fi
+
+      - name: Typecheck (strict, zero tolerance)
+        run: bun run typecheck
+
+      - name: Lint
+        run: bun run lint
+
+      - name: Unit + integration tests (capture real counts from this run's log)
+        run: |
+          set -o pipefail
+          bun run test 2>&1 | tee test.log
+          TESTS="$(grep -E '^[[:space:]]*Tests[[:space:]]+[0-9]+ passed' test.log | tail -1 | grep -oE '[0-9]+' | head -1)"
+          FILES="$(grep -E '^[[:space:]]*Test Files[[:space:]]+[0-9]+ passed' test.log | tail -1 | grep -oE '[0-9]+' | head -1)"
+          if [ -z "$TESTS" ] || [ -z "$FILES" ]; then
+            echo "::error::شمارش تست‌ها از لاگ خوانده نشد — ریلیز رد شد"
+            exit 1
+          fi
+          echo "tests=$TESTS" >> "$GITHUB_OUTPUT"
+          echo "files=$FILES" >> "$GITHUB_OUTPUT"
+        id: tests
+
+      - name: Production build (type errors fail the build)
+        run: bunx next build
+        env:
+          DATABASE_URL: file:./db/ci.db
+
+      - name: OpenNext Cloudflare build (worker bundle)
+        run: bunx opennextjs-cloudflare build
+        env:
+          DATABASE_URL: file:./db/ci.db
+          AUTH_SECRET: ci-only-secret-not-used-at-runtime
+
+      - name: Generate release notes from real git history
+        env:
+          TAG: ${{ steps.tag.outputs.tag }}
+          TESTS: ${{ steps.tests.outputs.tests }}
+          FILES: ${{ steps.tests.outputs.files }}
+        run: |
+          PREV="$(git describe --tags --abbrev=0 "$TAG^" 2>/dev/null || true)"
+          if [ -n "$PREV" ]; then
+            node scripts/release-notes.mjs "$TAG" --prev "$PREV" > RELEASE_NOTES.md
+          else
+            node scripts/release-notes.mjs "$TAG" > RELEASE_NOTES.md
+          fi
+          {
+            echo ""
+            echo "## گیت‌های کیفیت (اثبات همین ران ریلیز)"
+            echo ""
+            echo "- تایپ‌چک سخت‌گیرانه: سبز"
+            echo "- لینت: سبز"
+            echo "- تست‌ها: **$TESTS** پاس از **$FILES** فایل — سبز"
+            echo "- بیلد production (Next): سبز"
+            echo "- بیلد OpenNext/Cloudflare (بستهٔ worker): سبز"
+            echo "- گیت صداقت نسخه: تگ = package.json"
+          } >> RELEASE_NOTES.md
+          cat RELEASE_NOTES.md
+
+      - name: Build release manifest (release-scoped facts only)
+        env:
+          TAG: ${{ steps.tag.outputs.tag }}
+          TESTS: ${{ steps.tests.outputs.tests }}
+          FILES: ${{ steps.tests.outputs.files }}
+        run: |
+          COMMITTED_AT="$(git log -1 --format=%cI)"
+          PKG_VERSION="$(node -p "require('./package.json').version")"
+          RUN_URL="${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}"
+          jq -n \
+            --arg tag "$TAG" \
+            --arg version "$PKG_VERSION" \
+            --arg commit "$GITHUB_SHA" \
+            --arg committed_at "$COMMITTED_AT" \
+            --arg generated_at "$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
+            --arg run_id "$GITHUB_RUN_ID" \
+            --arg run_url "$RUN_URL" \
+            --argjson tests "$TESTS" \
+            --argjson files "$FILES" \
+            '{
+              tag: $tag,
+              version: $version,
+              commit: $commit,
+              committed_at: $committed_at,
+              generated_at: $generated_at,
+              quality: {
+                typecheck: "green",
+                lint: "green",
+                tests_passed: $tests,
+                test_files: $files,
+                build_next: "green",
+                build_opennext_cloudflare: "green",
+                tag_version_match: true
+              },
+              release_run: { run_id: $run_id, run_url: $run_url }
+            }' > release-manifest.json
+          cat release-manifest.json
+
+      - name: Create GitHub Release (or attach manifest if it already exists)
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ steps.tag.outputs.tag }}
+        run: |
+          if gh release view "$TAG" > /dev/null 2>&1; then
+            echo "ریلیز $TAG از پیش موجود بود — یادداشت‌ها دست نخورد، فقط مانیفست به‌روز شد"
+          else
+            gh release create "$TAG" --title "FocusOS $TAG" --notes-file RELEASE_NOTES.md --latest --verify-tag
+          fi
+          gh release upload "$TAG" release-manifest.json --clobber
+          gh release view "$TAG" --json name,tagName,url,isLatest,assets
