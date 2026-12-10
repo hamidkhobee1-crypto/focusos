@@ -80,6 +80,12 @@ M2=$(agent-browser eval "(() => {
 check M2 "one merged section (OfficeFlow-first badge, ۲۱ count, first card روشن سرد)" "$M2"
 
 echo "== M3: header carousel follows the merged order (DARK -> OCEAN -> FOREST -> SUNSET -> SEPIA) =="
+# Run the carousel on /dashboard (NOT /settings): the settings context re-adopts
+# the server theme on refetch and races the carousel's best-effort PATCHes
+# (documented #42 remount pattern). Spaced clicks keep the PATCH chain ordered.
+agent-browser open "$BASE/dashboard" > /dev/null 2>&1
+agent-browser wait --load networkidle > /dev/null 2>&1
+sleep 2
 CUR="DARK"
 M3=1
 for STEP in 1 2 3 4; do
@@ -91,8 +97,8 @@ for STEP in 1 2 3 4; do
   })()" 2>/dev/null | tail -1)
   echo "  · label before click $STEP: $LABEL (expected next: $EXPLABEL)"
   agent-browser eval "(() => { const b = document.querySelector('header button[aria-label^=\"تغییر تم\"]'); if (b) b.click(); return 'clicked'; })()" > /dev/null 2>&1
-  sleep 1.5
-  GOT=$(agent-browser eval "localStorage.getItem('focusos.theme')" 2>/dev/null | tail -1)
+  sleep 3
+  GOT=$(agent-browser eval "localStorage.getItem('focusos.theme')" 2>/dev/null | tail -1 | tr -d '"')
   CLS=$(agent-browser eval "document.documentElement.className" 2>/dev/null | tail -1)
   echo "  · after click $STEP: theme=$GOT class=$CLS"
   # The step is green only if the announced label, the stored value AND the
@@ -111,6 +117,8 @@ done
 check M3 "carousel walks 4 distinct palettes in merged order with announced labels" "$M3"
 
 echo "== M4: server sync of the cycled theme =="
+# Give the best-effort PATCH of the final click time to land before reading.
+sleep 6
 GET_THEME=ERR
 for T in 1 2 3 4 5; do
   GET_THEME=$(curl -s -b /tmp/c48.txt "$BASE/api/settings" | python3 -c "import json,sys; d=json.load(sys.stdin); print(d['data']['settings']['theme'] if d.get('data') else 'ERR')" 2>/dev/null || echo ERR)
@@ -133,7 +141,7 @@ echo "  · label at AURORA: $LABEL5"
 case "$LABEL5" in *"روشن سرد"*) LABEL5_OK=1 ;; *) LABEL5_OK=0 ;; esac
 agent-browser eval "(() => { const b = document.querySelector('header button[aria-label^=\"تغییر تم\"]'); if (b) b.click(); return 'clicked'; })()" > /dev/null 2>&1
 sleep 1.5
-GOT5=$(agent-browser eval "localStorage.getItem('focusos.theme')" 2>/dev/null | tail -1)
+GOT5=$(agent-browser eval "localStorage.getItem('focusos.theme')" 2>/dev/null | tail -1 | tr -d '"')
 CLS5=$(agent-browser eval "document.documentElement.className" 2>/dev/null | tail -1)
 echo "  · after wrap click: theme=$GOT5 class=$CLS5"
 case "$CLS5" in *"theme-of-light"*) CLS5_OK=1 ;; *) CLS5_OK=0 ;; esac
