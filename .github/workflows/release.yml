@@ -86,8 +86,11 @@ jobs:
         run: |
           set -o pipefail
           bun run test 2>&1 | tee test.log
-          TESTS="$(grep -E '^[[:space:]]*Tests[[:space:]]+[0-9]+ passed' test.log | tail -1 | grep -oE '[0-9]+' | head -1)"
-          FILES="$(grep -E '^[[:space:]]*Test Files[[:space:]]+[0-9]+ passed' test.log | tail -1 | grep -oE '[0-9]+' | head -1)"
+          # vitest summary lines carry ANSI escape codes (verified from a real
+          # run's raw bytes: digits are wrapped in \e[..m) — strip before parse
+          sed 's/\x1b\[[0-9;?]*[a-zA-Z]//g' test.log > test-clean.log
+          TESTS="$(grep -E '^[[:space:]]*Tests[[:space:]]+[0-9]+ passed' test-clean.log | tail -1 | grep -oE '[0-9]+' | head -1)"
+          FILES="$(grep -E '^[[:space:]]*Test Files[[:space:]]+[0-9]+ passed' test-clean.log | tail -1 | grep -oE '[0-9]+' | head -1)"
           if [ -z "$TESTS" ] || [ -z "$FILES" ]; then
             echo "::error::شمارش تست‌ها از لاگ خوانده نشد — ریلیز رد شد"
             exit 1
