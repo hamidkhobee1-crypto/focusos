@@ -47,11 +47,14 @@ unhover() {
     agent-browser eval "(() => { document.body.dispatchEvent(new MouseEvent('mouseover',{bubbles:true})); return 'ok'; })()" > /dev/null 2>&1
   fi
 }
-cls()     { agent-browser eval "document.documentElement.className" 2>/dev/null | tail -1; }
+cls()     { agent-browser eval "document.documentElement.className" 2>/dev/null | tail -1 | tr -d '"'; }
 ls_theme(){ agent-browser eval "localStorage.getItem('focusos.theme')" 2>/dev/null | tail -1 | tr -d '"'; }
-group_marker() { agent-browser eval "(() => { const g = document.querySelector('[role=radiogroup]'); return g && g.hasAttribute('data-previewing') ? g.getAttribute('data-previewing') : 'none'; })()" 2>/dev/null | tail -1; }
-card_marker()  { agent-browser eval "(() => { const c = document.querySelectorAll('[role=radio]')[$(( $1 - 1 ))]; return c && c.hasAttribute('data-previewing') ? 'true' : 'false'; })()" 2>/dev/null | tail -1; }
-body_bg() { agent-browser eval "getComputedStyle(document.body).backgroundColor" 2>/dev/null | tail -1; }
+group_marker() { agent-browser eval "(() => { const g = document.querySelector('[role=radiogroup]'); return g && g.hasAttribute('data-previewing') ? g.getAttribute('data-previewing') : 'none'; })()" 2>/dev/null | tail -1 | tr -d '"'; }
+card_marker()  { agent-browser eval "(() => { const c = document.querySelectorAll('[role=radio]')[$(( $1 - 1 ))]; return c && c.hasAttribute('data-previewing') ? 'true' : 'false'; })()" 2>/dev/null | tail -1 | tr -d '"'; }
+body_bg() { agent-browser eval "getComputedStyle(document.body).backgroundColor" 2>/dev/null | tail -1 | tr -d '"'; }
+# Lesson (documented smoke-48 + re-learned here): eval returns JSON-quoted
+# STRINGS ("theme-ocean") — every string helper MUST strip the quotes or the
+# string comparisons go red for honest behavior. Numbers/booleans come bare.
 
 echo "== M1a: fresh user register =="
 EMAIL="smoke49-$(date +%s)-$RANDOM@focusos.test"
@@ -135,7 +138,8 @@ sleep 1.2
 CLS4=$(cls); LS4=$(ls_theme)
 echo "  · while hovering OF_NEON: cls=$CLS4 ls=$LS4"
 M4A=1
-case "$CLS4" in *"dark theme-dark theme-of-neon"*) : ;; *) M4A=0 ;; esac
+case "$CLS4" in *theme-of-neon*) : ;; *) M4A=0 ;; esac
+case "$CLS4" in *theme-dark*) : ;; *) M4A=0 ;; esac
 [ "$LS4" = "OCEAN" ] && M4A=0
 [ "$LS4" = "OF_NEON" ] && M4A=0
 unhover
@@ -167,7 +171,7 @@ echo "== M6: click commits (OCEAN) — the ONLY persistence path =="
 agent-browser eval "(() => { const el = document.querySelectorAll('[role=radio]')[15]; if (el) el.click(); return 'clicked'; })()" > /dev/null 2>&1
 sleep 2
 CLS6=$(cls); LS6=$(ls_theme)
-AC6=$(agent-browser eval "(() => { const c = document.querySelectorAll('[role=radio]')[15]; return c ? c.getAttribute('aria-checked') : '?'; })()" 2>/dev/null | tail -1)
+AC6=$(agent-browser eval "(() => { const c = document.querySelectorAll('[role=radio]')[15]; return c ? c.getAttribute('aria-checked') : '?'; })()" 2>/dev/null | tail -1 | tr -d '"')
 echo "  · after click: cls=$CLS6 ls=$LS6 aria-checked=$AC6"
 GET_THEME=ERR
 for T in 1 2 3 4 5 6; do
