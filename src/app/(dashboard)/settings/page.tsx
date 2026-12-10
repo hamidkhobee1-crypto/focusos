@@ -197,11 +197,17 @@ function restoreSummary(data: unknown): string {
 
 export default function SettingsPage() {
   const { user, settings, loading, refresh } = useSettings();
-  const { resolvedTheme, setTheme, theme: appliedTheme } = useTheme();
+  const { resolvedTheme, setTheme, theme: appliedTheme, previewTheme, cancelPreview } = useTheme();
 
   const [name, setName] = React.useState("");
   const [nameBusy, setNameBusy] = React.useState(false);
   const [themeValue, setThemeValue] = React.useState<ThemeValue>(DEFAULT_THEME);
+  // Live preview tracker (decision #49): the palette currently painted under
+  // the pointer/keyboard focus, null when the committed theme is showing.
+  // Kept LOCAL to this page on purpose — putting it in the shared theme
+  // context would re-render every useTheme consumer (app shell, toasts,
+  // command palette) on every hover of every card.
+  const [previewing, setPreviewing] = React.useState<ThemeValue | null>(null);
   // Merged theme section (decision #48, owner request): the two #42 family
   // groups are now ONE collapsible holding all 21 presets with the
   // OfficeFlow pack FIRST. Open by default — the single section always
@@ -414,6 +420,26 @@ export default function SettingsPage() {
   const changeTheme = (value: ThemeValue) => {
     setThemeValue(value);
     setTheme(value); // provider applies instantly, persists locally + server
+    // A click ends any in-flight hover preview: committed state wins and the
+    // local hint resets (decision #49 — preview is pointer/focus-scoped only).
+    setPreviewing(null);
+  };
+
+  // Live theme preview (decision #49, owner request): resting the pointer on
+  // (or keyboard-focusing) a card paints that palette IMMEDIATELY across the
+  // whole UI — the same full-fidelity render the click would produce — while
+  // the committed choice, localStorage and the server preference stay
+  // untouched. Leaving the card restores the committed palette. Non-
+  // persistence is locked by tests/unit/theme-preview.test.ts; smoke-49
+  // proves it live (localStorage + server GET stay on the committed value).
+  const startPreview = (value: ThemeValue) => {
+    setPreviewing(value);
+    previewTheme(value);
+  };
+  const endPreview = () => {
+    if (previewing === null) return;
+    setPreviewing(null);
+    cancelPreview();
   };
 
   // Applied on mount so the switch reflects the real device pref, and so a
@@ -816,10 +842,12 @@ export default function SettingsPage() {
               <div
                 role="radiogroup"
                 aria-label="تم‌ها — بستهٔ OfficeFlow در صدر"
+                data-previewing={previewing ?? undefined}
                 className="mt-2 grid grid-cols-2 gap-3 sm:grid-cols-3 xl:grid-cols-5"
               >
                 {THEME_MERGED_PRESETS.map((preset) => {
                   const active = themeValue === preset.value;
+                  const previewingThis = previewing === preset.value;
                   return (
                     <button
                       key={preset.value}
@@ -827,9 +855,16 @@ export default function SettingsPage() {
                       role="radio"
                       aria-checked={active}
                       onClick={() => changeTheme(preset.value)}
+                      onMouseEnter={() => startPreview(preset.value)}
+                      onMouseLeave={endPreview}
+                      onFocus={() => startPreview(preset.value)}
+                      onBlur={endPreview}
+                      data-previewing={previewingThis ? "true" : undefined}
+                      aria-label={`${preset.label} — ${preset.description}${active ? " (تم فعلی)" : " (هاور برای پیش‌نمایش زنده، کلیک برای اعمال)"}`}
                       className={cn(
                         "flex flex-col gap-2 rounded-xl border p-3 text-right transition-all hover:shadow-sm focus-visible:outline-2 focus-visible:outline-ring",
-                        active ? "border-primary ring-2 ring-primary/30" : "hover:border-primary/40"
+                        active ? "border-primary ring-2 ring-primary/30" : "hover:border-primary/40",
+                        previewingThis && "ring-2 ring-primary/20 border-primary/60"
                       )}
                     >
                       <span
@@ -878,6 +913,7 @@ export default function SettingsPage() {
           </Collapsible>
           <p className="mt-3 text-xs text-muted-foreground">
             تم انتخابی بلافاصله اعمال می‌شود و در حساب شما ذخیره می‌گردد؛ «سیستم» با حالت روشن/تاریک دستگاه هماهنگ می‌ماند. بخش تم‌ها یکپارچه است و بستهٔ OfficeFlow در صدر فهرست می‌درخشد؛ دکمهٔ خورشید هدر هم همهٔ ۲۱ تم را به‌ترتیب همین فهرست می‌چرخاند.
+            {" "}نگه‌داشتن نشانگر (یا فوکوس صفحه‌کلید) روی هر کارت، آن پالت را به‌صورت زنده در کل رابط نشان می‌دهد — پیش‌نمایش هیچ‌چیز را ذخیره نمی‌کند و با ترک کارت، تم فعلی بازمی‌گردد؛ فقط کلیک، انتخاب را ماندگار می‌کند.
           </p>
         </CardContent>
       </Card>
