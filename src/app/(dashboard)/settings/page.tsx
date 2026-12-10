@@ -70,7 +70,7 @@ import {
   writeVoiceFeedbackPref,
 } from "@/lib/voice-feedback-pref";
 import { setVoiceFeedbackEnabled } from "@/lib/voice-announce";
-import { DEFAULT_THEME, THEME_FAMILY_META, THEME_FAMILY_ORDER, getThemePreset, isThemeValue, presetsOfFamily, type ThemeFamily, type ThemeValue } from "@/lib/theme";
+import { DEFAULT_THEME, THEME_MERGED_PRESETS, isThemeValue, type ThemeValue } from "@/lib/theme";
 import type { BackupRecord } from "@/components/shared/api-types";
 import type { AuditEventDto } from "@/lib/audit";
 
@@ -202,13 +202,12 @@ export default function SettingsPage() {
   const [name, setName] = React.useState("");
   const [nameBusy, setNameBusy] = React.useState(false);
   const [themeValue, setThemeValue] = React.useState<ThemeValue>(DEFAULT_THEME);
-  // Collapsible picker groups (decision #42): accordion to keep the card
-  // compact with 21 presets. A group auto-expands when it holds the active
-  // theme — expand on demand, never auto-collapse (same contract as nav).
-  const [openFamilies, setOpenFamilies] = React.useState<Record<ThemeFamily, boolean>>({
-    focusos: true,
-    officeflow: false,
-  });
+  // Merged theme section (decision #48, owner request): the two #42 family
+  // groups are now ONE collapsible holding all 21 presets with the
+  // OfficeFlow pack FIRST. Open by default — the single section always
+  // holds the active theme, so the «group of the active theme stays
+  // reachable» contract is satisfied without a force-reopen effect.
+  const [themesOpen, setThemesOpen] = React.useState(true);
   // Per-device spoken-feedback preference (decision #23) — local, not a
   // server setting: audio capability differs per device. Default ON (the
   // voice contract) until the stored pref says otherwise.
@@ -264,17 +263,6 @@ export default function SettingsPage() {
   React.useEffect(() => {
     if (user) setName(user.name);
   }, [user]);
-
-  // Keep the group holding the ACTIVE theme revealed (nav contract: expand on
-  // demand, never auto-collapse). A server-restored OfficeFlow theme opens its
-  // group on arrival; manual collapses are left untouched afterwards.
-  React.useEffect(() => {
-    const preset = getThemePreset(themeValue);
-    if (!preset) return;
-    setOpenFamilies((prev) =>
-      prev[preset.family] ? prev : { ...prev, [preset.family]: true }
-    );
-  }, [themeValue]);
 
   React.useEffect(() => {
     if (settings) {
@@ -799,95 +787,97 @@ export default function SettingsPage() {
           <CardDescription>حالت نمایش رابط کاربری.</CardDescription>
         </CardHeader>
         <CardContent className="space-y-2">
-          {THEME_FAMILY_ORDER.map((family, fi) => {
-            const familyPresets = presetsOfFamily(family);
-            const meta = THEME_FAMILY_META[family];
-            const open = openFamilies[family];
-            return (
-              <Collapsible
-                key={family}
-                open={open}
-                onOpenChange={(v) => setOpenFamilies((prev) => ({ ...prev, [family]: v }))}
-                className={cn(fi > 0 && "border-t border-border/60 pt-2")}
+          {/* Decision #48 (owner request): the two #42 family sections are
+              merged into ONE collapsible — all 21 presets in a single
+              radiogroup, OfficeFlow pack first (owner priority). Family
+              provenance survives as a small chip on each card. */}
+          <Collapsible open={themesOpen} onOpenChange={setThemesOpen}>
+            <CollapsibleTrigger
+              aria-label={`${themesOpen ? "بستن" : "باز کردن"} تم‌ها`}
+              className="group/trigger flex w-full items-center gap-2 rounded-lg px-2 py-1.5 text-start transition-colors hover:bg-muted/60 focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:outline-none"
+            >
+              <ChevronDown
+                className={cn(
+                  "size-4 shrink-0 text-muted-foreground transition-transform duration-200",
+                  !themesOpen && "rotate-90"
+                )}
+                aria-hidden="true"
+              />
+              <span className="flex-1 text-sm font-semibold">تم‌ها</span>
+              <span className="flex shrink-0 items-center gap-1 rounded-full bg-primary/10 px-2 py-0.5 text-[10px] font-medium text-primary">
+                <Sparkles className="size-3" aria-hidden="true" />
+                OfficeFlow در صدر
+              </span>
+              <span className="shrink-0 text-[11px] font-medium text-muted-foreground" aria-hidden="true">
+                {THEME_MERGED_PRESETS.length.toLocaleString("fa-IR")}
+              </span>
+            </CollapsibleTrigger>
+            <CollapsibleContent>
+              <div
+                role="radiogroup"
+                aria-label="تم‌ها — بستهٔ OfficeFlow در صدر"
+                className="mt-2 grid grid-cols-2 gap-3 sm:grid-cols-3 xl:grid-cols-5"
               >
-                <CollapsibleTrigger
-                  aria-label={`${open ? "بستن" : "باز کردن"} ${meta.label}`}
-                  className="group/trigger flex w-full items-center gap-2 rounded-lg px-2 py-1.5 text-start transition-colors hover:bg-muted/60 focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:outline-none"
-                >
-                  <ChevronDown
-                    className={cn(
-                      "size-4 shrink-0 text-muted-foreground transition-transform duration-200",
-                      !open && "rotate-90"
-                    )}
-                    aria-hidden="true"
-                  />
-                  <span className="flex-1 text-sm font-semibold">{meta.label}</span>
-                  {family === "officeflow" && !open ? (
-                    <span className="flex shrink-0 items-center gap-1 rounded-full bg-primary/10 px-2 py-0.5 text-[10px] font-medium text-primary">
-                      <Sparkles className="size-3" aria-hidden="true" />
-                      ۱۲ تم جدید
-                    </span>
-                  ) : null}
-                  <span className="shrink-0 text-[11px] font-medium text-muted-foreground" aria-hidden="true">
-                    {familyPresets.length.toLocaleString("fa-IR")}
-                  </span>
-                </CollapsibleTrigger>
-                <CollapsibleContent>
-                  <div
-                    role="radiogroup"
-                    aria-label={meta.label}
-                    className="mt-2 grid grid-cols-2 gap-3 sm:grid-cols-3 xl:grid-cols-5"
-                  >
-                    {familyPresets.map((preset) => {
-                      const active = themeValue === preset.value;
-                      return (
-                        <button
-                          key={preset.value}
-                          type="button"
-                          role="radio"
-                          aria-checked={active}
-                          onClick={() => changeTheme(preset.value)}
-                          className={cn(
-                            "flex flex-col gap-2 rounded-xl border p-3 text-right transition-all hover:shadow-sm focus-visible:outline-2 focus-visible:outline-ring",
-                            active ? "border-primary ring-2 ring-primary/30" : "hover:border-primary/40"
-                          )}
-                        >
-                          <span
-                            className="flex h-16 overflow-hidden rounded-lg border border-black/10"
-                            style={{ backgroundColor: preset.swatch[0] }}
-                            aria-hidden="true"
-                          >
-                            <span className="w-5 shrink-0" style={{ backgroundColor: preset.swatch[1] }} />
-                            <span className="flex flex-1 flex-col justify-center gap-1.5 px-2">
-                              <span className="h-2 w-3/4 rounded-full" style={{ backgroundColor: preset.swatch[1] }} />
-                              <span className="h-2 w-1/2 rounded-full" style={{ backgroundColor: preset.swatch[2] }} />
-                              <span className="h-2 w-2/3 rounded-full bg-black/10" />
+                {THEME_MERGED_PRESETS.map((preset) => {
+                  const active = themeValue === preset.value;
+                  return (
+                    <button
+                      key={preset.value}
+                      type="button"
+                      role="radio"
+                      aria-checked={active}
+                      onClick={() => changeTheme(preset.value)}
+                      className={cn(
+                        "flex flex-col gap-2 rounded-xl border p-3 text-right transition-all hover:shadow-sm focus-visible:outline-2 focus-visible:outline-ring",
+                        active ? "border-primary ring-2 ring-primary/30" : "hover:border-primary/40"
+                      )}
+                    >
+                      <span
+                        className="flex h-16 overflow-hidden rounded-lg border border-black/10"
+                        style={{ backgroundColor: preset.swatch[0] }}
+                        aria-hidden="true"
+                      >
+                        <span className="w-5 shrink-0" style={{ backgroundColor: preset.swatch[1] }} />
+                        <span className="flex flex-1 flex-col justify-center gap-1.5 px-2">
+                          <span className="h-2 w-3/4 rounded-full" style={{ backgroundColor: preset.swatch[1] }} />
+                          <span className="h-2 w-1/2 rounded-full" style={{ backgroundColor: preset.swatch[2] }} />
+                          <span className="h-2 w-2/3 rounded-full bg-black/10" />
+                        </span>
+                      </span>
+                      <span className="flex items-start justify-between gap-1">
+                        <span className="min-w-0">
+                          <span className="flex flex-wrap items-center gap-1">
+                            <span
+                              className={cn(
+                                "shrink-0 rounded-full px-1.5 py-0.5 text-[9px] font-medium leading-none",
+                                preset.family === "officeflow"
+                                  ? "bg-primary/10 text-primary"
+                                  : "bg-muted text-muted-foreground"
+                              )}
+                            >
+                              {preset.family === "officeflow" ? "OfficeFlow" : "FocusOS"}
+                            </span>
+                            <span className="text-sm font-medium leading-tight">
+                              {preset.label}
+                              {preset.value === "SYSTEM" && active && resolvedTheme
+                                ? ` (فعلی: ${resolvedTheme === "dark" ? "تاریک" : "روشن"})`
+                                : ""}
                             </span>
                           </span>
-                          <span className="flex items-start justify-between gap-1">
-                            <span>
-                              <span className="block text-sm font-medium leading-tight">
-                                {preset.label}
-                                {preset.value === "SYSTEM" && active && resolvedTheme
-                                  ? ` (فعلی: ${resolvedTheme === "dark" ? "تاریک" : "روشن"})`
-                                  : ""}
-                              </span>
-                              <span className="block text-xs text-muted-foreground">{preset.description}</span>
-                            </span>
-                            {active ? (
-                              <Check className="mt-0.5 size-4 shrink-0 text-primary" aria-hidden="true" />
-                            ) : null}
-                          </span>
-                        </button>
-                      );
-                    })}
-                  </div>
-                </CollapsibleContent>
-              </Collapsible>
-            );
-          })}
+                          <span className="mt-0.5 block text-xs text-muted-foreground">{preset.description}</span>
+                        </span>
+                        {active ? (
+                          <Check className="mt-0.5 size-4 shrink-0 text-primary" aria-hidden="true" />
+                        ) : null}
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+            </CollapsibleContent>
+          </Collapsible>
           <p className="mt-3 text-xs text-muted-foreground">
-            تم انتخابی بلافاصله اعمال می‌شود و در حساب شما ذخیره می‌گردد؛ «سیستم» با حالت روشن/تاریک دستگاه هماهنگ می‌ماند. گروه‌ها کشویی‌اند؛ گروهِ تمِ فعال همیشه باز می‌ماند.
+            تم انتخابی بلافاصله اعمال می‌شود و در حساب شما ذخیره می‌گردد؛ «سیستم» با حالت روشن/تاریک دستگاه هماهنگ می‌ماند. بخش تم‌ها یکپارچه است و بستهٔ OfficeFlow در صدر فهرست می‌درخشد؛ دکمهٔ خورشید هدر هم همهٔ ۲۱ تم را به‌ترتیب همین فهرست می‌چرخاند.
           </p>
         </CardContent>
       </Card>

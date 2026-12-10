@@ -4,7 +4,9 @@
 #   M1 CSS bundle carries all 12 .theme-of-* palettes (full token sets)
 #   M2 boot script in HTML maps every OF_* value pre-paint
 #   M3 settings API accepts an OF_* theme and returns it (server persistence)
-#   M4 picker exposes the OfficeFlow group + badge (authenticated UI)
+#   M4 merged theme section (decision #48): ONE trigger, OfficeFlow-first
+#      badge + ۲۱ count (adapted 2026-12-10 — the two family groups merged)
+#   M4b one radiogroup of 21 cards, OfficeFlow pack first (روشن سرد)
 #   M5 clicking «نئون سایبری» applies dark + theme-dark + theme-of-neon
 #   M6 body paint actually follows the palette (neon vs cream swap)
 #   M7 persistence: reload keeps the chosen palette (class + localStorage)
@@ -140,21 +142,31 @@ agent-browser wait --load networkidle > /dev/null 2>&1
 sleep 2
 M4=$(agent-browser eval "(() => {
   const btns = [...document.querySelectorAll('[data-slot=collapsible-trigger]')].map(b => b.textContent || '');
-  const of = btns.find(t => t.includes('OfficeFlow'));
-  return of && of.includes('۱۲') ? 1 : 0;
+  const ofTriggers = btns.filter(t => t.includes('OfficeFlow'));
+  // Decision #48 merged the two family groups: exactly ONE trigger, with the
+  // OfficeFlow-first badge and the total count of the merged list.
+  return (ofTriggers.length === 1 && ofTriggers[0].includes('در صدر') && ofTriggers[0].includes('۲۱')) ? 1 : 0;
 })()" 2>/dev/null | tail -1)
-check M4 "OfficeFlow group + «۱۲ تم جدید» badge present" "$M4"
+check M4 "merged single theme section (one trigger, OfficeFlow-first badge, ۲۱ count)" "$M4"
 
-# Open the OfficeFlow group ONLY if not already expanded — the group holding
-# the active theme auto-opens, and a blind click would collapse it (leaving
-# the pack radios unmounted for every later step).
+M4b=$(agent-browser eval "(() => {
+  const radios = [...document.querySelectorAll('[role=radio]')];
+  const first = radios.length ? (radios[0].textContent || '') : '';
+  return (radios.length === 21 && first.includes('روشن سرد') && first.includes('OfficeFlow')) ? 1 : 0;
+})()" 2>/dev/null | tail -1)
+check M4b "one radiogroup of 21 cards, OfficeFlow pack first (روشن سرد)" "$M4b"
+
+# Open the merged theme section ONLY if not already expanded — a blind click
+# would collapse it (leaving the radios unmounted for every later step). The
+# section defaults open (decision #48), so this is a guard, not the main path;
+# click_radio_dom re-opens it too if needed.
 OF_EXPANDED=$(agent-browser eval "(() => {
   const b = [...document.querySelectorAll('[data-slot=collapsible-trigger]')].find(x => (x.textContent || '').includes('OfficeFlow'));
   return b ? b.getAttribute('aria-expanded') : 'none';
 })()" 2>/dev/null | tail -1)
-echo "  detail: OfficeFlow group aria-expanded=$OF_EXPANDED"
+echo "  detail: merged theme section aria-expanded=$OF_EXPANDED"
 if [ "$OF_EXPANDED" != "true" ]; then
-  snapshot_click 'بستهٔ تم OfficeFlow' || true
+  snapshot_click 'OfficeFlow در صدر' || true
   sleep 1.2
 fi
 click_radio_dom 'نئون سایبری' > /dev/null || true

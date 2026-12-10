@@ -4,6 +4,7 @@ import * as React from "react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useTheme } from "@/components/shared/theme-provider";
+import { getThemePreset, nextThemeInCycle } from "@/lib/theme";
 import {
   BookOpen,
   ChevronDown,
@@ -246,24 +247,28 @@ function SidebarBody({ compact, onNavigate }: { compact: boolean; onNavigate?: (
 }
 
 function ThemeToggle() {
-  const { resolvedTheme, setTheme } = useTheme();
+  const { theme, resolvedTheme, setTheme } = useTheme();
   const [mounted, setMounted] = React.useState(false);
 
   React.useEffect(() => {
     setMounted(true);
   }, []);
 
-  const toggle = () => {
-    const next = resolvedTheme === "dark" ? "LIGHT" : "DARK";
-    setTheme(next);
-  };
+  // Decision #48 (owner request) — the header button is a FULL theme
+  // carousel: each click advances through every preset in the merged order
+  // (OfficeFlow pack first) and wraps around — no longer a light/dark
+  // toggle. The sun/moon glyph keeps indicating the resolved light/dark
+  // base; the label announces the NEXT palette by name.
+  const next = nextThemeInCycle(theme);
+  const nextLabel = getThemePreset(next)?.label ?? next;
 
   return (
     <Button
       variant="ghost"
       size="icon"
-      onClick={toggle}
-      aria-label={mounted && resolvedTheme === "dark" ? "تغییر به حالت روشن" : "تغییر به حالت تاریک"}
+      onClick={() => setTheme(next)}
+      aria-label={mounted ? `تغییر تم — بعدی: ${nextLabel}` : "تغییر تم"}
+      title={mounted ? `تم بعدی: ${nextLabel}` : "تغییر تم"}
     >
       {mounted && resolvedTheme === "dark" ? (
         <Sun className="size-5" aria-hidden="true" />

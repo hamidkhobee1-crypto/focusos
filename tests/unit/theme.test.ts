@@ -6,6 +6,7 @@ import {
   DARK_FAMILY_CLASS,
   THEME_FAMILY_META,
   THEME_FAMILY_ORDER,
+  THEME_MERGED_PRESETS,
   THEME_PRESETS,
   THEME_VALUES,
   THEME_BOOT_SCRIPT,
@@ -13,8 +14,10 @@ import {
   getThemePreset,
   htmlClassesFor,
   isThemeValue,
+  nextThemeInCycle,
   presetsOfFamily,
   resolveBase,
+  type ThemeValue,
 } from "@/lib/theme";
 import { settingsUpdateSchema } from "@/lib/validation/schemas";
 
@@ -95,6 +98,49 @@ describe("theme presets", () => {
       if (p.kind === "light") expect(resolveBase(p.value, true)).toBe("light");
       if (p.kind === "dark") expect(resolveBase(p.value, false)).toBe("dark");
     }
+  });
+});
+
+/**
+ * Merged picker + header carousel (decision #48, owner request): the two
+ * #42 picker sections merged into ONE with the OfficeFlow pack FIRST; the
+ * header sun/moon button walks the SAME merged order through every preset
+ * (a full carousel, not a light/dark toggle).
+ */
+describe("merged picker order + header carousel (decision #48)", () => {
+  it("merges all 21 presets into one list with the OfficeFlow pack first", () => {
+    expect(THEME_MERGED_PRESETS).toHaveLength(THEME_PRESETS.length);
+    expect(new Set(THEME_MERGED_PRESETS.map((p) => p.value))).toEqual(
+      new Set(THEME_PRESETS.map((p) => p.value))
+    );
+    const families = THEME_MERGED_PRESETS.map((p) => p.family);
+    expect(families.slice(0, 12).every((f) => f === "officeflow")).toBe(true);
+    expect(families.slice(12).every((f) => f === "focusos")).toBe(true);
+    expect(THEME_MERGED_PRESETS[0].value).toBe("OF_LIGHT");
+    expect(THEME_MERGED_PRESETS[11].value).toBe("OF_NEON");
+    expect(THEME_MERGED_PRESETS[12].value).toBe("SYSTEM");
+  });
+
+  it("header carousel steps through EVERY theme in merged order and wraps", () => {
+    expect(nextThemeInCycle("DARK")).toBe("OCEAN");
+    expect(nextThemeInCycle("OF_NEON")).toBe("SYSTEM");
+    // Full walk: 21 steps from OF_LIGHT visit every preset exactly once and
+    // return to the start — no theme is unreachable from the header button.
+    const visited: ThemeValue[] = [];
+    let cur: ThemeValue = "OF_LIGHT";
+    for (let i = 0; i < THEME_MERGED_PRESETS.length; i++) {
+      cur = nextThemeInCycle(cur);
+      visited.push(cur);
+    }
+    expect(visited).toHaveLength(THEME_MERGED_PRESETS.length);
+    expect(new Set(visited).size).toBe(THEME_MERGED_PRESETS.length);
+    expect(cur).toBe("OF_LIGHT");
+  });
+
+  it("unknown/legacy values re-enter the carousel at the top, not crash", () => {
+    // An unknown value is treated as standing on the FIRST preset
+    // (OF_LIGHT), so the announced next palette is the second one.
+    expect(nextThemeInCycle("NOPE" as ThemeValue)).toBe("OF_CREAM");
   });
 });
 

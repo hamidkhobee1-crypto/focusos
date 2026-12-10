@@ -296,6 +296,30 @@ export function presetsOfFamily(family: ThemeFamily): ThemePreset[] {
   return THEME_PRESETS.filter((p) => p.family === family);
 }
 
+/**
+ * Merged picker order (decision #48, owner request): ONE theme section —
+ * the OfficeFlow pack FIRST (owner priority), then the curated FocusOS set.
+ * The header theme button walks the SAME order, so the product has exactly
+ * one «ترتیب تم‌ها» contract. Nothing is lost: same 21 presets, same order
+ * within each family.
+ */
+export const THEME_MERGED_PRESETS: readonly ThemePreset[] = [
+  ...presetsOfFamily("officeflow"),
+  ...presetsOfFamily("focusos"),
+];
+
+/**
+ * Next theme in the header carousel (decision #48, owner request): advances
+ * through ALL presets in merged order and wraps around — the header sun/moon
+ * button is a full theme carousel covering every palette, not a light/dark
+ * toggle. Unknown/legacy values re-enter at the top instead of crashing.
+ */
+export function nextThemeInCycle(current: ThemeValue): ThemeValue {
+  const idx = THEME_MERGED_PRESETS.findIndex((p) => p.value === current);
+  const base = idx < 0 ? 0 : idx;
+  return THEME_MERGED_PRESETS[(base + 1) % THEME_MERGED_PRESETS.length].value;
+}
+
 /** Where Sonner / charts should read their light/dark behavior from. */
 export function resolveBase(
   value: ThemeValue,
