@@ -56,6 +56,12 @@ server.log
 # focusos
 db/*.db
 *.db
+# SQLite sidecar artifacts (journal/WAL/SHM) — a stray test journal leaked into
+# the repo via an auto-checkpoint commit (91f5adb); ignore the whole family.
+db/*.db-journal
+*.db-journal
+*.db-wal
+*.db-shm
 .env
 .agent-ctx/
 dev.log
