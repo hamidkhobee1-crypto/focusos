@@ -2,6 +2,7 @@
   "name": "FocusOS — از ایده تا نتیجه واقعی",
   "short_name": "FocusOS",
   "description": "سیستم مدیریت اجرای شخصی: از ثبت ایده تا اعتبارسنجی، اجرا و نتیجه‌ی قابل اندازه‌گیری",
+  "author": "Dr.Hamid",
   "lang": "fa",
   "dir": "rtl",
   "start_url": "/dashboard",

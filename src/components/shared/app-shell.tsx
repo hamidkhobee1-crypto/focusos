@@ -205,6 +205,19 @@ function SidebarBody({ compact, onNavigate }: { compact: boolean; onNavigate?: (
         <BrandBlock compact={compact} />
       </div>
       <NavList compact={compact} onNavigate={onNavigate} />
+      {/* Creator attribution (decision #47) — persistent credit on every
+          dashboard page, locked by tests/unit/attribution.test.ts. */}
+      <div className="border-t border-sidebar-border px-3 py-2">
+        {compact ? (
+          <p className="text-center text-[10px] leading-4 text-muted-foreground" dir="ltr">
+            Dr.Hamid
+          </p>
+        ) : (
+          <p className="truncate text-[10px] leading-4 text-muted-foreground">
+            ساختهٔ <span className="font-medium text-foreground/70" dir="ltr">Dr.Hamid</span>
+          </p>
+        )}
+      </div>
       <div className="border-t border-sidebar-border px-3 py-3">
         {compact ? (
           <UserAvatar

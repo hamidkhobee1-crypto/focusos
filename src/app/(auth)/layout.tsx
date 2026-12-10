@@ -14,6 +14,11 @@ export default function AuthLayout({ children }: Readonly<{ children: React.Reac
             <p className="text-2xl font-bold tracking-tight">FocusOS</p>
             <p className="text-sm text-muted-foreground">از ایده تا نتیجه واقعی</p>
           </div>
+          {/* Creator attribution (decision #47) — locked by
+              tests/unit/attribution.test.ts. */}
+          <p className="text-xs text-muted-foreground">
+            ساختهٔ <span className="font-medium text-foreground/70" dir="ltr">Dr.Hamid</span>
+          </p>
         </div>
         {children}
       </div>

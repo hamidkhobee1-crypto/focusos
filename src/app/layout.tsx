@@ -23,6 +23,11 @@ export const metadata: Metadata = {
   title: "FocusOS — از ایده تا نتیجه واقعی",
   description:
     "سیستم مدیریت اجرای شخصی: از ثبت ایده تا اجرای واقعی و نتیجه‌ی قابل اندازه‌گیری",
+  // Creator attribution (decision #47) — locked by tests/unit/attribution.test.ts;
+  // removal from any standard surface must break the build, not slip silently.
+  authors: [{ name: "Dr.Hamid" }],
+  creator: "Dr.Hamid",
+  publisher: "Dr.Hamid",
   icons: {
     icon: [
       { url: "/icon.svg", type: "image/svg+xml" },
