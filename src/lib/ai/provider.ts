@@ -25,7 +25,12 @@ export interface HttpProviderFailure {
 }
 
 export type HttpProviderResult =
-  | { text: string; model: string }
+  | {
+      text: string;
+      model: string;
+      /** Token usage when the provider reports it (audit §4) — never required. */
+      usage?: { prompt_tokens?: number; completion_tokens?: number };
+    }
   | { failure: HttpProviderFailure };
 
 export function resolveHttpProvider(env: Record<string, string | undefined> | null | undefined): HttpProviderConfig | null {
@@ -65,6 +70,7 @@ export interface ProviderMessage {
 
 interface ChatCompletionResponse {
   choices?: Array<{ message?: { content?: unknown } }>;
+  usage?: { prompt_tokens?: unknown; completion_tokens?: unknown };
 }
 
 /**
@@ -99,7 +105,13 @@ export async function httpProviderChat(
     const data = (await res.json().catch(() => null)) as ChatCompletionResponse | null;
     const content = data?.choices?.[0]?.message?.content;
     if (typeof content === "string" && content.trim()) {
-      return { text: content, model: config.model };
+      const usage =
+        data?.usage &&
+        typeof data.usage.prompt_tokens === "number" &&
+        typeof data.usage.completion_tokens === "number"
+          ? { prompt_tokens: data.usage.prompt_tokens, completion_tokens: data.usage.completion_tokens }
+          : undefined;
+      return { text: content, model: config.model, ...(usage ? { usage } : {}) };
     }
     return { failure: { kind: "bad_output", detail: "empty-content" } };
   } catch (error) {

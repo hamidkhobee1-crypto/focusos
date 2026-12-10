@@ -40,7 +40,8 @@ export const POST = withApi(
         targetMetric: project.targetMetric,
         existingTasks: existing.map((t) => t.title),
       }),
-      taskSuggestionSchema
+      taskSuggestionSchema,
+      { endpoint: "tasks/suggest", userId: user.id, role: "EXECUTOR" }
     );
     if ("failure" in result) throw aiUnavailableError(result.failure);
 

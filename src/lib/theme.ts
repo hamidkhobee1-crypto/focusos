@@ -9,13 +9,16 @@
  * Applying classes REPLACES the class list on <html> (the document element
  * carries only theme classes in FocusOS — nothing else must live there).
  *
- * Dark-first (2026-12-04): the DEFAULT for users who never picked a theme is
- * the professional low-glare DARK palette — regardless of the OS preference.
- * SYSTEM remains available as an explicit "follow the device" choice.
+ * Default contract (audit §8, 2026-12-11 — supersedes the dark-first default
+ * of 2026-12-04): users who never picked a theme start on the LIGHT green
+ * palette (#F1F2EF / #688B78 / #C69B64 — the audit's preferred system).
+ * DARK and SYSTEM remain fully available, and EXISTING users keep whatever
+ * they stored: only the never-chose default flips, no stored preference is
+ * touched (the DB default changes for new rows only).
  */
 
 /** Theme for users who have never picked one (client + boot script fallback). */
-export const DEFAULT_THEME: ThemeValue = "DARK";
+export const DEFAULT_THEME: ThemeValue = "LIGHT";
 
 /**
  * FocusOS-owned class carried by EVERY dark-family presentation (decision

@@ -1,4 +1,5 @@
 import {
+  Activity,
   BarChart3,
   CalendarCheck2,
   CalendarDays,
@@ -86,6 +87,7 @@ export const NAV_GROUPS = [
     items: [
       { href: "/profile", label: "پروفایل عملیاتی", icon: UserRound },
       { href: "/settings", label: "تنظیمات", icon: Settings },
+      { href: "/ai-status", label: "وضعیت هوش مصنوعی", icon: Activity },
       { href: "/help", label: "راهنما", icon: CircleHelp },
     ],
   },

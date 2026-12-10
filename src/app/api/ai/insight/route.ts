@@ -255,7 +255,11 @@ export const POST = withApi(
       }
     }
 
-    const result = await runModelJson(buildInsightMessages(section, lines), insightSchema);
+    const result = await runModelJson(buildInsightMessages(section, lines), insightSchema, {
+      endpoint: "ai/insight",
+      userId: user.id,
+      role: "ANALYST",
+    });
     if ("failure" in result) throw aiUnavailableError(result.failure);
 
     return jsonOk({ insight: sanitizeInsightOutput(result.data), source: result.model, section });

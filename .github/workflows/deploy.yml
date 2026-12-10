@@ -15,7 +15,7 @@ jobs:
   deploy:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - uses: oven-sh/setup-bun@v2
 
@@ -24,6 +24,20 @@ jobs:
 
       - name: Generate Prisma client
         run: bunx prisma generate
+
+      - name: Backup production database (verified pre-migration safety net — audit §3)
+        run: bun scripts/db-backup.ts --out backups/pre-migrate --verify
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+          DATABASE_AUTH_TOKEN: ${{ secrets.DATABASE_AUTH_TOKEN }}
+
+      - name: Upload backup artifact (private, access-controlled — never committed)
+        uses: actions/upload-artifact@v7
+        with:
+          name: db-backup-${{ github.run_id }}
+          path: backups/pre-migrate/
+          retention-days: 7
+          if-no-files-found: error
 
       - name: Apply migrations to Turso (libsql protocol — Prisma CLI rejects libsql:// for sqlite provider)
         run: bun scripts/turso-migrate.mjs
@@ -40,7 +54,7 @@ jobs:
           APP_URL: ${{ vars.APP_URL }}
 
       - name: Deploy
-        uses: cloudflare/wrangler-action@v3
+        uses: cloudflare/wrangler-action@v4
         with:
           apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           command: deploy

@@ -101,7 +101,8 @@ export const POST = withApi(
     if (plan.steps.length > 0) {
       const result = await runModelJson(
         buildBoostMessages(row.idea.title, plan.steps),
-        boostActionsSchema
+        boostActionsSchema,
+        { endpoint: "ideas/score-boost", userId: user.id, role: "ANALYST" }
       );
       if (!("failure" in result)) {
         const validKeys = new Set(plan.steps.map((s) => s.key));

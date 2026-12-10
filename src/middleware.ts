@@ -25,6 +25,7 @@ const PROTECTED_PREFIXES = [
   "/weekly-review",
   "/profile",
   "/settings",
+  "/ai-status",
   "/help",
 ];
 

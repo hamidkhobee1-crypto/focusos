@@ -62,6 +62,10 @@ db/*.db-journal
 *.db-journal
 *.db-wal
 *.db-shm
+# Pre-migration database backups (scripts/db-backup.mjs) — real data must
+# never enter the tree; in CI they travel as private build artifacts instead.
+db/backups/
+backups/
 .env
 .agent-ctx/
 dev.log

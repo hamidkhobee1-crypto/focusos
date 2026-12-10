@@ -66,7 +66,11 @@ export const POST = withApi(
       if (ctx) messages.splice(lastUserIdx, 0, ctx);
     }
 
-    const aiResult = await runModelText(messages);
+    const aiResult = await runModelText(messages, {
+    endpoint: "assistant",
+    userId: user.id,
+    role: "EXECUTOR",
+  });
     if (aiResult) {
       return jsonOk({ reply: aiResult.reply, source: aiResult.model });
     }

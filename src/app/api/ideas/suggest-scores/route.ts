@@ -53,7 +53,8 @@ export const POST = withApi(
         riskNotes: idea.riskNotes,
         category: idea.category,
       }),
-      scoreSuggestionSchema
+      scoreSuggestionSchema,
+      { endpoint: "ideas/suggest-scores", userId: user.id, role: "ANALYST" }
     );
     if ("failure" in result) throw aiUnavailableError(result.failure);
 

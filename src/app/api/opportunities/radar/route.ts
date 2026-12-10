@@ -47,7 +47,11 @@ export const POST = withApi(
     });
     if (!idea) throw new ApiError(404, "IDEA_NOT_FOUND", "ایده یافت نشد.");
 
-    const result = await runModelJson(buildAiRadarMessages(idea), aiRadarSchema);
+    const result = await runModelJson(buildAiRadarMessages(idea), aiRadarSchema, {
+      endpoint: "opportunities/radar",
+      userId: user.id,
+      role: "ANALYST",
+    });
     if ("failure" in result) throw aiUnavailableError(result.failure);
 
     const radar = sanitizeAiRadarOutput(normalizeAiRadar(result.data));

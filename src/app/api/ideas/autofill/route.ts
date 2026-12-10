@@ -20,7 +20,8 @@ export const POST = withApi(
 
     const result = await runModelJson(
       buildIdeaAutofillMessages(input.title, input.description ?? ""),
-      ideaAutofillSchema
+      ideaAutofillSchema,
+      { endpoint: "ideas/autofill", userId: user.id, role: "EXECUTOR" }
     );
     if ("failure" in result) throw aiUnavailableError(result.failure);
 

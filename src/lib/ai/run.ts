@@ -12,6 +12,7 @@ import { getCloudflareContext } from "@opennextjs/cloudflare";
 import type { ZodType } from "zod";
 import { ASSISTANT_MODELS, buildLlmMessages, sanitizeReply, type AssistantChatMessage } from "@/lib/assistant";
 import { extractModelJson, type LlmMessage } from "@/lib/ai/helpers";
+import { classifyAiStatus, recordAiOutcome, type AiCallContext } from "@/lib/ai/health";
 import {
   httpProviderChat,
   resolveHttpProvider,
@@ -26,6 +27,20 @@ interface AiBinding {
 
 interface AiChatOutput {
   response?: unknown;
+  /** Workers AI reports token usage when it can — recorded when present. */
+  usage?: { prompt_tokens?: unknown; completion_tokens?: unknown };
+}
+
+function numToken(value: unknown): number | null {
+  return typeof value === "number" && Number.isFinite(value) && value >= 0
+    ? Math.round(value)
+    : null;
+}
+
+/** Recording is fire-and-honest at the end of every chain (audit §4). */
+async function record(meta: AiCallContext | undefined, outcome: Parameters<typeof recordAiOutcome>[1]): Promise<void> {
+  if (!meta) return;
+  await recordAiOutcome(meta, outcome);
 }
 
 async function getAi(): Promise<AiBinding | null> {
@@ -70,27 +85,47 @@ async function secondaryProvider(): Promise<HttpProviderConfig | null> {
   );
 }
 
+/** Read-only availability probe for /api/ai/status (no model call is made). */
+export async function workersAiAvailable(): Promise<boolean> {
+  return (await getAi()) !== null;
+}
+
 function toProviderMessages(messages: LlmMessage[]): ProviderMessage[] {
   return messages.map((m) => ({ role: m.role, content: m.content }));
 }
 
 export async function runModelText(
-  history: AssistantChatMessage[]
+  history: AssistantChatMessage[],
+  meta?: AiCallContext
 ): Promise<{ reply: string; model: string } | null> {
+  const startedAt = Date.now();
   const ai = await getAi();
   const input = {
     messages: buildLlmMessages(history),
     max_tokens: 600,
     temperature: 0.4,
   };
+  let lastErrorText: string | null = null;
+  let lastTriedModel: string | null = null;
   if (ai) {
     for (const model of ASSISTANT_MODELS) {
+      lastTriedModel = model;
       try {
         const out = (await ai.run(model, input)) as AiChatOutput;
         const reply = typeof out.response === "string" ? sanitizeReply(out.response) : "";
-        if (reply) return { reply, model };
-      } catch {
-        continue;
+        if (reply) {
+          await record(meta, {
+            status: "OK",
+            model,
+            latencyMs: Date.now() - startedAt,
+            tokensIn: numToken(out.usage?.prompt_tokens),
+            tokensOut: numToken(out.usage?.completion_tokens),
+          });
+          return { reply, model };
+        }
+        lastErrorText = "empty-response";
+      } catch (error) {
+        lastErrorText = error instanceof Error ? error.message : String(error);
       }
     }
   }
@@ -103,9 +138,27 @@ export async function runModelText(
     });
     if ("text" in result) {
       const reply = sanitizeReply(result.text);
-      if (reply) return { reply, model: result.model };
+      if (reply) {
+        await record(meta, {
+          status: "OK",
+          model: result.model,
+          latencyMs: Date.now() - startedAt,
+          tokensIn: numToken(result.usage?.prompt_tokens),
+          tokensOut: numToken(result.usage?.completion_tokens),
+        });
+        return { reply, model: result.model };
+      }
+      lastErrorText = "empty-response";
+    } else {
+      lastErrorText = result.failure.detail ?? result.failure.kind;
     }
   }
+  await record(meta, {
+    status: classifyAiStatus(lastErrorText),
+    model: lastTriedModel ?? provider?.model ?? "-",
+    latencyMs: Date.now() - startedAt,
+    error: `assistant:${lastErrorText ?? "no-reply"}`,
+  });
   return null;
 }
 
@@ -139,15 +192,21 @@ function snippet(raw: string): string {
 
 export async function runModelJson<T>(
   messages: LlmMessage[],
-  schema: ZodType<T>
+  schema: ZodType<T>,
+  meta?: AiCallContext
 ): Promise<JsonRunResult<T>> {
+  const startedAt = Date.now();
   const ai = await getAi();
   const provider = await secondaryProvider();
   // Nothing configured at all → honest "no_binding" (same contract as before
   // the provider adapter existed). Callers answer 503 with a clear message.
+  // NOT recorded: no provider was attempted — the absence is surfaced by the
+  // providers.* flags in /api/ai/status instead of polluting the error ledger.
   if (!ai && !provider) return { failure: { kind: "no_binding", model: "-" } };
 
   let last: JsonRunFailure = { kind: "binding", model: "-" };
+  let usageIn: number | null = null;
+  let usageOut: number | null = null;
   const trace: string[] = [];
   if (ai) {
     for (const model of ASSISTANT_MODELS) {
@@ -168,6 +227,8 @@ export async function runModelJson<T>(
           max_tokens: budgets[attempt],
           temperature: 0.3,
         })) as AiChatOutput;
+        usageIn = numToken(out.usage?.prompt_tokens) ?? usageIn;
+        usageOut = numToken(out.usage?.completion_tokens) ?? usageOut;
         const resp: unknown = out.response;
         let candidate: unknown = null;
         let evidence = "";
@@ -190,7 +251,16 @@ export async function runModelJson<T>(
           continue;
         }
         const checked = schema.safeParse(candidate);
-        if (checked.success) return { data: checked.data, model };
+        if (checked.success) {
+          await record(meta, {
+            status: "OK",
+            model,
+            latencyMs: Date.now() - startedAt,
+            tokensIn: usageIn,
+            tokensOut: usageOut,
+          });
+          return { data: checked.data, model };
+        }
         const issue = checked.error.issues[0];
         const where = issue?.path?.length ? issue.path.join(".") : "(root)";
         last = { kind: "schema", model, detail: `${where}: ${issue?.message ?? "invalid"}` };
@@ -222,7 +292,16 @@ export async function runModelJson<T>(
       const candidate = extractModelJson(raw);
       if (candidate !== null) {
         const checked = schema.safeParse(candidate);
-        if (checked.success) return { data: checked.data, model: result.model };
+        if (checked.success) {
+          await record(meta, {
+            status: "OK",
+            model: result.model,
+            latencyMs: Date.now() - startedAt,
+            tokensIn: numToken(result.usage?.prompt_tokens),
+            tokensOut: numToken(result.usage?.completion_tokens),
+          });
+          return { data: checked.data, model: result.model };
+        }
         const issue = checked.error.issues[0];
         const where = issue?.path?.length ? issue.path.join(".") : "(root)";
         last = { kind: "schema", model: result.model, detail: `${where}: ${issue?.message ?? "invalid"}` };
@@ -236,5 +315,14 @@ export async function runModelJson<T>(
       trace.push(`${provider.model}:${result.failure.kind}:${result.failure.detail ?? ""}`);
     }
   }
-  return { failure: { ...last, trace: trace.join(" | ") } };
+  const failure = { ...last, trace: trace.join(" | ") };
+  await record(meta, {
+    status: classifyAiStatus(`${failure.kind} ${failure.detail ?? ""}`),
+    model: failure.model,
+    latencyMs: Date.now() - startedAt,
+    tokensIn: usageIn,
+    tokensOut: usageOut,
+    error: `json:${failure.kind}:${failure.model}:${failure.detail ?? ""}`,
+  });
+  return { failure };
 }

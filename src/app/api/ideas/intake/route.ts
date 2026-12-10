@@ -31,7 +31,11 @@ export const POST = withApi(
     if (!user) throw new ApiError(401, "UNAUTHORIZED", "برای این عملیات باید وارد شوید.");
     const { sentence } = bodySchema.parse(await req.json());
 
-    const result = await runModelJson(buildIdeaIntakeMessages(sentence), ideaIntakeSchema);
+    const result = await runModelJson(buildIdeaIntakeMessages(sentence), ideaIntakeSchema, {
+      endpoint: "ideas/intake",
+      userId: user.id,
+      role: "EXECUTOR",
+    });
     if ("failure" in result) throw aiUnavailableError(result.failure);
 
     const proposal = normalizeIdeaIntake(result.data);

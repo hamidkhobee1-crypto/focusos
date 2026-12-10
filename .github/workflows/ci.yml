@@ -13,7 +13,7 @@ jobs:
   quality:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - uses: oven-sh/setup-bun@v2
         with:
@@ -44,3 +44,26 @@ jobs:
         env:
           DATABASE_URL: file:./db/ci.db
           AUTH_SECRET: ci-only-secret-not-used-at-runtime
+
+  # Audit §7 (2026-12-11): automated dependency auditing + secret scanning.
+  # The gate is STRICT — any new OSV finding or secret pattern fails CI.
+  # The single allowlisted pattern in .gitleaks.toml is an audit-reviewed
+  # false positive (Persian config prose, no credential).
+  supply-chain:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0 # gitleaks scans the full git history
+
+      - name: Dependency audit (OSV — bun.lock, strict gate)
+        uses: google/osv-scanner-action/osv-scanner-action@v2.7.1
+        with:
+          scan-args: |-
+            --format table
+            --lockfile=./bun.lock
+
+      - name: Secret scanning (gitleaks — full history, strict gate)
+        uses: gitleaks/gitleaks-action@v3
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

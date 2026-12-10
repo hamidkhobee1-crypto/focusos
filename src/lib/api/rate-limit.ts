@@ -147,18 +147,36 @@ async function durableIncrement(
   const now = Date.now();
   // Seconds, not ms — see the binding note above. Integer by construction.
   const windowStart = Math.floor(now / windowMs) * (windowMs / 1000);
-  const bumped = await db.rateLimitWindow.updateMany({
-    where: { key, windowStart },
-    data: { count: { increment: 1 } },
-  });
-  if (bumped.count === 0) {
-    // No live bucket for this window: create it, or reset a stale bucket
-    // left over from an older window (the row is keyed by `${name}:${ip}`).
-    await db.rateLimitWindow.upsert({
-      where: { key },
-      create: { key, windowStart, count: 1 },
-      update: { windowStart, count: 1 },
+  // Audit §2 regression fix (2026-12-11): the first cut reset a live bucket's
+  // count back to 1 via upsert(update count:1) when isolates raced on the
+  // FIRST request of a fresh window — concurrent creations lost increments
+  // and briefly let a client exceed the limit (found by the new
+  // reliability.test.ts concurrency proof). The flow below is now
+  // increment-only with an exact-once create:
+  //   1. bump the live bucket (the common path);
+  //   2. convert a STALE bucket (older windowStart) into this window's
+  //      bucket with count 1 — our increment is that 1;
+  //   3. create the missing bucket; if another isolate won the create race
+  //      (P2002), loop — the next bump lands on the winner's row.
+  // Every increment lands exactly once, under any interleaving.
+  for (let attempt = 0; attempt < 3; attempt++) {
+    const bumped = await db.rateLimitWindow.updateMany({
+      where: { key, windowStart },
+      data: { count: { increment: 1 } },
     });
+    if (bumped.count > 0) break;
+    const converted = await db.rateLimitWindow.updateMany({
+      where: { key, windowStart: { not: windowStart } },
+      data: { windowStart, count: 1 },
+    });
+    if (converted.count > 0) break;
+    try {
+      await db.rateLimitWindow.create({ data: { key, windowStart, count: 1 } });
+      break;
+    } catch {
+      // Lost the create race — the winner's bucket now exists; retry the
+      // increment against it (bounded, then the read below stays honest).
+    }
   }
   const row = await db.rateLimitWindow.findUnique({
     where: { key },

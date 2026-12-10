@@ -93,7 +93,11 @@ export const POST = withApi(
     );
     const schema = FORM_SUGGEST_SCHEMAS[kind];
 
-    const result = await runModelJson(buildFormSuggestMessages(kind, ctx), schema);
+    const result = await runModelJson(buildFormSuggestMessages(kind, ctx), schema, {
+      endpoint: "ai/form-suggest",
+      userId: user.id,
+      role: "EXECUTOR",
+    });
     if ("failure" in result) throw aiUnavailableError(result.failure);
 
     const fields = sanitizeFormSuggestOutput(

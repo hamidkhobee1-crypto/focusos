@@ -59,14 +59,18 @@ describe("theme presets", () => {
     }
   });
 
-  it("is dark-first: users who never picked a theme get the low-glare DARK palette", () => {
-    expect(DEFAULT_THEME).toBe("DARK");
-    expect(getThemePreset(DEFAULT_THEME)?.kind).toBe("dark");
+  it("defaults users who never picked a theme to the LIGHT green palette (audit §8)", () => {
+    // The 2026-12-11 audit's preferred system: light green default, dark and
+    // system modes retained, stored user preferences never rewritten.
+    expect(DEFAULT_THEME).toBe("LIGHT");
+    expect(getThemePreset(DEFAULT_THEME)?.kind).toBe("light");
+    expect(getThemePreset(DEFAULT_THEME)?.swatch).toEqual(["#F1F2EF", "#688B78", "#C69B64"]);
     // The boot script (runs before paint) must fall back to the same default —
-    // otherwise first visitors with a light OS would see a light flash.
+    // otherwise first visitors would see a stale flash.
     expect(THEME_BOOT_SCRIPT).toContain(`||"${DEFAULT_THEME}"`);
     expect(THEME_BOOT_SCRIPT).toContain(`localStorage.getItem("${THEME_STORAGE_KEY}")||"${DEFAULT_THEME}"`);
-    // SYSTEM stays available as an explicit follow-the-device choice.
+    // DARK and SYSTEM stay fully available as explicit choices.
+    expect(resolveBase("DARK", false)).toBe("dark");
     expect(resolveBase("SYSTEM", false)).toBe("light");
     expect(resolveBase("SYSTEM", true)).toBe("dark");
   });
