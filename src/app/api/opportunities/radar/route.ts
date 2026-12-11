@@ -58,6 +58,9 @@ export const POST = withApi(
 
     // Persist the analysis history (best-effort — a history failure never
     // breaks the analysis itself; the response stays the primary artifact).
+    // Wave #52: the advisory market structure is persisted alongside so the
+    // history renders it too (null when the model produced none — never
+    // fabricated).
     let analysisId: string | null = null;
     try {
       const row = await db.radarAnalysis.create({
@@ -67,6 +70,7 @@ export const POST = withApi(
           ideaTitle: idea.title,
           summary: radar.summary,
           proposals: JSON.stringify(radar.proposals),
+          market: radar.market ? JSON.stringify(radar.market) : null,
           source: result.model,
         },
       });
@@ -93,6 +97,9 @@ export const POST = withApi(
       analysisId,
       summary: radar.summary,
       proposals: radar.proposals,
+      // Wave #52 — advisory market structure (null when the model produced
+      // none; the UI degrades honestly instead of fabricating one).
+      market: radar.market ?? null,
       marketplaces,
       model: result.model,
     });
@@ -100,6 +107,8 @@ export const POST = withApi(
 );
 
 // GET — the analysis history (newest first, bounded to 30).
+// Wave #52: each row also carries the persisted market structure parsed
+// defensively (null for pre-#52 rows or corrupt payloads — never guessed).
 export const GET = withApi({ auth: true }, async ({ user }) => {
   if (!user) throw new ApiError(401, "UNAUTHORIZED", "برای این عملیات باید وارد سیستم شوید.");
   const rows = await db.radarAnalysis.findMany({
@@ -112,24 +121,35 @@ export const GET = withApi({ auth: true }, async ({ user }) => {
       ideaTitle: true,
       summary: true,
       proposals: true,
+      market: true,
       source: true,
       createdAt: true,
     },
   });
+  const parseJson = (raw: string | null): unknown => {
+    if (!raw) return null;
+    try {
+      return JSON.parse(raw);
+    } catch {
+      return null;
+    }
+  };
   const history = rows.map((r) => {
     let proposals: unknown = [];
-    try {
-      const parsed: unknown = JSON.parse(r.proposals);
-      proposals = Array.isArray(parsed) ? parsed : [];
-    } catch {
-      proposals = [];
-    }
+    const parsedProposals = parseJson(r.proposals);
+    if (Array.isArray(parsedProposals)) proposals = parsedProposals;
+    const parsedMarket = parseJson(r.market);
+    const market =
+      parsedMarket && typeof parsedMarket === "object" && !Array.isArray(parsedMarket)
+        ? parsedMarket
+        : null;
     return {
       id: r.id,
       ideaId: r.ideaId,
       ideaTitle: r.ideaTitle,
       summary: r.summary,
       proposals,
+      market,
       source: r.source,
       createdAt: r.createdAt.toISOString(),
     };

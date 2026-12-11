@@ -13,11 +13,13 @@ import {
   RADAR_GEOGRAPHY_LABELS,
   RADAR_HORIZONS,
   RADAR_HORIZON_LABELS,
+  aiRadarMarketSchema,
   aiRadarSchema,
   buildAiRadarMessages,
   normalizeAiRadar,
   sanitizeAiRadarOutput,
   type AiRadar,
+  type AiRadarMarket,
   type RadarIdeaInput,
 } from "@/modules/opportunities/ai-radar";
 
@@ -124,7 +126,8 @@ describe("buildAiRadarMessages", () => {
 
   it("hardens the system prompt and pins the honesty rules", () => {
     expect(system.content).toContain(INJECTION_HARDENING_RULE);
-    expect(system.content).toContain("هیچ URL، آمار، نام بازار یا منبعی از خودت نساز");
+    // Wave #52 — the no-fabrication rule now covers company/product names too.
+    expect(system.content).toContain("هیچ URL، آمار، نام بازار، نام شرکت، نام محصول یا منبعی از خودت نساز");
     expect(system.content).toContain("مشورتی");
     expect(system.content).toContain('{"summary"');
     // Decision #40 — never-refusal contract: always five analyses.
@@ -240,5 +243,109 @@ describe("geography contract (decision #44)", () => {
     for (const g of RADAR_GEOGRAPHIES) {
       expect(RADAR_GEOGRAPHY_LABELS[g].length).toBeGreaterThan(2);
     }
+  });
+});
+
+/* ---------------- Wave #52 (audit §5) — the market structure ---------------- */
+
+function validMarket(): AiRadarMarket {
+  return {
+    segments: [
+      { title: "بنیان‌گذاران فاز اول", description: "کاربرانی که ایده دارند ولی دادهٔ بازار ندارند.", basis: "OWN_DATA" },
+      { title: "اکسلریتورها و شتاب‌دهنده‌ها", description: "مصرف‌کنندهٔ سازمانیِ گزارش اعتبارسنجی.", basis: "CATEGORY_INFER" },
+    ],
+    pricingOptions: [
+      { title: "اشتراک پله‌ای", description: "پلهٔ پایه برای فرد و پلهٔ تیمی برای سازمان — بدون هیچ عدد جعلی.", basis: "CATEGORY_INFER" },
+      { title: "پرداخت به‌ازای گزارش", description: "برای مصرف‌کنندهٔ موردی که فقط یک اعتبارسنجی می‌خواهد.", basis: "OWN_DATA" },
+    ],
+    competitorTypes: [
+      {
+        pattern: "پلتفرم‌های داخلی اعتبارسنجی استارتاپ",
+        whyRelevant: "همان مشتری هدف و همان مسأله را حل می‌کنند.",
+        verifyNeed: "نام‌ها و سهم واقعی را با جست‌وجوی وب و پرسش از مشتری‌ها وارسی کنید.",
+      },
+    ],
+    channels: [
+      { title: "محتوای آموزشی هدفمند", description: "نوشتن تحلیل‌های اعتبارسنجی و جذب ارگانیک بنیان‌گذاران.", basis: "CATEGORY_INFER" },
+    ],
+  };
+}
+
+describe("market structure schema (wave #52, audit §5)", () => {
+  it("accepts a full market structure with honest basis labels", () => {
+    expect(aiRadarMarketSchema.safeParse(validMarket()).success).toBe(true);
+  });
+
+  it("accepts a radar with a market section and keeps it on parse", () => {
+    const withMarket = { ...validRadar(), market: validMarket() };
+    const parsed = aiRadarSchema.safeParse(withMarket);
+    expect(parsed.success).toBe(true);
+    if (parsed.success) expect(parsed.data.market?.segments.length).toBe(2);
+  });
+
+  it("accepts a legacy-shaped radar WITHOUT a market section (backward compatible)", () => {
+    expect(aiRadarSchema.safeParse(validRadar()).success).toBe(true);
+  });
+
+  it("rejects an unknown basis inside market entries (the honest basis gate extends)", () => {
+    const bad = validMarket();
+    bad.segments[0]!.basis = "MARKET_DATA" as never;
+    expect(aiRadarMarketSchema.safeParse(bad).success).toBe(false);
+  });
+
+  it("requires at least two segments and two pricing options (structure, not stubs)", () => {
+    const one = validMarket();
+    one.segments = [one.segments[0]!];
+    expect(aiRadarMarketSchema.safeParse(one).success).toBe(false);
+    const two = validMarket();
+    two.pricingOptions = [two.pricingOptions[0]!];
+    expect(aiRadarMarketSchema.safeParse(two).success).toBe(false);
+  });
+
+  it("requires verifyNeed on every competitor pattern (what the user must really verify)", () => {
+    const bad = validMarket();
+    const { verifyNeed: _drop, ...withoutVerify } = bad.competitorTypes[0]!;
+    bad.competitorTypes = [withoutVerify as never];
+    expect(aiRadarMarketSchema.safeParse(bad).success).toBe(false);
+  });
+});
+
+describe("market structure prompt honesty (wave #52)", () => {
+  const [system] = buildAiRadarMessages(ideaInput);
+
+  it("pins the no-fabrication rules for the market section", () => {
+    expect(system.content).toContain("هیچ عدد یا مبلغ قیمتی نمی‌نویسی");
+    expect(system.content).toContain("الگوی رقیب");
+    expect(system.content).toContain("هیچ URL، آمار، نام بازار، نام شرکت، نام محصول یا منبعی از خودت نساز");
+  });
+
+  it("carries the market JSON shape with all four required blocks", () => {
+    expect(system.content).toContain('"market":{"segments"');
+    expect(system.content).toContain('"pricingOptions"');
+    expect(system.content).toContain('"competitorTypes"');
+    expect(system.content).toContain('"channels"');
+  });
+});
+
+describe("market structure normalization + hygiene (wave #52)", () => {
+  it("fills an absent market with null — never fabricated", () => {
+    const clean = normalizeAiRadar(validRadar());
+    expect(clean.market).toBeNull();
+  });
+
+  it("keeps a present market intact through normalize + sanitize", () => {
+    const clean = sanitizeAiRadarOutput(normalizeAiRadar({ ...validRadar(), market: validMarket() }));
+    expect(clean.market).not.toBeNull();
+    expect(clean.market?.segments.length).toBe(2);
+    expect(clean.market?.competitorTypes[0]?.verifyNeed).toContain("وارسی");
+  });
+
+  it("strips foreign glyphs inside market strings after validation", () => {
+    const leaked = validMarket();
+    leaked.segments[0]!.title = "بخش 缺 تمیز";
+    const clean = sanitizeAiRadarOutput({ ...validRadar(), market: leaked });
+    expect(clean.market?.segments[0]?.title).not.toContain("缺");
+    // basis passes through untouched — it is an enum, never model prose.
+    expect(clean.market?.pricingOptions[1]?.basis).toBe("OWN_DATA");
   });
 });

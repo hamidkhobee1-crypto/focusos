@@ -46,7 +46,8 @@ import type { Idea } from "@/components/shared/api-types";
    never fake results. AI proposals never auto-persist: «پیش‌ثبت» only opens
    the form. ── */
 
-import { RADAR_BASIS_LABELS, RADAR_GEOGRAPHY_LABELS, RADAR_HORIZON_LABELS, type AiRadarProposal } from "@/modules/opportunities/ai-radar";
+import { RADAR_BASIS_LABELS, RADAR_GEOGRAPHY_LABELS, RADAR_HORIZON_LABELS, type AiRadarMarket, type AiRadarProposal } from "@/modules/opportunities/ai-radar";
+import { RESEARCH_FRESHNESS_LABELS, RESEARCH_INTENT_LABELS, RESEARCH_INTENTS, type ResearchHit, type ResearchStats } from "@/modules/opportunities/market-research";
 import { MARKETPLACE_DISCLAIMER, type MarketplaceEntry } from "@/modules/opportunities/marketplaces";
 
 interface RadarHistoryItem {
@@ -55,6 +56,9 @@ interface RadarHistoryItem {
   ideaTitle: string;
   summary: string;
   proposals: AiRadarProposal[];
+  // Wave #52 — persisted advisory market structure (null on pre-#52 rows:
+  // the UI degrades honestly, never fabricates one).
+  market?: AiRadarMarket | null;
   source: string;
   createdAt: string;
 }
@@ -205,6 +209,13 @@ export default function OpportunitiesPage() {
   // Decision #40 — real-marketplace suggestions + analysis history.
   const [radarMarkets, setRadarMarkets] = React.useState<MarketplaceEntry[]>([]);
   const [radarHistory, setRadarHistory] = React.useState<RadarHistoryItem[]>([]);
+  // Wave #52 (audit §5) — the advisory market structure of the latest analysis
+  // and the real-web research outcome (independent of the AI analysis).
+  const [radarMarket, setRadarMarket] = React.useState<AiRadarMarket | null>(null);
+  const [researchStatus, setResearchStatus] = React.useState<"idle" | "loading" | "ok" | "error">("idle");
+  const [researchHits, setResearchHits] = React.useState<ResearchHit[]>([]);
+  const [researchStats, setResearchStats] = React.useState<ResearchStats | null>(null);
+  const [researchMessage, setResearchMessage] = React.useState("");
   const [historyOpen, setHistoryOpen] = React.useState(false);
 
   // Keep the radar selector on a real idea once the list arrives.
@@ -384,10 +395,14 @@ export default function OpportunitiesPage() {
         status: string;
         summary?: string;
         proposals?: AiRadarProposal[];
+        market?: AiRadarMarket | null;
         marketplaces?: MarketplaceEntry[];
       }>("/api/opportunities/radar", { method: "POST", body: JSON.stringify({ ideaId: radarIdeaId }) });
       setRadarSummary(typeof res?.summary === "string" ? res.summary : "");
       setRadarProposals(Array.isArray(res?.proposals) ? res.proposals : []);
+      // Wave #52 — the market structure the model actually produced (or null:
+      // absent never becomes fabricated data).
+      setRadarMarket(res?.market && typeof res.market === "object" ? res.market : null);
       setRadarMarkets(Array.isArray(res?.marketplaces) ? res.marketplaces : []);
       setRadarStatus("ok");
       setRadarHistory([]); // refetch on next history open
@@ -395,6 +410,46 @@ export default function OpportunitiesPage() {
     } catch (error) {
       setRadarStatus("error");
       setRadarMessage(error instanceof Error ? error.message : "خطای شبکه — دوباره تلاش کنید");
+    }
+  };
+
+  // Wave #52 (audit §5) — REAL web research for the selected idea: four
+  // intents over the optional search provider, deduped with freshness
+  // labels. Read-only (never persisted); hidden entirely when the search
+  // service is unconfigured (decision #45).
+  const runResearch = async () => {
+    if (!radarIdeaId) {
+      toast.error("ابتدا یک ایده انتخاب کنید.");
+      return;
+    }
+    setResearchStatus("loading");
+    setResearchMessage("");
+    try {
+      const res = await api<{
+        status: string;
+        hits?: ResearchHit[];
+        stats?: ResearchStats;
+        message?: string;
+      }>("/api/opportunities/radar/research", {
+        method: "POST",
+        body: JSON.stringify({ ideaId: radarIdeaId }),
+      });
+      if (res?.status === "ok") {
+        setResearchHits(Array.isArray(res.hits) ? res.hits : []);
+        setResearchStats(res.stats && typeof res.stats === "object" ? res.stats : null);
+        setResearchStatus("ok");
+        toast.success(`${formatFa(res.stats?.hitsAfterDedupe ?? 0)} نتیجهٔ واقعی پس از حذف تکراری`);
+      } else {
+        setResearchStatus("error");
+        setResearchMessage(
+          typeof res?.message === "string" && res.message
+            ? res.message
+            : "پژوهش وب پاسخ معتبر نداد — بعداً دوباره تلاش کنید."
+        );
+      }
+    } catch (error) {
+      setResearchStatus("error");
+      setResearchMessage(error instanceof Error ? error.message : "خطای شبکه — دوباره تلاش کنید");
     }
   };
 
@@ -544,6 +599,98 @@ export default function OpportunitiesPage() {
                 فرضیه‌های بالا مشورتی‌اند و هرگز مدرک بازار محسوب نمی‌شوند؛ با «پیش‌ثبت» وارد فرم شوید، بازبینی کنید و خودتان ذخیره کنید — سطح اعتماد «نامشخص» می‌ماند.
               </p>
 
+              {/* Wave #52 (audit §5) — the advisory MARKET STRUCTURE of the
+                  analysis: segmentation / pricing options / competitor
+                  PATTERNS / channels. The model never invents a company
+                  name, a product name or a price number — it describes
+                  patterns and says exactly what must be verified. Absent
+                  (null) degrades honestly to a one-line note. */}
+              {radarMarket ? (
+                <div className="rounded-lg border bg-muted/30 p-3">
+                  <p className="text-xs font-semibold">ساختار بازار (مشورتی)</p>
+                  <div className="mt-2 grid grid-cols-1 gap-2 lg:grid-cols-2">
+                    <div className="rounded-md border bg-background p-2.5">
+                      <p className="text-[11px] font-semibold">بخش‌بندی بازار</p>
+                      <ul className="mt-1.5 space-y-1.5">
+                        {radarMarket.segments.map((s, i) => (
+                          <li key={`seg-${i}`} className="text-[11px] leading-5">
+                            <span className="flex flex-wrap items-center gap-1.5">
+                              <span className="font-medium">{s.title}</span>
+                              <Badge
+                                variant={s.basis === "OWN_DATA" ? "default" : "secondary"}
+                                title={s.basis === "OWN_DATA" ? "بر فیلدهای ایدهٔ شما" : "استنتاج از شناخت کلی دسته"}
+                              >
+                                {RADAR_BASIS_LABELS[s.basis] ?? "استنتاج دسته‌بندی"}
+                              </Badge>
+                            </span>
+                            <span className="block text-muted-foreground">{s.description}</span>
+                          </li>
+                        ))}
+                      </ul>
+                    </div>
+                    <div className="rounded-md border bg-background p-2.5">
+                      <p className="text-[11px] font-semibold">
+                        گزینه‌های قیمت‌گذاری <span className="font-normal text-muted-foreground">(مدل و دلیل — بدون عدد)</span>
+                      </p>
+                      <ul className="mt-1.5 space-y-1.5">
+                        {radarMarket.pricingOptions.map((s, i) => (
+                          <li key={`price-${i}`} className="text-[11px] leading-5">
+                            <span className="flex flex-wrap items-center gap-1.5">
+                              <span className="font-medium">{s.title}</span>
+                              <Badge
+                                variant={s.basis === "OWN_DATA" ? "default" : "secondary"}
+                                title={s.basis === "OWN_DATA" ? "بر فیلدهای ایدهٔ شما" : "استنتاج از شناخت کلی دسته"}
+                              >
+                                {RADAR_BASIS_LABELS[s.basis] ?? "استنتاج دسته‌بندی"}
+                              </Badge>
+                            </span>
+                            <span className="block text-muted-foreground">{s.description}</span>
+                          </li>
+                        ))}
+                      </ul>
+                    </div>
+                    <div className="rounded-md border bg-background p-2.5">
+                      <p className="text-[11px] font-semibold">الگوهای رقبا <span className="font-normal text-muted-foreground">(نوع، نه نام جعلی)</span></p>
+                      <ul className="mt-1.5 space-y-1.5">
+                        {radarMarket.competitorTypes.map((c, i) => (
+                          <li key={`comp-${i}`} className="text-[11px] leading-5">
+                            <span className="font-medium">{c.pattern}</span>
+                            <span className="block text-muted-foreground">{c.whyRelevant}</span>
+                            <span className="block text-primary/80">وارسی لازم: {c.verifyNeed}</span>
+                          </li>
+                        ))}
+                      </ul>
+                    </div>
+                    <div className="rounded-md border bg-background p-2.5">
+                      <p className="text-[11px] font-semibold">کانال‌های فروش</p>
+                      <ul className="mt-1.5 space-y-1.5">
+                        {radarMarket.channels.map((s, i) => (
+                          <li key={`chan-${i}`} className="text-[11px] leading-5">
+                            <span className="flex flex-wrap items-center gap-1.5">
+                              <span className="font-medium">{s.title}</span>
+                              <Badge
+                                variant={s.basis === "OWN_DATA" ? "default" : "secondary"}
+                                title={s.basis === "OWN_DATA" ? "بر فیلدهای ایدهٔ شما" : "استنتاج از شناخت کلی دسته"}
+                              >
+                                {RADAR_BASIS_LABELS[s.basis] ?? "استنتاج دسته‌بندی"}
+                              </Badge>
+                            </span>
+                            <span className="block text-muted-foreground">{s.description}</span>
+                          </li>
+                        ))}
+                      </ul>
+                    </div>
+                  </div>
+                  <p className="mt-2 text-[10.5px] leading-5 text-muted-foreground">
+                    بخش بازار مشورتی است؛ مدل هرگز نام شرکت، نام محصول یا عدد قیمت نمی‌سازد — فقط الگو و «چه چیزی باید وارسی شود». نام‌ها و اعداد واقعی را با «پژوهش وب بازار» و شواهد خودتان پیدا کنید.
+                  </p>
+                </div>
+              ) : (
+                <p className="text-[11px] leading-5 text-muted-foreground">
+                  ساختار بازار در این تحلیل موجود نیست — تحلیل دوباره بگیرید؛ سیستم عمداً هیچ بخش جعلی نمی‌سازد.
+                </p>
+              )}
+
               {/* Decision #40 — real sales channels from the static curated directory. */}
               {radarMarkets.length > 0 ? (
                 <div className="rounded-lg border bg-muted/30 p-3">
@@ -610,6 +757,109 @@ export default function OpportunitiesPage() {
             <p className="text-xs leading-6 text-destructive">{radarMessage}</p>
           ) : null}
 
+          {/* Wave #52 (audit §5) — REAL web market research for the selected
+              idea: four intents, deterministic dedupe, freshness labels with
+              their basis. Read-only (never persisted). Hidden entirely when
+              the search service is unconfigured (decision #45 — no
+              developer-facing unconfigured copy in the user UI). */}
+          {searchConfigured === true ? (
+            <div className="border-t pt-3">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="min-w-0">
+                  <p className="text-xs font-semibold">پژوهش واقعی وب برای همین ایده</p>
+                  <p className="text-[11px] leading-5 text-muted-foreground">
+                    چهار پرسش واقعی (رقبا، قیمت‌گذاری، اندازهٔ بازار، کانال فروش) روی ایدهٔ انتخاب‌شدهٔ بالا جست‌وجو می‌شود؛ نتایج با حذف تکراری و برچسب تازگیِ منبع می‌آیند و هرگز ذخیره نمی‌شوند.
+                  </p>
+                </div>
+                <Button
+                  variant="outline"
+                  onClick={() => void runResearch()}
+                  disabled={!radarIdeaId || researchStatus === "loading"}
+                  className="h-9 shrink-0"
+                >
+                  <Search className="size-4" aria-hidden="true" />
+                  {researchStatus === "loading" ? "در حال پژوهش…" : "پژوهش وب بازار"}
+                </Button>
+              </div>
+              {researchStatus === "ok" ? (
+                <div className="mt-2 space-y-2">
+                  {researchStats ? (
+                    <p className="text-[11px] leading-5 text-muted-foreground">
+                      {formatFa(researchStats.queriesRun)} پرسش واقعی · {formatFa(researchStats.rawHits)} نتیجهٔ خام · {formatFa(researchStats.hitsAfterDedupe)} پس از حذف {formatFa(researchStats.duplicatesDropped)} تکراری
+                      {researchStats.byFreshness.STALE > 0
+                        ? ` · ${formatFa(researchStats.byFreshness.STALE)} نتیجهٔ کهنه (بیش از ۲۴ ماه)`
+                        : ""}
+                      {researchStats.byFreshness.UNKNOWN > 0
+                        ? ` · ${formatFa(researchStats.byFreshness.UNKNOWN)} بی‌تاریخ`
+                        : ""}
+                    </p>
+                  ) : null}
+                  <ul className="space-y-2">
+                    {RESEARCH_INTENTS.map((intent) => {
+                      const group = researchHits.filter((h) => h.intent === intent);
+                      if (group.length === 0) return null;
+                      return (
+                        <li key={intent} className="rounded-md border p-2.5">
+                          <p className="text-[11px] font-semibold">
+                            {RESEARCH_INTENT_LABELS[intent]}{" "}
+                            <span className="font-normal text-muted-foreground">({formatFa(group.length)} نتیجهٔ واقعی)</span>
+                          </p>
+                          <ul className="mt-1.5 space-y-1.5">
+                            {group.map((hit, i) => (
+                              <li key={`${hit.url}-${i}`} className="text-[11px] leading-5">
+                                <span className="flex flex-wrap items-center gap-1.5">
+                                  <a
+                                    href={hit.url}
+                                    target="_blank"
+                                    rel="noopener noreferrer"
+                                    className="font-medium hover:underline"
+                                  >
+                                    {hit.title}
+                                    <ExternalLink className="mr-1 inline size-3 shrink-0" aria-hidden="true" />
+                                  </a>
+                                  <span className="text-muted-foreground" dir="ltr">{hit.domain}</span>
+                                  <Badge
+                                    variant={
+                                      hit.freshness === "FRESH"
+                                        ? "default"
+                                        : hit.freshness === "AGING"
+                                          ? "secondary"
+                                          : hit.freshness === "STALE"
+                                            ? "destructive"
+                                            : "outline"
+                                    }
+                                    title={
+                                      hit.dateBasis === "provider_age"
+                                        ? "تازگی از سیگنال خود ارائه‌دهندهٔ جست‌وجو"
+                                        : hit.dateBasis === "content_date"
+                                          ? "تازگی از تاریخِ صریحِ داخل متن نتیجه"
+                                          : "هیچ سیگنال تاریخی واقعی نبود — عمداً بی‌تاریخ می‌ماند"
+                                    }
+                                  >
+                                    {RESEARCH_FRESHNESS_LABELS[hit.freshness]}
+                                  </Badge>
+                                </span>
+                                {hit.snippet ? (
+                                  <span className="block text-muted-foreground">{hit.snippet}</span>
+                                ) : null}
+                              </li>
+                            ))}
+                          </ul>
+                        </li>
+                      );
+                    })}
+                  </ul>
+                  <p className="text-[10.5px] leading-5 text-muted-foreground">
+                    نتایج از جست‌وجوی واقعی وب می‌آیند و مشورتی‌اند؛ هیچ‌کدام خودکار ثبت یا ذخیره نمی‌شوند — درستیِ هر مورد را خودتان بسنجید و در صورت لزوم با «ثبت فرصت» وارد کنید.
+                  </p>
+                </div>
+              ) : null}
+              {researchStatus === "error" && researchMessage ? (
+                <p className="mt-2 text-xs leading-6 text-destructive">{researchMessage}</p>
+              ) : null}
+            </div>
+          ) : null}
+
           {/* Decision #40 — analysis history (persisted on every successful run). */}
           <div className="border-t pt-2">
             <button
@@ -638,6 +888,14 @@ export default function OpportunitiesPage() {
                         </span>
                       </div>
                       <p className="mt-1 text-xs leading-6 text-muted-foreground">{h.summary}</p>
+                      {/* Wave #52 — the persisted market structure, summarized
+                          honestly; pre-#52 rows (null) show nothing instead of
+                          a fabricated structure. */}
+                      {h.market ? (
+                        <p className="mt-1 text-[11px] leading-5 text-muted-foreground">
+                          ساختار بازار ذخیره‌شده: {formatFa(h.market.segments?.length ?? 0)} بخش‌بندی · {formatFa(h.market.pricingOptions?.length ?? 0)} قیمت‌گذاری · {formatFa(h.market.competitorTypes?.length ?? 0)} الگوی رقیب · {formatFa(h.market.channels?.length ?? 0)} کانال
+                        </p>
+                      ) : null}
                       {/* Decision #46 — the history is readable again: each
                           persisted analysis re-renders its hypotheses (title,
                           geography + horizon badges, revenue model) from the

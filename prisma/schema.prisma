@@ -686,6 +686,10 @@ model RadarAnalysis {
   // JSON array of the radar proposals (title/description/revenueModel/
   // horizon/pros/cons/suggestedAction/evidenceNeed/basis).
   proposals String
+  // Wave #52 (audit §5) — JSON object of the advisory market structure
+  // (segments/pricingOptions/competitorTypes/channels). Nullable: pre-#52
+  // rows keep null and the UI degrades honestly — never fabricated.
+  market    String?
   source    String   @default("") // model id that produced it
   createdAt DateTime @default(now())
 

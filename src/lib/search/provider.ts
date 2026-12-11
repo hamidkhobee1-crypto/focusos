@@ -31,6 +31,12 @@ export interface WebSearchHit {
   title: string;
   url: string;
   snippet: string;
+  /**
+   * Wave #52 — optional freshness signal from the provider (Brave-compatible
+   * `age`, e.g. an ISO datetime or "3 months ago"). Parsed defensively by
+   * the market-research layer; absent on providers that do not send it.
+   */
+  age?: string;
 }
 
 export type SearchProviderResult =
@@ -57,7 +63,9 @@ export function redactSearchSecret(input: string, config: SearchProviderConfig |
 }
 
 interface BraveSearchResponse {
-  web?: { results?: Array<{ title?: unknown; url?: unknown; description?: unknown }> };
+  web?: {
+    results?: Array<{ title?: unknown; url?: unknown; description?: unknown; age?: unknown }>;
+  };
 }
 
 /**
@@ -98,6 +106,9 @@ export async function webSearch(
         title: r.title as string,
         url: r.url as string,
         snippet: typeof r.description === "string" ? r.description : "",
+        // Wave #52 — carry the provider's real age signal when present so the
+        // freshness classifier works on provider data, never a guess.
+        ...(typeof r.age === "string" && r.age.trim() ? { age: r.age.slice(0, 40) } : {}),
       }));
     return { results };
   } catch (error) {
