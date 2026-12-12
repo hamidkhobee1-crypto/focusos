@@ -50,6 +50,12 @@ import { UserAvatar } from "./user-avatar";
  * Decision #41: groups are collapsible (accordion) so the sidebar takes less
  * vertical space; the open/closed state per group is persisted and the group
  * holding the active page always stays reachable (auto-expanded on navigation).
+ * Decision #53 (owner request — menu redesign): calm professional hierarchy —
+ * neutral group headers with letter-spaced labels, per-item icon TILES with a
+ * subtle tone tint, a logical-start accent bar + tinted row for the active
+ * page, lighter 1.9-stroke icons and tabular fa counts. Click targets ≥36px
+ * and the same components serve the desktop rail, the compact rail and the
+ * mobile sheet (one responsive contract, three presentations).
  */
 
 const SIDEBAR_STORAGE_KEY = "focusos.sidebar";
@@ -57,12 +63,16 @@ const NAV_GROUPS_STORAGE_KEY = "focusos.nav-groups";
 
 function BrandBlock({ compact }: { compact: boolean }) {
   return (
-    <div className={cn("flex items-center gap-2 px-2 py-1", compact && "justify-center px-0")}>
-      <img src="/icon.svg" alt="FocusOS" className="size-8 shrink-0" />
+    <div className={cn("flex items-center gap-2.5 px-2 py-1", compact && "justify-center px-0")}>
+      <img
+        src="/icon.svg"
+        alt="FocusOS"
+        className="size-9 shrink-0 rounded-xl shadow-sm ring-1 ring-sidebar-border"
+      />
       {!compact ? (
         <div className="min-w-0">
-          <p className="truncate text-sm font-bold">FocusOS</p>
-          <p className="truncate text-xs text-muted-foreground">از ایده تا نتیجه واقعی</p>
+          <p className="truncate text-sm font-bold tracking-tight">FocusOS</p>
+          <p className="truncate text-[11px] leading-4 text-muted-foreground">از ایده تا نتیجه واقعی</p>
         </div>
       ) : null}
     </div>
@@ -122,19 +132,19 @@ function NavList({ compact, onNavigate }: { compact: boolean; onNavigate?: () =>
   const isOpen = (key: string) => (openGroups ? (openGroups[key] ?? false) : true);
 
   return (
-    <nav aria-label="ناوبری اصلی" className="flex-1 overflow-y-auto px-2 py-2">
+    <nav aria-label="ناوبری اصلی" className="flex-1 overflow-y-auto overscroll-contain px-2 py-2">
       {NAV_GROUPS.map((group, gi) => {
         const tone = GROUP_TONES[group.tone] ?? GROUP_TONES.primary;
         const open = compact ? true : isOpen(group.key);
         return (
-          <div key={group.key} className={cn(gi > 0 && "mt-1 border-t border-sidebar-border/60 pt-2")}>
+          <div key={group.key} className={cn(gi > 0 && "mt-1.5 border-t border-sidebar-border/60 pt-2.5")}>
             {compact ? (
               <p
-                className="mb-1 flex justify-center"
+                className="mb-1.5 flex justify-center"
                 title={group.label}
                 aria-label={group.label}
               >
-                <span className={cn("size-2 rounded-full", tone.dot)} aria-hidden="true" />
+                <span className={cn("size-1.5 rounded-full opacity-80", tone.dot)} aria-hidden="true" />
               </p>
             ) : (
               <button
@@ -142,19 +152,21 @@ function NavList({ compact, onNavigate }: { compact: boolean; onNavigate?: () =>
                 onClick={() => toggleGroup(group.key)}
                 aria-expanded={open}
                 aria-controls={`${instanceId}-nav-group-${group.key}`}
-                className={cn(
-                  "mb-1 flex w-full items-center gap-1.5 rounded-md px-3 py-1.5 text-[11px] font-bold tracking-wide transition-colors hover:bg-sidebar-accent/60 focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:outline-none",
-                  tone.header
-                )}
+                className="group/g mb-1 flex w-full items-center gap-2 rounded-md px-2.5 py-1.5 transition-colors hover:bg-sidebar-accent/60 focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:outline-none"
               >
-                <span className={cn("size-1.5 shrink-0 rounded-full", tone.dot)} aria-hidden="true" />
-                <span className="flex-1 truncate text-start">{group.label}</span>
-                <span className="shrink-0 text-[10px] font-medium text-muted-foreground" aria-hidden="true">
+                <span className={cn("size-1.5 shrink-0 rounded-full opacity-90", tone.dot)} aria-hidden="true" />
+                <span className="flex-1 truncate text-start text-[10px] font-semibold uppercase tracking-widest text-muted-foreground">
+                  {group.label}
+                </span>
+                <span
+                  className="shrink-0 text-[10px] font-medium tabular-nums text-muted-foreground/60"
+                  aria-hidden="true"
+                >
                   {formatFa(group.items.length)}
                 </span>
                 <ChevronDown
                   className={cn(
-                    "size-3.5 shrink-0 text-muted-foreground transition-transform duration-200",
+                    "size-3.5 shrink-0 text-muted-foreground/60 transition-transform duration-200",
                     !open && "rotate-90"
                   )}
                   aria-hidden="true"
@@ -163,8 +175,9 @@ function NavList({ compact, onNavigate }: { compact: boolean; onNavigate?: () =>
             )}
             <div
               id={`${instanceId}-nav-group-${group.key}`}
-              className={cn("space-y-0.5", !open && "hidden")}
+              className="space-y-0.5"
               role="presentation"
+              hidden={!open}
             >
               {group.items.map((item) => {
                 const active = isActive(item.href);
@@ -176,16 +189,39 @@ function NavList({ compact, onNavigate }: { compact: boolean; onNavigate?: () =>
                     onClick={onNavigate}
                     aria-current={active ? "page" : undefined}
                     className={cn(
-                      "flex h-10 items-center gap-3 rounded-lg px-3 text-sm font-medium transition-colors",
-                      compact && "justify-center px-0",
+                      "group relative flex h-9 items-center gap-2.5 rounded-lg px-1.5 text-[13px] font-medium transition-colors duration-150",
+                      compact && "h-10 justify-center px-0",
                       active
-                        ? "bg-sidebar-accent text-sidebar-accent-foreground shadow-sm"
-                        : "text-sidebar-foreground/80 hover:bg-sidebar-accent/60 hover:text-sidebar-accent-foreground"
+                        ? "bg-primary/10 font-semibold text-primary"
+                        : "text-sidebar-foreground/75 hover:bg-sidebar-accent/70 hover:text-sidebar-accent-foreground"
                     )}
                     title={compact ? item.label : undefined}
                   >
-                    <Icon className="size-[18px] shrink-0" aria-hidden="true" />
-                    {!compact ? <span className="truncate">{item.label}</span> : <span className="sr-only">{item.label}</span>}
+                    {/* Active accent bar on the logical START edge (right side
+                        in RTL) — a calm marker instead of a heavy fill. */}
+                    {active && !compact ? (
+                      <span
+                        aria-hidden="true"
+                        className="absolute inset-y-[6px] start-0 w-[3px] rounded-full bg-primary"
+                      />
+                    ) : null}
+                    <span
+                      aria-hidden="true"
+                      className={cn(
+                        "grid size-7 shrink-0 place-items-center rounded-md transition-colors duration-150",
+                        active
+                          ? tone.tile
+                          : "bg-foreground/[0.04] text-sidebar-foreground/65 group-hover:bg-sidebar-accent group-hover:text-sidebar-accent-foreground",
+                        compact && "size-8"
+                      )}
+                    >
+                      <Icon className="size-4" strokeWidth={1.9} aria-hidden="true" />
+                    </span>
+                    {!compact ? (
+                      <span className="truncate">{item.label}</span>
+                    ) : (
+                      <span className="sr-only">{item.label}</span>
+                    )}
                   </Link>
                 );
               })}
@@ -228,16 +264,16 @@ function SidebarBody({ compact, onNavigate }: { compact: boolean; onNavigate?: (
             fallbackClassName="text-sm font-bold"
           />
         ) : (
-          <div className="flex items-center gap-3">
+          <div className="flex items-center gap-2.5 rounded-lg bg-foreground/[0.03] px-2 py-1.5 ring-1 ring-sidebar-border/60">
             <UserAvatar
               name={user?.name}
               avatar={user?.avatar}
-              className="size-9 shrink-0"
+              className="size-8 shrink-0"
               fallbackClassName="text-sm font-bold"
             />
             <div className="min-w-0">
-              <p className="truncate text-sm font-medium">{user?.name ?? "کاربر"}</p>
-              <p className="truncate text-xs text-muted-foreground">{user?.email ?? ""}</p>
+              <p className="truncate text-[13px] font-semibold">{user?.name ?? "کاربر"}</p>
+              <p className="truncate text-[11px] text-muted-foreground">{user?.email ?? ""}</p>
             </div>
           </div>
         )}
@@ -361,15 +397,34 @@ function MobileBottomNav({ onMore }: { onMore: () => void }) {
               key={item.href}
               href={item.href}
               aria-current={active ? "page" : undefined}
-              className={cn(
-                "flex h-16 flex-col items-center justify-center gap-1 text-[10px] font-medium transition-colors",
-                active
-                  ? "text-primary"
-                  : "text-muted-foreground hover:text-foreground"
-              )}
+              className="flex h-16 flex-col items-center justify-center gap-1"
             >
-              <Icon className="size-5" aria-hidden="true" />
-              <span className="truncate">{item.label}</span>
+              {/* Decision #53: active tab = tinted pill behind the icon +
+                  primary label — clearer than color-only text switching and
+                  still a ≥44px-wide touch target. */}
+              <span
+                aria-hidden="true"
+                className={cn(
+                  "grid size-8 place-items-center rounded-xl transition-colors duration-150",
+                  active ? "bg-primary/10" : ""
+                )}
+              >
+                <Icon
+                  className={cn(
+                    "size-5 transition-colors",
+                    active ? "text-primary" : "text-muted-foreground"
+                  )}
+                  strokeWidth={active ? 2 : 1.9}
+                />
+              </span>
+              <span
+                className={cn(
+                  "text-[10px] transition-colors",
+                  active ? "font-semibold text-primary" : "font-medium text-muted-foreground"
+                )}
+              >
+                {item.label}
+              </span>
             </Link>
           );
         })}
@@ -379,7 +434,7 @@ function MobileBottomNav({ onMore }: { onMore: () => void }) {
           aria-label="بقیه بخش‌ها"
           className="flex h-16 flex-col items-center justify-center gap-1 text-[10px] font-medium text-muted-foreground transition-colors hover:text-foreground"
         >
-          <Ellipsis className="size-5" aria-hidden="true" />
+          <Ellipsis className="size-5" strokeWidth={1.9} aria-hidden="true" />
           <span>بیشتر</span>
         </button>
       </div>

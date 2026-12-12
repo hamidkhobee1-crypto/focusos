@@ -93,14 +93,21 @@ export const NAV_GROUPS = [
   },
 ] as const;
 
-/** Static class strings per group tone — Tailwind needs literal classes. */
-export const GROUP_TONES: Record<string, { dot: string; header: string }> = {
-  primary: { dot: "bg-primary", header: "text-primary" },
-  emerald: { dot: "bg-emerald-500", header: "text-emerald-600 dark:text-emerald-400" },
-  amber: { dot: "bg-amber-500", header: "text-amber-600 dark:text-amber-400" },
-  rose: { dot: "bg-rose-500", header: "text-rose-600 dark:text-rose-400" },
-  violet: { dot: "bg-violet-500", header: "text-violet-600 dark:text-violet-400" },
-  sky: { dot: "bg-sky-500", header: "text-sky-600 dark:text-sky-400" },
+/**
+ * Static class strings per group tone — Tailwind needs literal classes.
+ * Decision #53 (menu redesign): color lives ONLY on the small group dot and
+ * the icon TILE of each item (subtle tinted background) — group header TEXT
+ * is neutral muted-foreground for a calm, professional hierarchy instead of
+ * the former rainbow-colored headers. `dot` is also consumed by the command
+ * palette (stays in sync via this single source of truth).
+ */
+export const GROUP_TONES: Record<string, { dot: string; tile: string }> = {
+  primary: { dot: "bg-primary", tile: "bg-primary/10 text-primary" },
+  emerald: { dot: "bg-emerald-500", tile: "bg-emerald-500/10 text-emerald-700 dark:text-emerald-400" },
+  amber: { dot: "bg-amber-500", tile: "bg-amber-500/10 text-amber-700 dark:text-amber-400" },
+  rose: { dot: "bg-rose-500", tile: "bg-rose-500/10 text-rose-700 dark:text-rose-400" },
+  violet: { dot: "bg-violet-500", tile: "bg-violet-500/10 text-violet-700 dark:text-violet-400" },
+  sky: { dot: "bg-sky-500", tile: "bg-sky-500/10 text-sky-700 dark:text-sky-400" },
 };
 
 /** Mobile bottom-nav primary slots (spec: ≤5 items + More). */

@@ -15,18 +15,14 @@ interface ThemeContextValue {
   theme: ThemeValue;
   /** Resolved light/dark base, including palette kind and OS preference. */
   resolvedTheme: "light" | "dark";
-  setTheme: (value: ThemeValue) => void;
   /**
-   * Live preview (decision #49, owner request): apply a palette's classes to
-   * <html> TEMPORARILY — while the pointer rests on / focus travels to a
-   * picker card. A preview is never a choice: it must not write
-   * localStorage, must not PATCH /api/settings and must not touch the
-   * committed `theme` state. Non-persistence is locked by
-   * tests/unit/theme-preview.test.ts.
+   * The ONLY way the palette changes (decision #53, owner request —
+   * supersedes the #49 hover preview): an explicit user action (click /
+   * keyboard Enter on a picker card, or the header carousel). Nothing in the
+   * UI may apply a palette on hover/focus — resting the pointer on a picker
+   * card must NEVER paint the page. Locked by tests/unit/theme-picker.test.ts.
    */
-  previewTheme: (value: ThemeValue) => void;
-  /** Restore the committed palette after a preview (pointer left / blurred). */
-  cancelPreview: () => void;
+  setTheme: (value: ThemeValue) => void;
 }
 
 const ThemeContext = React.createContext<ThemeContextValue | null>(null);
@@ -81,19 +77,6 @@ export function ThemeProvider({ children }: { children: React.ReactNode }) {
     return () => media.removeEventListener("change", onSystemChange);
   }, []);
 
-  // Decision #49: preview paths are class-swaps ONLY. They deliberately reuse
-  // applyTheme (same replace-whole-classList mechanism as commit/boot), so a
-  // preview can never leave residue: cancel re-runs applyTheme(committed).
-  const previewTheme = React.useCallback((value: ThemeValue) => {
-    applyTheme(value);
-    setResolved(resolveBase(value, prefersDark()));
-  }, []);
-
-  const cancelPreview = React.useCallback(() => {
-    applyTheme(theme);
-    setResolved(resolveBase(theme, prefersDark()));
-  }, [theme]);
-
   const setTheme = React.useCallback((value: ThemeValue) => {
     setThemeState(value);
     applyTheme(value);
@@ -112,8 +95,8 @@ export function ThemeProvider({ children }: { children: React.ReactNode }) {
   }, []);
 
   const value = React.useMemo<ThemeContextValue>(
-    () => ({ theme, resolvedTheme: resolved, setTheme, previewTheme, cancelPreview }),
-    [theme, resolved, setTheme, previewTheme, cancelPreview]
+    () => ({ theme, resolvedTheme: resolved, setTheme }),
+    [theme, resolved, setTheme]
   );
 
   return <ThemeContext.Provider value={value}>{children}</ThemeContext.Provider>;

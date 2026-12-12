@@ -197,17 +197,11 @@ function restoreSummary(data: unknown): string {
 
 export default function SettingsPage() {
   const { user, settings, loading, refresh } = useSettings();
-  const { resolvedTheme, setTheme, theme: appliedTheme, previewTheme, cancelPreview } = useTheme();
+  const { resolvedTheme, setTheme, theme: appliedTheme } = useTheme();
 
   const [name, setName] = React.useState("");
   const [nameBusy, setNameBusy] = React.useState(false);
   const [themeValue, setThemeValue] = React.useState<ThemeValue>(DEFAULT_THEME);
-  // Live preview tracker (decision #49): the palette currently painted under
-  // the pointer/keyboard focus, null when the committed theme is showing.
-  // Kept LOCAL to this page on purpose — putting it in the shared theme
-  // context would re-render every useTheme consumer (app shell, toasts,
-  // command palette) on every hover of every card.
-  const [previewing, setPreviewing] = React.useState<ThemeValue | null>(null);
   // Merged theme section (decision #48, owner request): the two #42 family
   // groups are now ONE collapsible holding all 21 presets with the
   // OfficeFlow pack FIRST. Open by default — the single section always
@@ -417,29 +411,14 @@ export default function SettingsPage() {
     }
   };
 
+  // Decision #53 (owner request — supersedes the #49 hover preview): resting
+  // the pointer on a card must NEVER paint the page. The click below is the
+  // ONLY commit path; the card's local swatch (already inside every card) is
+  // the preview. The old previewTheme/cancelPreview provider APIs were
+  // removed entirely — a whole-UI hover repaint is gone, not gated.
   const changeTheme = (value: ThemeValue) => {
     setThemeValue(value);
     setTheme(value); // provider applies instantly, persists locally + server
-    // A click ends any in-flight hover preview: committed state wins and the
-    // local hint resets (decision #49 — preview is pointer/focus-scoped only).
-    setPreviewing(null);
-  };
-
-  // Live theme preview (decision #49, owner request): resting the pointer on
-  // (or keyboard-focusing) a card paints that palette IMMEDIATELY across the
-  // whole UI — the same full-fidelity render the click would produce — while
-  // the committed choice, localStorage and the server preference stay
-  // untouched. Leaving the card restores the committed palette. Non-
-  // persistence is locked by tests/unit/theme-preview.test.ts; smoke-49
-  // proves it live (localStorage + server GET stay on the committed value).
-  const startPreview = (value: ThemeValue) => {
-    setPreviewing(value);
-    previewTheme(value);
-  };
-  const endPreview = () => {
-    if (previewing === null) return;
-    setPreviewing(null);
-    cancelPreview();
   };
 
   // Applied on mount so the switch reflects the real device pref, and so a
@@ -842,12 +821,10 @@ export default function SettingsPage() {
               <div
                 role="radiogroup"
                 aria-label="تم‌ها — بستهٔ OfficeFlow در صدر"
-                data-previewing={previewing ?? undefined}
                 className="mt-2 grid grid-cols-2 gap-3 sm:grid-cols-3 xl:grid-cols-5"
               >
                 {THEME_MERGED_PRESETS.map((preset) => {
                   const active = themeValue === preset.value;
-                  const previewingThis = previewing === preset.value;
                   return (
                     <button
                       key={preset.value}
@@ -855,20 +832,16 @@ export default function SettingsPage() {
                       role="radio"
                       aria-checked={active}
                       onClick={() => changeTheme(preset.value)}
-                      onMouseEnter={() => startPreview(preset.value)}
-                      onMouseLeave={endPreview}
-                      onFocus={() => startPreview(preset.value)}
-                      onBlur={endPreview}
-                      data-previewing={previewingThis ? "true" : undefined}
-                      aria-label={`${preset.label} — ${preset.description}${active ? " (تم فعلی)" : " (هاور برای پیش‌نمایش زنده، کلیک برای اعمال)"}`}
+                      aria-label={`${preset.label} — ${preset.description}${active ? " (تم فعلی)" : " (کلیک برای اعمال)"}`}
                       className={cn(
-                        "flex flex-col gap-2 rounded-xl border p-3 text-right transition-all hover:shadow-sm focus-visible:outline-2 focus-visible:outline-ring",
-                        active ? "border-primary ring-2 ring-primary/30" : "hover:border-primary/40",
-                        previewingThis && "ring-2 ring-primary/20 border-primary/60"
+                        "group flex flex-col gap-2 rounded-xl border p-3 text-right transition-all duration-150 hover:-translate-y-0.5 hover:shadow-sm focus-visible:outline-2 focus-visible:outline-ring",
+                        active
+                          ? "border-primary bg-primary/[0.04] ring-2 ring-primary/30"
+                          : "hover:border-primary/40"
                       )}
                     >
                       <span
-                        className="flex h-16 overflow-hidden rounded-lg border border-black/10"
+                        className="relative flex h-16 overflow-hidden rounded-lg border border-black/10 shadow-inner"
                         style={{ backgroundColor: preset.swatch[0] }}
                         aria-hidden="true"
                       >
@@ -878,13 +851,18 @@ export default function SettingsPage() {
                           <span className="h-2 w-1/2 rounded-full" style={{ backgroundColor: preset.swatch[2] }} />
                           <span className="h-2 w-2/3 rounded-full bg-black/10" />
                         </span>
+                        {active ? (
+                          <span className="absolute left-1.5 top-1.5 grid size-5 place-items-center rounded-full bg-primary text-primary-foreground shadow-sm">
+                            <Check className="size-3" aria-hidden="true" />
+                          </span>
+                        ) : null}
                       </span>
                       <span className="flex items-start justify-between gap-1">
                         <span className="min-w-0">
                           <span className="flex flex-wrap items-center gap-1">
                             <span
                               className={cn(
-                                "shrink-0 rounded-full px-1.5 py-0.5 text-[9px] font-medium leading-none",
+                                "shrink-0 rounded-full px-1.5 py-0.5 text-[9px] font-semibold leading-none",
                                 preset.family === "officeflow"
                                   ? "bg-primary/10 text-primary"
                                   : "bg-muted text-muted-foreground"
@@ -892,7 +870,7 @@ export default function SettingsPage() {
                             >
                               {preset.family === "officeflow" ? "OfficeFlow" : "FocusOS"}
                             </span>
-                            <span className="text-sm font-medium leading-tight">
+                            <span className="text-sm font-semibold leading-tight">
                               {preset.label}
                               {preset.value === "SYSTEM" && active && resolvedTheme
                                 ? ` (فعلی: ${resolvedTheme === "dark" ? "تاریک" : "روشن"})`
@@ -901,9 +879,6 @@ export default function SettingsPage() {
                           </span>
                           <span className="mt-0.5 block text-xs text-muted-foreground">{preset.description}</span>
                         </span>
-                        {active ? (
-                          <Check className="mt-0.5 size-4 shrink-0 text-primary" aria-hidden="true" />
-                        ) : null}
                       </span>
                     </button>
                   );
@@ -913,7 +888,7 @@ export default function SettingsPage() {
           </Collapsible>
           <p className="mt-3 text-xs text-muted-foreground">
             تم انتخابی بلافاصله اعمال می‌شود و در حساب شما ذخیره می‌گردد؛ «سیستم» با حالت روشن/تاریک دستگاه هماهنگ می‌ماند. بخش تم‌ها یکپارچه است و بستهٔ OfficeFlow در صدر فهرست می‌درخشد؛ دکمهٔ خورشید هدر هم همهٔ ۲۱ تم را به‌ترتیب همین فهرست می‌چرخاند.
-            {" "}نگه‌داشتن نشانگر (یا فوکوس صفحه‌کلید) روی هر کارت، آن پالت را به‌صورت زنده در کل رابط نشان می‌دهد — پیش‌نمایش هیچ‌چیز را ذخیره نمی‌کند و با ترک کارت، تم فعلی بازمی‌گردد؛ فقط کلیک، انتخاب را ماندگار می‌کند.
+            {" "}رنگ هر پالت فقط در همان کارت دیده می‌شود — عبور نشانگر یا پیمایش صفحه‌کلید روی کارت‌ها هرگز تم برنامه را عوض نمی‌کند؛ فقط کلیک (یا Enter روی کارت) تم را در کل برنامه اعمال می‌کند.
           </p>
         </CardContent>
       </Card>
