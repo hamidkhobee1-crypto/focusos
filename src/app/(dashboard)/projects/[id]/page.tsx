@@ -50,6 +50,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Textarea } from "@/components/ui/textarea";
 import { Badge } from "@/components/ui/badge";
 import { EmptyState } from "@/components/shared/empty-state";
+import { PageHeader } from "@/components/shared/page-header";
 import { StatusBadge } from "@/components/shared/status-badge";
 import { ConfirmDialog } from "@/components/shared/confirm-dialog";
 import { SmartFillButton } from "@/components/shared/smart-fill-button";
@@ -359,7 +360,7 @@ export default function ProjectDetailPage({ params }: { params: Promise<{ id: st
   if (loading) {
     return (
       <div className="space-y-4">
-        <Skeleton className="h-10 w-64" />
+        <PageHeader title="پروژه" voiceClip="project-detail" />
         <Skeleton className="h-40 w-full" />
         <Skeleton className="h-64 w-full" />
       </div>
@@ -368,15 +369,18 @@ export default function ProjectDetailPage({ params }: { params: Promise<{ id: st
 
   if (!bundle) {
     return (
-      <EmptyState
-        title="پروژه پیدا نشد"
-        hint="ممکن است حذف شده یا به آن دسترسی نداشته باشید."
-        action={
-          <Button asChild className="h-11">
-            <Link href="/projects">بازگشت به پروژه‌ها</Link>
-          </Button>
-        }
-      />
+      <div className="space-y-4">
+        <PageHeader title="پروژه" voiceClip="project-detail" />
+        <EmptyState
+          title="پروژه پیدا نشد"
+          hint="ممکن است حذف شده یا به آن دسترسی نداشته باشید."
+          action={
+            <Button asChild className="h-11">
+              <Link href="/projects">بازگشت به پروژه‌ها</Link>
+            </Button>
+          }
+        />
+      </div>
     );
   }
 

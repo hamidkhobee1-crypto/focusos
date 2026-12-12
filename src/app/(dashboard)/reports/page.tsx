@@ -166,7 +166,7 @@ export default function ReportsPage() {
   if (loading && !report) {
     return (
       <div className="space-y-4">
-        <Skeleton className="h-10 w-40" />
+        <PageHeader title="گزارش‌ها" voiceClip="reports" />
         <div className="grid grid-cols-1 gap-4 lg:grid-cols-3">
           {Array.from({ length: 3 }).map((_, i) => (
             <Skeleton key={i} className="h-56 w-full" />

@@ -819,7 +819,14 @@ function TasksPageInner() {
 
 export default function TasksPage() {
   return (
-    <React.Suspense fallback={<Skeleton className="h-96 w-full" />}>
+    <React.Suspense
+      fallback={
+        <div className="space-y-4">
+          <PageHeader title="وظایف" voiceClip="tasks" />
+          <Skeleton className="h-96 w-full" />
+        </div>
+      }
+    >
       <TasksPageInner />
     </React.Suspense>
   );

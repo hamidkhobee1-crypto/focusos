@@ -3,6 +3,7 @@
 import * as React from "react";
 import { useTheme } from "@/components/shared/theme-provider";
 import { VoiceGuide } from "@/components/shared/voice-guide";
+import { PageHeader } from "@/components/shared/page-header";
 import { AiInsightButton } from "@/components/shared/ai-insight-button";
 import {
   ClipboardList,
@@ -610,7 +611,7 @@ export default function SettingsPage() {
   if (loading) {
     return (
       <div className="space-y-4">
-        <Skeleton className="h-10 w-40" />
+        <PageHeader title="تنظیمات" voiceClip="settings" />
         {Array.from({ length: 4 }).map((_, i) => (
           <Skeleton key={i} className="h-40 w-full" />
         ))}

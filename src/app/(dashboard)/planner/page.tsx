@@ -219,7 +219,7 @@ export default function PlannerPage() {
   if (loading) {
     return (
       <div className="space-y-4">
-        <Skeleton className="h-10 w-56" />
+        <PageHeader title="برنامه روزانه" voiceClip="planner" />
         <Skeleton className="h-40 w-full" />
         <Skeleton className="h-64 w-full" />
       </div>

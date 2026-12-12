@@ -198,7 +198,7 @@ function FocusPageInner() {
   if (loading) {
     return (
       <div className="space-y-4">
-        <Skeleton className="h-10 w-40" />
+        <PageHeader title="تمرکز" voiceClip="focus" />
         <Skeleton className="h-72 w-full" />
       </div>
     );
@@ -551,7 +551,14 @@ function FocusPageInner() {
 
 export default function FocusPage() {
   return (
-    <React.Suspense fallback={<Skeleton className="h-96 w-full" />}>
+    <React.Suspense
+      fallback={
+        <div className="space-y-4">
+          <PageHeader title="تمرکز" voiceClip="focus" />
+          <Skeleton className="h-96 w-full" />
+        </div>
+      }
+    >
       <FocusPageInner />
     </React.Suspense>
   );

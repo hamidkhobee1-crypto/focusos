@@ -46,7 +46,7 @@ interface DashboardData {
 function DashboardSkeleton() {
   return (
     <div className="space-y-4">
-      <Skeleton className="h-10 w-48" />
+      <PageHeader title="داشبورد" voiceClip="dashboard" />
       <div className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-3">
         {Array.from({ length: 6 }).map((_, i) => (
           <Card key={i}>
