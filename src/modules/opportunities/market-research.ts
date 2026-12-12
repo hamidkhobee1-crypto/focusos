@@ -13,6 +13,10 @@
  * - Freshness is computed ONLY from real signals (the provider's age field,
  *   or an explicit date found in the result text) and is always labeled with
  *   HOW it was determined (dateBasis). No signal → honestly UNKNOWN.
+ *   Wave #55: Persian sources are now first-class — Persian relative ages
+ *   («۳ روز پیش»، «امروز») and Jalali content dates (۱۴۰۳/۰۵/۱۲) parse through
+ *   a deterministic, independently-verified Jalali→Gregorian conversion;
+ *   impossible dates yield nothing, never a guess.
  * - Dedupe is deterministic: normalized URL first, then same-host + same
  *   title prefix; the first occurrence wins and keeps its intent.
  *
@@ -175,8 +179,133 @@ function isoOf(date: Date): string {
   return date.toISOString().slice(0, 10);
 }
 
-function classifyByDate(date: Date): ResearchFreshness {
-  const days = (Date.now() - date.getTime()) / 86_400_000;
+/* ----------------------- Persian freshness signals ----------------------- */
+
+/**
+ * Wave #55 — Persian (۰-۹) and Arabic-Indic (٠-٩) digits → ASCII. Persian
+ * sources write dates and ages natively in these digits; without this
+ * normalization an explicitly-written Persian date would be swallowed by
+ * the honest UNKNOWN. Normalization is a pure digit swap — nothing else
+ * in the text is touched.
+ */
+export function normalizePersianDigits(text: string): string {
+  return text
+    .replace(/[\u06F0-\u06F9]/g, (d) => String(d.charCodeAt(0) - 0x06f0))
+    .replace(/[\u0660-\u0669]/g, (d) => String(d.charCodeAt(0) - 0x0660));
+}
+
+/** Small closed word-number map — anything outside stays UNKNOWN (no arithmetic on words). */
+const PERSIAN_WORD_NUMBERS: Record<string, number> = {
+  "یک": 1,
+  "دو": 2,
+  "سه": 3,
+  "چهار": 4,
+  "پنج": 5,
+  "شش": 6,
+  "هفت": 7,
+  "هشت": 8,
+  "نه": 9,
+  "ده": 10,
+  "یازده": 11,
+  "دوازده": 12,
+  "پانزده": 15,
+  "بیست": 20,
+  "سی": 30,
+  "چهل": 40,
+  "پنجاه": 50,
+};
+
+const DAY_MS = 86_400_000;
+const PERSIAN_UNIT_MS: Record<string, number> = {
+  "روز": DAY_MS,
+  "هفته": 7 * DAY_MS,
+  "ماه": 30 * DAY_MS,
+  "سال": 365 * DAY_MS,
+};
+
+/**
+ * Wave #55 — Persian relative ages («۳ روز پیش»، «یک ماه پیش»، «قبل از ۲ سال»)،
+ * «امروز»/«دیروز». Same fixed-length months/years as the English relative
+ * parser (documented approximation). Only fully-formed phrases parse;
+ * anything else stays UNKNOWN — never a guess.
+ */
+function parsePersianRelativeAge(text: string, now: Date): { date: Date } | null {
+  const t = normalizePersianDigits(text);
+  if (/^\s*امروز\s*$/.test(t)) return { date: now };
+  if (/^\s*دیروز\s*$/.test(t)) return { date: new Date(now.getTime() - DAY_MS) };
+  const words = Object.keys(PERSIAN_WORD_NUMBERS).join("|");
+  const rel = new RegExp(
+    `(?:قبل از\\s*)?(\\d+|${words})[\\s\\u200C]*(روز|هفته|ماه|سال)[\\u0654]?(?:\\u200C?ها)?[\\s\\u200C]*(?:پیش|قبل)`
+  ).exec(t);
+  if (!rel) return null;
+  const numRaw = rel[1] ?? "";
+  const n = /^\d+$/.test(numRaw)
+    ? Number.parseInt(numRaw, 10)
+    : PERSIAN_WORD_NUMBERS[numRaw];
+  const unitMs = PERSIAN_UNIT_MS[rel[2] ?? ""];
+  if (!Number.isFinite(n) || n < 0 || unitMs === undefined) return null;
+  return { date: new Date(now.getTime() - n * unitMs) };
+}
+
+/**
+ * Wave #55 — the 33-year-cycle Jalali→Gregorian conversion, exact over its
+ * honest domain 1178..1633. Impossible dates return null (1402/12/30 does
+ * not exist; 1403/12/30 does — the leap check is part of the validity,
+ * never silently "corrected"). Anchor pairs unit-tested against an
+ * independent reference implementation.
+ */
+export function isJalaliLeap(jy: number): boolean {
+  const r = jy % 33;
+  return r === 1 || r === 5 || r === 9 || r === 13 || r === 17 || r === 22 || r === 26 || r === 30;
+}
+
+export function jalaliToGregorian(
+  jy: number,
+  jm: number,
+  jd: number
+): { gy: number; gm: number; gd: number } | null {
+  if (!Number.isInteger(jy) || !Number.isInteger(jm) || !Number.isInteger(jd)) return null;
+  if (jy < 1178 || jy > 1633) return null;
+  if (jm < 1 || jm > 12 || jd < 1) return null;
+  if (jm <= 6 && jd > 31) return null;
+  if (jm >= 7 && jm <= 11 && jd > 30) return null;
+  if (jm === 12 && jd > (isJalaliLeap(jy) ? 30 : 29)) return null;
+  const shifted = jy + 1595;
+  let days =
+    -355668 +
+    365 * shifted +
+    Math.floor(shifted / 33) * 8 +
+    Math.floor(((shifted % 33) + 3) / 4) +
+    jd +
+    (jm < 7 ? (jm - 1) * 31 : (jm - 7) * 30 + 186);
+  let gy = 400 * Math.floor(days / 146097);
+  days %= 146097;
+  if (days > 36524) {
+    days -= 1;
+    gy += 100 * Math.floor(days / 36524);
+    days %= 36524;
+    if (days >= 365) days += 1;
+  }
+  gy += 4 * Math.floor(days / 1461);
+  days %= 1461;
+  if (days > 365) {
+    gy += Math.floor((days - 1) / 365);
+    days = (days - 1) % 365;
+  }
+  let gd = days + 1;
+  const gregLeap = (gy % 4 === 0 && gy % 100 !== 0) || gy % 400 === 0;
+  const monthDays = [31, gregLeap ? 29 : 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
+  let gm = 1;
+  while (gm <= 12 && gd > (monthDays[gm - 1] ?? 31)) {
+    gd -= monthDays[gm - 1] ?? 31;
+    gm += 1;
+  }
+  if (gm > 12) return null; // defensive — unreachable for valid Jalali input
+  return { gy, gm, gd };
+}
+
+function classifyByDate(date: Date, now: Date): ResearchFreshness {
+  const days = (now.getTime() - date.getTime()) / 86_400_000;
   if (days < 0) return "UNKNOWN"; // future date = malformed, not "fresh"
   if (days < FRESH_DAYS) return "FRESH";
   if (days < STALE_DAYS) return "AGING";
@@ -184,9 +313,10 @@ function classifyByDate(date: Date): ResearchFreshness {
 }
 
 /**
- * Parse the provider's own age signal: ISO datetimes and the common English
- * relative forms ("3 days ago", "2 months ago", "1 year ago"). Anything else
- * is NOT parsed — an unparseable age stays UNKNOWN instead of a guess.
+ * Parse the provider's own age signal: ISO datetimes, the common English
+ * relative forms ("3 days ago", "2 months ago", "1 year ago") and — wave
+ * #55 — Persian relative forms («۳ روز پیش»، «یک ماه پیش»، «امروز»). Anything
+ * else is NOT parsed — an unparseable age stays UNKNOWN instead of a guess.
  */
 export function parseProviderAge(
   age: string,
@@ -212,21 +342,45 @@ export function parseProviderAge(
       return { date: new Date(now.getTime() - ms), basis: "provider_age" };
     }
   }
+  const persian = parsePersianRelativeAge(text, now);
+  if (persian) return { date: persian.date, basis: "provider_age" };
   return null;
 }
 
-/** An explicit date WRITTEN in the result text (content date, not publish date). */
+/**
+ * An explicit date WRITTEN in the result text (content date, not publish
+ * date): Gregorian (2025/03/10) and — wave #55 — Jalali (۱۴۰۳/۰۵/۱۲،
+ * 1403-5-12) with Persian or Latin digits. The Jalali conversion is exact
+ * and an impossible Jalali date (۱۴۰۲/۱۲/۳۰) yields NO date — never a guess.
+ */
 function parseContentDate(text: string): Date | null {
-  const m = text.match(/\b(20\d{2})[-/](0[1-9]|1[0-2])[-/](0[1-9]|[12]\d|3[01])\b/);
-  if (!m) return null;
-  const date = new Date(`${m[1]}-${m[2]}-${m[3]}T00:00:00Z`);
-  return Number.isFinite(date.getTime()) ? date : null;
+  const normalized = normalizePersianDigits(text);
+  const m = normalized.match(/\b(20\d{2})[-/](0[1-9]|1[0-2])[-/](0[1-9]|[12]\d|3[01])\b/);
+  if (m) {
+    const date = new Date(`${m[1]}-${m[2]}-${m[3]}T00:00:00Z`);
+    return Number.isFinite(date.getTime()) ? date : null;
+  }
+  const j = normalized.match(/\b(1[3-5]\d{2})([-/.])(0?[1-9]|1[0-2])\2(0?[1-9]|[12]\d|3[01])\b/);
+  if (j) {
+    const conv = jalaliToGregorian(
+      Number.parseInt(j[1] ?? "", 10),
+      Number.parseInt(j[3] ?? "", 10),
+      Number.parseInt(j[4] ?? "", 10)
+    );
+    if (!conv) return null;
+    const pad = (n: number) => String(n).padStart(2, "0");
+    const date = new Date(`${conv.gy}-${pad(conv.gm)}-${pad(conv.gd)}T00:00:00Z`);
+    return Number.isFinite(date.getTime()) ? date : null;
+  }
+  return null;
 }
 
 /**
  * Freshness from real signals only, always labeled with its basis:
- * 1. the provider's age field (provider_age — the closest thing to publish date),
- * 2. an explicit date inside the title/snippet (content_date — what the page says),
+ * 1. the provider's age field (provider_age — the closest thing to publish date;
+ *    ISO, English or — wave #55 — Persian relative forms),
+ * 2. an explicit date inside the title/snippet (content_date — what the page says;
+ *    Gregorian or — wave #55 — Jalali),
  * 3. otherwise UNKNOWN (never guessed).
  */
 export function classifyFreshness(
@@ -237,7 +391,7 @@ export function classifyFreshness(
   if (age) {
     const parsed = parseProviderAge(age, now);
     if (parsed) {
-      hit.freshness = classifyByDate(parsed.date);
+      hit.freshness = classifyByDate(parsed.date, now);
       hit.dateBasis = parsed.basis;
       hit.publishedAt = isoOf(parsed.date);
       return;
@@ -245,7 +399,7 @@ export function classifyFreshness(
   }
   const content = parseContentDate(`${hit.title} ${hit.snippet}`);
   if (content) {
-    hit.freshness = classifyByDate(content);
+    hit.freshness = classifyByDate(content, now);
     hit.dateBasis = "content_date";
     hit.publishedAt = isoOf(content);
     return;

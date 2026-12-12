@@ -15,6 +15,9 @@ import {
   buildResearchQueries,
   classifyFreshness,
   dedupeResearchHits,
+  isJalaliLeap,
+  jalaliToGregorian,
+  normalizePersianDigits,
   normalizeUrlKey,
   parseProviderAge,
   runMarketResearch,
@@ -272,5 +275,209 @@ describe("vocabulary contract", () => {
     expect(RESEARCH_FRESHNESSES).toEqual(["FRESH", "AGING", "STALE", "UNKNOWN"]);
     for (const i of RESEARCH_INTENTS) expect(RESEARCH_INTENT_LABELS[i].length).toBeGreaterThan(1);
     for (const f of RESEARCH_FRESHNESSES) expect(RESEARCH_FRESHNESS_LABELS[f].length).toBeGreaterThan(1);
+  });
+});
+
+describe("wave #55 — Persian digit normalization", () => {
+  it("maps Persian ۰-۹ and Arabic-Indic ٠-٩ to ASCII digits", () => {
+    expect(normalizePersianDigits("۱۴۰۳/۰۵/۱۲")).toBe("1403/05/12");
+    expect(normalizePersianDigits("٠٣ روز")).toBe("03 روز");
+    expect(normalizePersianDigits("متن 2026 بدون تغییر")).toBe("متن 2026 بدون تغییر");
+    expect(normalizePersianDigits("")).toBe("");
+  });
+});
+
+describe("wave #55 — Jalali→Gregorian conversion (deterministic, independently verified)", () => {
+  it("converts exactly on 15 anchor pairs verified against jdatetime", () => {
+    const anchors: Array<[[number, number, number], [number, number, number]]> = [
+      [[1403, 1, 1], [2024, 3, 20]],
+      [[1404, 1, 1], [2025, 3, 21]],
+      [[1402, 1, 1], [2023, 3, 21]],
+      [[1403, 12, 30], [2025, 3, 20]], // 1403 is a leap year — Esfand 30 exists
+      [[1402, 12, 29], [2024, 3, 19]],
+      [[1400, 1, 1], [2021, 3, 21]],
+      [[1403, 10, 11], [2024, 12, 31]],
+      [[1450, 1, 1], [2071, 3, 21]],
+      [[1350, 7, 15], [1971, 10, 7]],
+      [[1420, 5, 20], [2041, 8, 10]],
+      [[1405, 1, 15], [2026, 4, 4]],
+      [[1405, 3, 10], [2026, 5, 31]],
+      [[1405, 12, 20], [2027, 3, 11]],
+      [[1404, 7, 1], [2025, 9, 23]],
+      [[1403, 5, 12], [2024, 8, 2]],
+    ];
+    for (const [[jy, jm, jd], [gy, gm, gd]] of anchors) {
+      expect(jalaliToGregorian(jy, jm, jd)).toEqual({ gy, gm, gd });
+    }
+  });
+
+  it("knows its leap years (33-year cycle)", () => {
+    for (const leap of [1387, 1391, 1395, 1399, 1403, 1408]) expect(isJalaliLeap(leap)).toBe(true);
+    for (const common of [1386, 1394, 1398, 1402, 1404]) expect(isJalaliLeap(common)).toBe(false);
+  });
+
+  it("rejects impossible Jalali dates instead of correcting them", () => {
+    expect(jalaliToGregorian(1402, 12, 30)).toBeNull(); // 1402 is common — no Esfand 30
+    expect(jalaliToGregorian(1403, 13, 1)).toBeNull(); // month 13
+    expect(jalaliToGregorian(1403, 0, 10)).toBeNull(); // month 0
+    expect(jalaliToGregorian(1403, 1, 0)).toBeNull(); // day 0
+    expect(jalaliToGregorian(1403, 6, 32)).toBeNull(); // spring months cap at 31
+    expect(jalaliToGregorian(1403, 7, 31)).toBeNull(); // autumn months cap at 30
+    expect(jalaliToGregorian(1403, 12, 31)).toBeNull(); // even a leap year caps at 30
+    expect(jalaliToGregorian(1177, 1, 1)).toBeNull(); // below the honest domain
+    expect(jalaliToGregorian(1634, 1, 1)).toBeNull(); // above the honest domain
+  });
+
+  it("rejects non-integer input", () => {
+    expect(jalaliToGregorian(1403.5, 1, 1)).toBeNull();
+    expect(jalaliToGregorian(1403, 1, Number.NaN)).toBeNull();
+  });
+});
+
+describe("wave #55 — Persian relative ages on the provider signal", () => {
+  const base = (): ResearchHit => ({
+    title: "نتیجهٔ واقعی جست‌وجو",
+    url: "https://example.com/post",
+    snippet: "خلاصهٔ نتیجه",
+    domain: "example.com",
+    intent: "competitors",
+    freshness: "UNKNOWN",
+  });
+
+  it("parses «۳ روز پیش» as FRESH with the provider_age basis", () => {
+    const hit = base();
+    classifyFreshness(hit, "۳ روز پیش", NOW);
+    expect(hit.freshness).toBe("FRESH");
+    expect(hit.dateBasis).toBe("provider_age");
+    expect(hit.publishedAt).toBe("2026-12-08");
+  });
+
+  it("parses Persian word numbers and the «قبل از» variant", () => {
+    const hitMonth = base();
+    classifyFreshness(hitMonth, "یک ماه پیش", NOW);
+    expect(hitMonth.freshness).toBe("FRESH");
+    expect(hitMonth.publishedAt).toBe("2026-11-11");
+    const hitEight = base();
+    classifyFreshness(hitEight, "۸ ماه پیش", NOW);
+    expect(hitEight.freshness).toBe("AGING");
+    const hitBefore = base();
+    classifyFreshness(hitBefore, "قبل از ۲ سال پیش", NOW);
+    expect(hitBefore.freshness).toBe("STALE");
+    const hitGhabl = base();
+    classifyFreshness(hitGhabl, "۲ سال قبل", NOW);
+    expect(hitGhabl.freshness).toBe("STALE");
+  });
+
+  it("parses «امروز» and «دیروز» as explicit one-day signals", () => {
+    const today = base();
+    classifyFreshness(today, "امروز", NOW);
+    expect(today.freshness).toBe("FRESH");
+    expect(today.publishedAt).toBe("2026-12-11");
+    const yesterday = base();
+    classifyFreshness(yesterday, "دیروز", NOW);
+    expect(yesterday.freshness).toBe("FRESH");
+    expect(yesterday.publishedAt).toBe("2026-12-10");
+  });
+
+  it("keeps vague Persian phrases UNKNOWN — only fully-formed ages parse", () => {
+    for (const vague of ["خیلی وقت پیش", "چند وقت پیشتر", "سال‌ها پیش", "به‌روزرسانی شد"]) {
+      expect(parseProviderAge(vague, NOW)).toBeNull();
+      const hit = base();
+      classifyFreshness(hit, vague, NOW);
+      expect(hit.freshness).toBe("UNKNOWN");
+      expect(hit.dateBasis).toBeUndefined();
+    }
+  });
+});
+
+describe("wave #55 — Jalali content dates inside the result text", () => {
+  const base = (): ResearchHit => ({
+    title: "نتیجهٔ واقعی جست‌وجو",
+    url: "https://example.com/post",
+    snippet: "خلاصهٔ نتیجه",
+    domain: "example.com",
+    intent: "competitors",
+    freshness: "UNKNOWN",
+  });
+
+  it("classifies «۱۴۰۳/۰۵/۱۲» (2024-08-02) as STALE with the content_date basis", () => {
+    const hit = { ...base(), snippet: "گزارش بازار در تاریخ ۱۴۰۳/۰۵/۱۲ منتشر شد" };
+    classifyFreshness(hit, undefined, NOW);
+    expect(hit.freshness).toBe("STALE");
+    expect(hit.dateBasis).toBe("content_date");
+    expect(hit.publishedAt).toBe("2024-08-02");
+  });
+
+  it("classifies a recent Jalali date with Latin digits and single-digit month", () => {
+    const hit = { ...base(), snippet: "گزارش 1405/1/15 به‌روزرسانی شد" }; // → 2026-04-04
+    classifyFreshness(hit, undefined, NOW);
+    expect(hit.freshness).toBe("AGING");
+    expect(hit.dateBasis).toBe("content_date");
+    expect(hit.publishedAt).toBe("2026-04-04");
+  });
+
+  it("treats a future Jalali date as malformed — UNKNOWN freshness, explicit date still shown", () => {
+    const hit = { ...base(), snippet: "پیش‌بینی بازار تا ۱۴۰۵/۱۲/۲۰" }; // → 2027-03-11
+    classifyFreshness(hit, undefined, NOW);
+    expect(hit.freshness).toBe("UNKNOWN");
+    expect(hit.dateBasis).toBe("content_date");
+    expect(hit.publishedAt).toBe("2027-03-11");
+  });
+
+  it("never converts an impossible Jalali date in text — stays UNKNOWN with no date", () => {
+    const hit = { ...base(), snippet: "تاریخ گزارش ۱۴۰۲/۱۲/۳۰ (روز ناموجود)" };
+    classifyFreshness(hit, undefined, NOW);
+    expect(hit.freshness).toBe("UNKNOWN");
+    expect(hit.dateBasis).toBeUndefined();
+    expect(hit.publishedAt).toBeUndefined();
+  });
+
+  it("prefers the provider's age over a content date, and Gregorian over Jalali when both are written", () => {
+    const provider = base();
+    classifyFreshness(provider, "2 weeks ago", NOW);
+    expect(provider.dateBasis).toBe("provider_age");
+    const both = { ...base(), snippet: "گزارش 2025/03/10 و تاریخ ۱۴۰۳/۰۵/۱۲" };
+    classifyFreshness(both, undefined, NOW);
+    expect(both.publishedAt).toBe("2025-03-10"); // deterministic first-match order
+  });
+});
+
+describe("wave #55 — end-to-end: a Persian-speaking provider produces fresh, dated hits", () => {
+  it("runs market research where every hit carries a Persian relative age", async () => {
+    const seen = new Map<string, number>();
+    const fetchImpl = (async (input: string | URL | Request) => {
+      const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
+      const q = decodeURIComponent(new URL(url).searchParams.get("q") ?? "");
+      if (!seen.has(q)) seen.set(q, seen.size);
+      const i = seen.get(q) ?? 0;
+      return new Response(
+        JSON.stringify({
+          web: {
+            results: [
+              {
+                title: `نتیجهٔ فارسی ${i}`,
+                url: `https://example.com/fa/${i}`,
+                description: "تحلیل بازار",
+                age: "۳ روز پیش",
+              },
+            ],
+          },
+        }),
+        { status: 200, headers: { "content-type": "application/json" } }
+      );
+    }) as typeof fetch;
+    const outcome = await runMarketResearch(
+      idea,
+      { SEARCH_API_BASE: "https://api.example.test", SEARCH_API_KEY: "k" },
+      fetchImpl,
+      NOW
+    );
+    expect(outcome.status).toBe("ok");
+    if (outcome.status !== "ok") return;
+    expect(outcome.stats.rawHits).toBe(8);
+    expect(outcome.stats.byFreshness.FRESH).toBe(8);
+    expect(outcome.stats.byFreshness.UNKNOWN).toBe(0);
+    expect(outcome.hits.every((h) => h.freshness === "FRESH" && h.dateBasis === "provider_age")).toBe(true);
+    expect(outcome.hits.every((h) => h.publishedAt === "2026-12-08")).toBe(true);
   });
 });

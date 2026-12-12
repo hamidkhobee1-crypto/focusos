@@ -77,12 +77,22 @@ visit_page() { # $1=path $2=short-name
   })()")
   local errs
   errs=$(agent-browser errors 2>/dev/null | tail -1)
-  local errcount="?"
-  [ -n "$errs" ] && errcount=$(echo "$errs" | python3 -c 'import sys,json
+  # Observed agent-browser contract (wave #55 note): EMPTY output = the
+  # browser recorded no console/page errors so far. Non-empty output must
+  # parse as JSON (list → its length; object → its errors/count field).
+  # A "?" is reserved for unparseable output — never faked into a number.
+  local errcount="0"
+  if [ -n "$errs" ]; then
+    errcount=$(echo "$errs" | python3 -c 'import sys,json
 try:
     d=json.load(sys.stdin)
-    print(len(d) if isinstance(d,list) else d.get("count","?"))
+    if isinstance(d,list): print(len(d))
+    elif isinstance(d,dict):
+        e=d.get("errors", d.get("data"))
+        print(len(e) if isinstance(e,list) else d.get("count","?"))
+    else: print("?")
 except Exception: print("?")')
+  fi
   local verdict="ok"; local why=""
   local h1 cur badimg ox
   # eval returns a JSON-quoted STRING; double-decode (lesson from smoke-48)
