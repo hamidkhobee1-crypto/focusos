@@ -53,6 +53,19 @@ unhover() {
 cls()     { agent-browser eval "document.documentElement.className" 2>/dev/null | tail -1 | tr -d '"'; }
 ls_theme(){ agent-browser eval "localStorage.getItem('focusos.theme')" 2>/dev/null | tail -1 | tr -d '"'; }
 body_bg() { agent-browser eval "getComputedStyle(document.body).backgroundColor" 2>/dev/null | tail -1 | tr -d '"'; }
+# Production latency (intermittent Turso slowdowns, documented in #52) means
+# the settings page may still be hydrating when the smoke arrives. These
+# helpers POLL for a real condition up to N seconds — they wait for truth,
+# they never weaken the assertion itself.
+wait_fn() { # $1=js predicate  $2=seconds (default 15)
+  local deadline=$(( SECONDS + ${2:-15} ))
+  while [ $SECONDS -lt $deadline ]; do
+    [ "$(agent-browser eval "$1" 2>/dev/null | tail -1 | tr -d '"')" = "1" ] && return 0
+    sleep 1
+  done
+  return 1
+}
+server_theme() { curl -s -b /tmp/c53.txt --max-time 15 "$BASE/api/settings" 2>/dev/null | python3 -c 'import json,sys; d=json.load(sys.stdin); print(d.get("data",{}).get("settings",{}).get("theme","?"))' 2>/dev/null || echo "?"; }
 # Lesson (documented smoke-48/49): eval returns JSON-quoted STRINGS — every
 # string helper MUST strip the quotes or comparisons go red for honest behavior.
 
@@ -89,10 +102,12 @@ for T in 1 2 3 4 5; do
 done
 check M1b "browser login landed on /dashboard" "$LOGIN_OK"
 
-echo "== M2: settings picker at rest =="
+echo "== M2: settings picker at rest (poll for hydration) =="
 agent-browser open "$BASE/settings" > /dev/null 2>&1
 agent-browser wait --load networkidle > /dev/null 2>&1
-sleep 2.5
+# Poll until the 21 merged cards are actually in the DOM (Turso latency).
+wait_fn "document.querySelectorAll('[role=radio]').length === 21 ? 1 : 0" 25 || true
+sleep 1
 M2=$(agent-browser eval "(() => {
   const radios = [...document.querySelectorAll('[role=radio]')];
   const first = radios.length ? (radios[0].getAttribute('aria-label') || '') : '';
@@ -156,12 +171,26 @@ M6=1
 case "$CLS6" in *theme-of-dark*) : ;; *) M6=0 ;; esac
 [ "$LS6" = "OF_DARK" ] || M6=0
 [ "$CHK6" = "true" ] || M6=0
+# Server sync is best-effort by design (client applies instantly); under
+# Turso latency the PATCH may take a moment. Poll for the server to adopt
+# OF_DARK before reloading — if the server never adopts it, persistence is
+# honestly RED, not waited away.
+SRV_OK=0
+for T in $(seq 1 15); do
+  [ "$(server_theme)" = "OF_DARK" ] && { SRV_OK=1; break; }
+  sleep 1
+done
+echo "  · server adopted OF_DARK? -> $SRV_OK"
+[ "$SRV_OK" = "1" ] || M6=0
 agent-browser reload > /dev/null 2>&1
 agent-browser wait --load networkidle > /dev/null 2>&1
-sleep 2
+# After reload the settings page adopts the SERVER value; poll for the
+# committed dark palette instead of a fixed sleep.
+wait_fn "document.documentElement.className.includes('theme-of-dark') ? 1 : 0" 20 || true
+sleep 1
 [ "$(cls)" = "$CLS6" ] || M6=0
 [ "$(ls_theme)" = "OF_DARK" ] || M6=0
-check M6 "click is the only commit path: classes+localStorage+aria-checked+reload persistence" "$M6"
+check M6 "click is the only commit path: classes+localStorage+aria-checked+server adoption+reload persistence" "$M6"
 
 echo "== M7: redesigned sidebar structure =="
 M7=$(agent-browser eval "(() => {
