@@ -414,6 +414,7 @@ export const settingsUpdateSchema = z.object({
       "SEPIA",
       "MIDNIGHT",
       "AURORA",
+      "EMERALD_GOLD",
       "OF_LIGHT",
       "OF_CREAM",
       "OF_ROSE",

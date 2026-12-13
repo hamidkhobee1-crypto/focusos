@@ -27,6 +27,7 @@ describe("theme presets", () => {
       "SYSTEM",
       "LIGHT",
       "DARK",
+      "EMERALD_GOLD",
       "OCEAN",
       "FOREST",
       "SUNSET",
@@ -112,7 +113,7 @@ describe("theme presets", () => {
  * (a full carousel, not a light/dark toggle).
  */
 describe("merged picker order + header carousel (decision #48)", () => {
-  it("merges all 21 presets into one list with the OfficeFlow pack first", () => {
+  it("merges all 22 presets into one list with the OfficeFlow pack first", () => {
     expect(THEME_MERGED_PRESETS).toHaveLength(THEME_PRESETS.length);
     expect(new Set(THEME_MERGED_PRESETS.map((p) => p.value))).toEqual(
       new Set(THEME_PRESETS.map((p) => p.value))
@@ -126,9 +127,11 @@ describe("merged picker order + header carousel (decision #48)", () => {
   });
 
   it("header carousel steps through EVERY theme in merged order and wraps", () => {
-    expect(nextThemeInCycle("DARK")).toBe("OCEAN");
+    // Wave #60: EMERALD_GOLD sits right after DARK in the curated family.
+    expect(nextThemeInCycle("DARK")).toBe("EMERALD_GOLD");
+    expect(nextThemeInCycle("EMERALD_GOLD")).toBe("OCEAN");
     expect(nextThemeInCycle("OF_NEON")).toBe("SYSTEM");
-    // Full walk: 21 steps from OF_LIGHT visit every preset exactly once and
+    // Full walk: 22 steps from OF_LIGHT visit every preset exactly once and
     // return to the start — no theme is unreachable from the header button.
     const visited: ThemeValue[] = [];
     let cur: ThemeValue = "OF_LIGHT";
@@ -174,8 +177,8 @@ describe("officeflow pack (decision #42)", () => {
     expect(of.every((p) => p.family === "officeflow")).toBe(true);
     expect(of.filter((p) => p.kind === "light")).toHaveLength(5);
     expect(of.filter((p) => p.kind === "dark")).toHaveLength(7);
-    // The curated set is untouched: 9 presets, all focusos-family.
-    expect(presetsOfFamily("focusos")).toHaveLength(9);
+    // The curated set grew by one in wave #60: 10 presets, all focusos-family.
+    expect(presetsOfFamily("focusos")).toHaveLength(10);
     expect(THEME_FAMILY_ORDER).toEqual(["focusos", "officeflow"]);
     for (const f of THEME_FAMILY_ORDER) {
       expect(THEME_FAMILY_META[f].label.trim()).not.toBe("");
@@ -277,6 +280,7 @@ describe("theme boot script", () => {
       'DARK:["dark","theme-dark"]',
       'MIDNIGHT:["dark","theme-dark","theme-midnight"]',
       'AURORA:["dark","theme-dark","theme-aurora"]',
+      'EMERALD_GOLD:["dark","theme-dark","theme-emerald-gold"]',
       '?["dark","theme-dark"]:[]',
     ]) {
       expect(THEME_BOOT_SCRIPT).toContain(branch);
@@ -309,7 +313,7 @@ describe("theme-dark family class contract", () => {
     const kinds = ["success", "info", "warning", "error"];
     const props = ["bg", "border", "text"];
     const blocks = [":root", ...[...css.matchAll(/(\.dark,\s*\.theme-dark|\.theme-[\w-]+)\s*\{/g)].map((m) => m[1])];
-    expect(blocks).toHaveLength(20);
+    expect(blocks).toHaveLength(21);
     for (const block of blocks) {
       const escaped = block === ":root" ? ":root" : block.replace(".", "\\."); 
       const m = css.match(new RegExp(`${escaped}\\s*\\{([\\s\\S]*?)\\}`));

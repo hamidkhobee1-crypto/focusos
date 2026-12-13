@@ -34,6 +34,8 @@ export const THEME_VALUES = [
   "SYSTEM",
   "LIGHT",
   "DARK",
+  // Wave #60 — the «golden ecosystem» dashboard palette (owner template).
+  "EMERALD_GOLD",
   "OCEAN",
   "FOREST",
   "SUNSET",
@@ -103,6 +105,18 @@ export const THEME_PRESETS: readonly ThemePreset[] = [
     family: "focusos",
     cssClass: null,
     swatch: ["#171C1B", "#7FA893", "#D0A877"],
+  },
+  {
+    // Wave #60 (owner request — «چرا شبیه این قالب نشود»): the dashboard
+    // template's own look — deep green surfaces with GOLD as the primary
+    // action color. Contrast pre-validated by scripts/validate-golden-palette.mjs.
+    value: "EMERALD_GOLD",
+    label: "اکوسیستم زرین",
+    description: "سبز زمردی با طلایی — قالب داشبورد",
+    kind: "dark",
+    family: "focusos",
+    cssClass: "theme-emerald-gold",
+    swatch: ["#0B120E", "#E3B84B", "#1D4A36"],
   },
   {
     value: "OCEAN",
@@ -360,7 +374,7 @@ export const THEME_STORAGE_KEY = "focusos.theme";
  */
 export const THEME_BOOT_SCRIPT = `(function(){try{
 var t=localStorage.getItem("${THEME_STORAGE_KEY}")||"${DEFAULT_THEME}";
-var m={LIGHT:[],DARK:["dark","theme-dark"],OCEAN:["theme-ocean"],FOREST:["theme-forest"],SUNSET:["theme-sunset"],SEPIA:["theme-sepia"],MIDNIGHT:["dark","theme-dark","theme-midnight"],AURORA:["dark","theme-dark","theme-aurora"],OF_LIGHT:["theme-of-light"],OF_CREAM:["theme-of-cream"],OF_ROSE:["theme-of-rose"],OF_MINT:["theme-of-mint"],OF_SAND:["theme-of-sand"],OF_WARM:["dark","theme-dark","theme-of-warm"],OF_DARK:["dark","theme-dark","theme-of-dark"],OF_NIGHT:["dark","theme-dark","theme-of-night"],OF_FOREST:["dark","theme-dark","theme-of-forest"],OF_OCEAN:["dark","theme-dark","theme-of-ocean"],OF_MOCHA:["dark","theme-dark","theme-of-mocha"],OF_NEON:["dark","theme-dark","theme-of-neon"]};
+var m={LIGHT:[],DARK:["dark","theme-dark"],OCEAN:["theme-ocean"],FOREST:["theme-forest"],SUNSET:["theme-sunset"],SEPIA:["theme-sepia"],MIDNIGHT:["dark","theme-dark","theme-midnight"],AURORA:["dark","theme-dark","theme-aurora"],EMERALD_GOLD:["dark","theme-dark","theme-emerald-gold"],OF_LIGHT:["theme-of-light"],OF_CREAM:["theme-of-cream"],OF_ROSE:["theme-of-rose"],OF_MINT:["theme-of-mint"],OF_SAND:["theme-of-sand"],OF_WARM:["dark","theme-dark","theme-of-warm"],OF_DARK:["dark","theme-dark","theme-of-dark"],OF_NIGHT:["dark","theme-dark","theme-of-night"],OF_FOREST:["dark","theme-dark","theme-of-forest"],OF_OCEAN:["dark","theme-dark","theme-of-ocean"],OF_MOCHA:["dark","theme-dark","theme-of-mocha"],OF_NEON:["dark","theme-dark","theme-of-neon"]};
 var c=m[t]||((window.matchMedia&&window.matchMedia("(prefers-color-scheme: dark)").matches)?["dark","theme-dark"]:[]);
 document.documentElement.className=c.join(" ");
 }catch(e){}})();`;

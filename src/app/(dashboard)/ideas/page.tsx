@@ -354,8 +354,23 @@ export default function IdeasPage() {
   // page statically renderable (no useSearchParams bailout).
   React.useEffect(() => {
     try {
-      const qParam = new URLSearchParams(window.location.search).get("q");
+      const params = new URLSearchParams(window.location.search);
+      const qParam = params.get("q");
       if (qParam?.trim()) setSearchInput(qParam.trim());
+      // Wave #60 — dashboard hand-off: /ideas?intake=<جمله> opens the Smart
+      // Intake dialog with the sentence prefilled. The user still presses
+      // «تولید هوشمند ایده» themselves — no AI call without explicit intent,
+      // and the review/confirm/save flow below stays the only save path.
+      const intakeParam = params.get("intake");
+      if (intakeParam && intakeParam.trim().length >= 10) {
+        setIntake(null);
+        setIntakeConfirmed(new Set());
+        setIntakeAnswers({});
+        setIntakeFieldTags({});
+        setIntakeSourceUrls({});
+        setIntakeOpen(true);
+        setIntakeSentence(intakeParam.trim());
+      }
     } catch {
       // URL parsing unavailable — ignore.
     }

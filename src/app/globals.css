@@ -434,6 +434,59 @@
   --notice-error-text: #EBA294;
 }
 
+/* اکوسیستم زرین (emerald-gold, dark) → EMERALD_GOLD — wave #60.
+   The «golden ecosystem» palette from the owner's dashboard template:
+   deep green surfaces, GOLD as the primary action color, deep emerald as
+   the accent. Contrast contract validated by scripts/validate-golden-palette.mjs
+   and locked in tests/unit/palette-contrast.test.ts. */
+.theme-emerald-gold {
+  color-scheme: dark;
+  --background: #0B120E;
+  --foreground: #EDE9DD;
+  --card: #12201A;
+  --card-foreground: #EDE9DD;
+  --popover: #12201A;
+  --popover-foreground: #EDE9DD;
+  --primary: #E3B84B;
+  --primary-foreground: #241A05;
+  --secondary: #1B3327;
+  --secondary-foreground: #C9E3D2;
+  --muted: #16261E;
+  --muted-foreground: #A3B3A6;
+  --accent: #1D4A36;
+  --accent-foreground: #D8F0E3;
+  --destructive: #E58A80;
+  --destructive-foreground: #2A0F0B;
+  --border: #244033;
+  --input: #244033;
+  --ring: #E3B84B;
+  --chart-1: #E3B84B;
+  --chart-2: #4FAE85;
+  --chart-3: #C98A2D;
+  --chart-4: #8FBF6F;
+  --chart-5: #EDE9DD;
+  --sidebar: #0E1A13;
+  --sidebar-foreground: #EDE9DD;
+  --sidebar-primary: #E3B84B;
+  --sidebar-primary-foreground: #241A05;
+  --sidebar-accent: #1B3327;
+  --sidebar-accent-foreground: #C9E3D2;
+  --sidebar-border: #244033;
+  --sidebar-ring: #E3B84B;
+  --notice-success-bg: #14301F;
+  --notice-success-border: #2F7A52;
+  --notice-success-text: #7FD6A4;
+  --notice-info-bg: #10303A;
+  --notice-info-border: #2E7A8F;
+  --notice-info-text: #6FC4DE;
+  --notice-warning-bg: #332605;
+  --notice-warning-border: #A98F08;
+  --notice-warning-text: #EFC75E;
+  --notice-error-bg: #3A150F;
+  --notice-error-border: #AC3A32;
+  --notice-error-text: #F0A49A;
+}
+
 /* ---------- OfficeFlow theme pack (decision #42) ---------- */
 /* 12 palettes generated from the uploaded ThemeKit pack
    (scripts/gen-officeflow-palettes.py): 5 light + 7 dark, mapped onto the
@@ -1096,6 +1149,30 @@
   );
   background-size: 200% 100%;
   animation: focusos-shimmer 1.6s ease-in-out infinite;
+}
+
+/* Wave #60 — the «golden ecosystem» hero: layered emerald→gold glow built
+   ONLY from palette tokens (no hard-coded hex), so every theme renders a
+   professional hero — in اکوسیستم زرین it becomes exactly the owner's
+   template look (deep green card, gold glow on the start edge). */
+@utility focusos-hero {
+  background:
+    radial-gradient(
+      90% 130% at 85% 10%,
+      color-mix(in oklab, var(--accent) 30%, transparent) 0%,
+      transparent 55%
+    ),
+    radial-gradient(
+      80% 120% at 10% 100%,
+      color-mix(in oklab, var(--primary) 18%, transparent) 0%,
+      transparent 60%
+    ),
+    linear-gradient(
+      160deg,
+      color-mix(in oklab, var(--card) 88%, var(--primary) 12%) 0%,
+      var(--card) 70%
+    );
+  border: 1px solid color-mix(in oklab, var(--primary) 32%, var(--border));
 }
 
 /* Respect the OS reduce-motion setting — animations become instant fades. */
