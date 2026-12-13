@@ -43,6 +43,37 @@ command -v agent-browser >/dev/null 2>&1 || { echo "✗ agent-browser CLI missin
 ok()   { PASS_COUNT=$((PASS_COUNT+1)); echo "  ✓ $1"; }
 bad()  { FAIL_COUNT=$((FAIL_COUNT+1)); echo "  ✗ $1"; }
 
+
+# Honest polling (the #53/#57 pattern): production hydration + the documented
+# Turso latency window mean the dashboard legitimately renders LATE — poll
+# for the truth instead of sleeping a fixed guess. Criteria never weakened.
+waitfor() { # $1 = name, $2 = JS expression returning YES/NO, $3 = max seconds
+  local NAME="$1" EXPR="$2" MAX="${3:-25}" GOT="NO"
+  for T in $(seq 1 "$MAX"); do
+    GOT="$(agent-browser eval "$EXPR" 2>/dev/null | tail -1 | tr -d '"')"
+    [ "$GOT" = "YES" ] && return 0
+    sleep 1
+  done
+  return 1
+}
+
+# Open the dashboard and wait for REAL hydration (cards OR assistant present).
+# Production Turso latency windows can fail the first data fetch — the page
+# honestly lands in its error state; a reload is the documented remedy
+open_dashboard() {
+  for ATTEMPT in 1 2 3; do
+    agent-browser open "$BASE/dashboard" >/dev/null 2>&1
+    agent-browser wait --load networkidle >/dev/null 2>&1
+    GOT="NO"
+    for T in $(seq 1 20); do
+      GOT="$(agent-browser eval "document.querySelector('#idea-assistant textarea')||document.querySelector('#main-content a')?'YES':'NO'" 2>/dev/null | tail -1 | tr -d '"')"
+      [ "$GOT" = "YES" ] && return 0
+      sleep 1
+    done
+    agent-browser reload >/dev/null 2>&1 || true
+  done
+  return 1
+}
 if [ "$SKIP_SERVER" != "1" ]; then
   echo "== S60: fresh local DB + migrate deploy =="
   rm -f "$DB_PATH" "$DB_PATH-journal" "$DB_PATH-wal" "$DB_PATH-shm"
@@ -105,16 +136,18 @@ agent-browser wait --load networkidle >/dev/null 2>&1; sleep 2.5
 PRESET_TEXT="$(agent-browser eval "document.body.textContent.includes('اکوسیستم زرین')?'YES':'NO'" 2>/dev/null | tail -1 | tr -d '\"')"
 [ "$PRESET_TEXT" = "YES" ] && ok "M0 «اکوسیستم زرین» present in the picker" || bad "M0 preset label missing"
 
-agent-browser open "$BASE/dashboard" >/dev/null 2>&1
-agent-browser wait --load networkidle >/dev/null 2>&1; sleep 2
+open_dashboard || true
+sleep 1
 
 echo "== M1/M2: golden hero + palette applied =="
 H2="$(agent-browser eval "document.querySelector('.focusos-hero h2')?.textContent?.trim()||'MISSING'" 2>/dev/null | tail -1 | tr -d '\"')"
 case "$H2" in *"اکوسیستم درآمدزا تبدیل کن"*) ok "M1 hero headline renders";; *) bad "M1 hero headline — got: $H2";; esac
+waitfor "M2 golden class" "document.documentElement.className.includes('theme-emerald-gold')?'YES':'NO'" 20 || true
 CLS="$(agent-browser eval "document.documentElement.className" 2>/dev/null | tail -1)"
 case "$CLS" in *theme-emerald-gold*) ok "M2 palette applied: $CLS";; *) bad "M2 palette — html class: $CLS";; esac
 
 echo "== M3/M4: smart assistant chips + honest 10-char gate =="
+waitfor "assistant hydration" "document.querySelector('#idea-assistant textarea')?'YES':'NO'" 30 || { bad "M3 assistant never hydrated in 30s"; }
 CHIPS="$(agent-browser eval "document.querySelectorAll('#idea-assistant button[type=button]').length" 2>/dev/null | tail -1 | tr -d '\"')"
 [ "$CHIPS" = "4" ] && ok "M3 4 starter chips render" || bad "M3 chips=$CHIPS"
 GEN_DISABLED_BEFORE="$(agent-browser eval "(() => { const btns=[...document.querySelectorAll('#idea-assistant button')]; const gen=btns.find(b=>b.textContent.includes('تولید هوشمند ایده')); return gen?String(gen.disabled):'NOBTN'; })()" 2>/dev/null | tail -1 | tr -d '\"')"
@@ -130,6 +163,7 @@ echo "== M5: intake honesty ($MODE mode) =="
 agent-browser find role button click --name "تولید هوشمند ایده" >/dev/null 2>&1
 sleep 4
 if [ "$MODE" = "prod" ]; then
+waitfor "M5 proposal preview" "document.body.textContent.includes('\u067e\u06cc\u0634\u0646\u0647\u0627\u062f \u0627\u0633\u062a\u062e\u0631\u0627\u062c\u200c\u0634\u062f\u0647 \u2014 \u0630\u062e\u06cc\u0631\u0647\u200c\u0646\u0634\u062f\u0647')?'YES':'NO'" 45 || true
   PREVIEW="$(agent-browser eval "document.body.textContent.includes('پیشنهاد استخراج‌شده — ذخیره‌نشده')?'YES':'NO'" 2>/dev/null | tail -1 | tr -d '\"')"
   [ "$PREVIEW" = "YES" ] && ok "M5 real AI proposal preview (ذخیره‌نشده badge)" || bad "M5 preview missing on prod AI"
   NOSAVE="$(agent-browser eval "/api\\/ideas(?!\\/intake)/.test(document.documentElement.outerHTML)?'LEAK':'CLEAN'" 2>/dev/null | tail -1 | tr -d '\"')"
@@ -181,9 +215,11 @@ PERSIST=$(curl -s -b /tmp/s60.txt "$BASE/api/settings" | node -e "let d='';proce
 
 echo "== M9: responsive ladder at 390px =="
 agent-browser set viewport 390 844 >/dev/null 2>&1
-agent-browser open "$BASE/dashboard" >/dev/null 2>&1
-agent-browser wait --load networkidle >/dev/null 2>&1; sleep 2
-GRID_COLS="$(agent-browser eval "(() => { const card=[...document.querySelectorAll('#main-content a[href=\"/planner\"]')].find(a=>a.className.includes('group')); if(!card) return 'NOCARD'; const parent=card.parentElement; return getComputedStyle(parent).gridTemplateColumns.split(' ').length; })()" 2>/dev/null | tail -1 | tr -d '\"')"
+open_dashboard || true
+sleep 1
+waitfor "M9 quick-card hydration" "[...document.querySelectorAll('#main-content a')].find(x=>x.getAttribute('h' + 'ref')==='/planner')?'YES':'NO'" 30 || true
+sleep 1
+GRID_COLS="$(agent-browser eval "(() => { const card=[...document.querySelectorAll('#main-content a')].find(x=>x.getAttribute('h'+'ref')==='/planner' && x.className.includes('group')); if(!card) return 'NOCARD'; const parent=card.parentElement; return getComputedStyle(parent).gridTemplateColumns.split(' ').length; })()" 2>/dev/null | tail -1 | tr -d '"')"
 [ "$GRID_COLS" = "1" ] && ok "M9 quick-card grid collapses to 1 column on mobile" || bad "M9 mobile grid columns=$GRID_COLS"
 OVERFLOW="$(agent-browser eval "document.documentElement.scrollWidth<=window.innerWidth+2?'NO':'YES'" 2>/dev/null | tail -1 | tr -d '\"')"
 [ "$OVERFLOW" = "NO" ] && ok "M9 no horizontal overflow at 390px" || bad "M9 horizontal overflow detected"
