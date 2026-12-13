@@ -19,7 +19,6 @@ import { api } from "@/components/shared/api-client";
 import type { Idea, Project, ProjectsListResponse } from "@/components/shared/api-types";
 import {
   COMMAND_PALETTE_EVENT,
-  GROUP_TONES,
   NAV_GROUPS,
 } from "@/components/shared/nav-groups";
 
@@ -194,7 +193,6 @@ export function CommandPalette() {
         {ideasShown.length > 0 || projects.length > 0 ? <CommandSeparator /> : null}
 
         {NAV_GROUPS.map((group) => {
-          const tone = GROUP_TONES[group.tone] ?? GROUP_TONES.primary;
           const items = group.items.filter((i) => !q || i.label.includes(q));
           if (items.length === 0) return null;
           return (
@@ -205,7 +203,6 @@ export function CommandPalette() {
                   <CommandItem key={item.href} value={item.label} onSelect={() => go(item.href)}>
                     <Icon className="size-4 shrink-0" aria-hidden="true" />
                     <span className="min-w-0 flex-1 truncate">{item.label}</span>
-                    <span className={`size-1.5 shrink-0 rounded-full ${tone.dot}`} aria-hidden="true" />
                   </CommandItem>
                 );
               })}

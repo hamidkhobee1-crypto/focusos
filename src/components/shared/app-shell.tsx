@@ -14,6 +14,7 @@ import {
   Moon,
   PanelRightClose,
   PanelRightOpen,
+  PenLine,
   Search,
   Sun,
   X,
@@ -37,7 +38,7 @@ import {
 } from "@/components/ui/sheet";
 import { cn } from "@/lib/utils";
 import { formatFa } from "@/components/shared/format";
-import { GROUP_TONES, MOBILE_PRIMARY, NAV_GROUPS } from "./nav-groups";
+import { MOBILE_PRIMARY, NAV_GROUPS } from "./nav-groups";
 import { CommandPalette, CommandPaletteTrigger } from "./command-palette";
 import { SettingsProvider, useSettings } from "./settings-context";
 import { AssistantWidget } from "./assistant-widget";
@@ -56,6 +57,18 @@ import { UserAvatar } from "./user-avatar";
  * page, lighter 1.9-stroke icons and tabular fa counts. Click targets ≥36px
  * and the same components serve the desktop rail, the compact rail and the
  * mobile sheet (one responsive contract, three presentations).
+ * Decision #61 (owner feedback — «رنگی نباشد ولی واکنشگرا و زیباتر باشد»):
+ * the menu goes FULLY monochrome — no per-group colors anywhere (the tone
+ * system is deleted from nav-groups). Hierarchy is typography + spacing:
+ * 14px menu labels on 40px rows (44px in compact), 11px letter-spaced group
+ * headers with hover feedback, an inverted neutral tile for the active item
+ * (bg-foreground → icon flips to background) + a soft neutral row tint and
+ * a logical-start bar. Reactive by construction: every row/chevron carries
+ * hover transitions, press scale (active:scale) and visible focus rings.
+ * The creator attribution moves to the VERY BOTTOM (below the user card) as
+ * a readable signature card — «سازنده: Dr.Hamid» at 12px bold, never a lost
+ * mid-sidebar 10px whisper. The mobile sheet drops the duplicate radix close
+ * button that used to overlap the brand block.
  */
 
 const SIDEBAR_STORAGE_KEY = "focusos.sidebar";
@@ -132,9 +145,8 @@ function NavList({ compact, onNavigate }: { compact: boolean; onNavigate?: () =>
   const isOpen = (key: string) => (openGroups ? (openGroups[key] ?? false) : true);
 
   return (
-    <nav aria-label="ناوبری اصلی" className="flex-1 overflow-y-auto overscroll-contain px-2 py-2">
+    <nav aria-label="ناوبری اصلی" className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-2 py-2">
       {NAV_GROUPS.map((group, gi) => {
-        const tone = GROUP_TONES[group.tone] ?? GROUP_TONES.primary;
         const open = compact ? true : isOpen(group.key);
         return (
           <div key={group.key} className={cn(gi > 0 && "mt-1.5 border-t border-sidebar-border/60 pt-2.5")}>
@@ -144,7 +156,7 @@ function NavList({ compact, onNavigate }: { compact: boolean; onNavigate?: () =>
                 title={group.label}
                 aria-label={group.label}
               >
-                <span className={cn("size-1.5 rounded-full opacity-80", tone.dot)} aria-hidden="true" />
+                <span className="size-1.5 rounded-full bg-foreground/30" aria-hidden="true" />
               </p>
             ) : (
               <button
@@ -152,14 +164,13 @@ function NavList({ compact, onNavigate }: { compact: boolean; onNavigate?: () =>
                 onClick={() => toggleGroup(group.key)}
                 aria-expanded={open}
                 aria-controls={`${instanceId}-nav-group-${group.key}`}
-                className="group/g mb-1 flex w-full items-center gap-2 rounded-md px-2.5 py-1.5 transition-colors hover:bg-sidebar-accent/60 focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:outline-none"
+                className="group/g mb-1 flex w-full items-center gap-2 rounded-md px-2.5 py-1.5 transition-colors duration-150 hover:bg-foreground/[0.04] focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:outline-none"
               >
-                <span className={cn("size-1.5 shrink-0 rounded-full opacity-90", tone.dot)} aria-hidden="true" />
-                <span className="flex-1 truncate text-start text-[10px] font-semibold uppercase tracking-widest text-muted-foreground">
+                <span className="flex-1 truncate text-start text-[11px] font-semibold tracking-wide text-muted-foreground transition-colors duration-150 group-hover/g:text-foreground">
                   {group.label}
                 </span>
                 <span
-                  className="shrink-0 text-[10px] font-medium tabular-nums text-muted-foreground/60"
+                  className="shrink-0 text-[10px] font-medium tabular-nums text-muted-foreground/70"
                   aria-hidden="true"
                 >
                   {formatFa(group.items.length)}
@@ -189,20 +200,20 @@ function NavList({ compact, onNavigate }: { compact: boolean; onNavigate?: () =>
                     onClick={onNavigate}
                     aria-current={active ? "page" : undefined}
                     className={cn(
-                      "group relative flex h-9 items-center gap-2.5 rounded-lg px-1.5 text-[13px] font-medium transition-colors duration-150",
-                      compact && "h-10 justify-center px-0",
+                      "group relative flex h-10 items-center gap-2.5 rounded-lg px-2 text-sm font-medium transition-all duration-150 active:scale-[0.99] focus-visible:ring-2 focus-visible:ring-ring/40 focus-visible:outline-none",
+                      compact && "h-11 justify-center px-0",
                       active
-                        ? "bg-primary/10 font-semibold text-primary"
-                        : "text-sidebar-foreground/75 hover:bg-sidebar-accent/70 hover:text-sidebar-accent-foreground"
+                        ? "bg-foreground/[0.07] font-semibold text-foreground"
+                        : "text-sidebar-foreground/80 hover:bg-foreground/[0.05] hover:text-foreground"
                     )}
                     title={compact ? item.label : undefined}
                   >
                     {/* Active accent bar on the logical START edge (right side
-                        in RTL) — a calm marker instead of a heavy fill. */}
+                        in RTL) — a calm neutral marker, never a color fill. */}
                     {active && !compact ? (
                       <span
                         aria-hidden="true"
-                        className="absolute inset-y-[6px] start-0 w-[3px] rounded-full bg-primary"
+                        className="absolute inset-y-[7px] start-0 w-[3px] rounded-full bg-foreground/80"
                       />
                     ) : null}
                     <span
@@ -210,8 +221,8 @@ function NavList({ compact, onNavigate }: { compact: boolean; onNavigate?: () =>
                       className={cn(
                         "grid size-7 shrink-0 place-items-center rounded-md transition-colors duration-150",
                         active
-                          ? tone.tile
-                          : "bg-foreground/[0.04] text-sidebar-foreground/65 group-hover:bg-sidebar-accent group-hover:text-sidebar-accent-foreground",
+                          ? "bg-foreground text-background shadow-sm"
+                          : "bg-foreground/[0.05] text-sidebar-foreground/70 group-hover:bg-foreground/10 group-hover:text-foreground",
                         compact && "size-8"
                       )}
                     >
@@ -238,24 +249,11 @@ function SidebarBody({ compact, onNavigate }: { compact: boolean; onNavigate?: (
 
   return (
     <div className="flex h-full flex-col bg-sidebar text-sidebar-foreground">
-      <div className="border-b border-sidebar-border px-3 py-4">
+      <div className="shrink-0 border-b border-sidebar-border px-3 py-4">
         <BrandBlock compact={compact} />
       </div>
       <NavList compact={compact} onNavigate={onNavigate} />
-      {/* Creator attribution (decision #47) — persistent credit on every
-          dashboard page, locked by tests/unit/attribution.test.ts. */}
-      <div className="border-t border-sidebar-border px-3 py-2">
-        {compact ? (
-          <p className="text-center text-[10px] leading-4 text-muted-foreground" dir="ltr">
-            Dr.Hamid
-          </p>
-        ) : (
-          <p className="truncate text-[10px] leading-4 text-muted-foreground">
-            ساختهٔ <span className="font-medium text-foreground/70" dir="ltr">Dr.Hamid</span>
-          </p>
-        )}
-      </div>
-      <div className="border-t border-sidebar-border px-3 py-3">
+      <div className="shrink-0 border-t border-sidebar-border px-3 py-3">
         {compact ? (
           <UserAvatar
             name={user?.name}
@@ -275,6 +273,36 @@ function SidebarBody({ compact, onNavigate }: { compact: boolean; onNavigate?: (
               <p className="truncate text-[13px] font-semibold">{user?.name ?? "کاربر"}</p>
               <p className="truncate text-[11px] text-muted-foreground">{user?.email ?? ""}</p>
             </div>
+          </div>
+        )}
+      </div>
+      {/* Creator attribution (decisions #47 + #61) — the footer credit is the
+          LAST element of the sidebar, BELOW the user card, so it reads as the
+          app signature on every surface: desktop rail, compact rail and the
+          mobile sheet. Owner feedback was «سازنده: Dr.Hamid در وسط و مشخص
+          نیست» — it used to be a 10px muted whisper floating mid-sidebar.
+          Now: a bordered neutral card with a pen glyph, the visible label
+          «سازنده:» and the 12px bold ltr name; the compact rail keeps a
+          centered 11px semibold name. Locked by tests/unit/attribution.test.ts
+          (strings «ساختهٔ» + «Dr.Hamid» must survive). */}
+      <div className="shrink-0 border-t border-sidebar-border px-3 pb-3 pt-2">
+        {compact ? (
+          <p className="text-center text-[11px] font-semibold leading-4 text-foreground/80" dir="ltr">
+            Dr.Hamid
+          </p>
+        ) : (
+          <div
+            title="ساختهٔ Dr.Hamid"
+            className="flex items-center gap-1.5 rounded-lg border border-sidebar-border bg-foreground/[0.04] px-2.5 py-2"
+          >
+            <PenLine className="size-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />
+            <span className="shrink-0 text-[11px] leading-4 text-muted-foreground">سازنده:</span>
+            <span
+              className="min-w-0 flex-1 truncate text-[12px] font-bold leading-4 text-foreground"
+              dir="ltr"
+            >
+              Dr.Hamid
+            </span>
           </div>
         )}
       </div>
@@ -533,7 +561,10 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         <MobileBottomNav onMore={() => setMobileOpen(true)} />
 
         <Sheet open={mobileOpen} onOpenChange={setMobileOpen}>
-          <SheetContent side="right" className="w-72 gap-0 p-0 sm:max-w-xs">
+          <SheetContent
+            side="right"
+            className="w-72 gap-0 p-0 sm:max-w-xs [&>button]:hidden"
+          >
             <SheetHeader className="border-b border-sidebar-border p-0 py-4">
               <SheetTitle className="sr-only">ناوبری FocusOS</SheetTitle>
               <SheetClose className="absolute top-4 left-4 rounded-md p-1 text-muted-foreground hover:bg-sidebar-accent hover:text-sidebar-accent-foreground">
@@ -541,7 +572,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                 <span className="sr-only">بستن</span>
               </SheetClose>
             </SheetHeader>
-            <div className="h-[calc(100%-4rem)]">
+            <div className="min-h-0 flex-1">
               <SidebarBody compact={false} onNavigate={() => setMobileOpen(false)} />
             </div>
           </SheetContent>
