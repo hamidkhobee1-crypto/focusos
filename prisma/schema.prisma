@@ -54,6 +54,7 @@ model User {
   taskChecklists    TaskChecklist[]
   notifications     Notification[]
   radarAnalyses     RadarAnalysis[]
+  researchRuns      ResearchRun[]
 }
 
 model UserSettings {
@@ -127,6 +128,7 @@ model Idea {
   score         IdeaScore?
   projects      Project[]
   radarAnalyses RadarAnalysis[]
+  researchRuns  ResearchRun[]
 
   @@index([userId, status])
   @@index([userId, updatedAt])
@@ -701,6 +703,37 @@ model RadarAnalysis {
   // rows keep null and the UI degrades honestly — never fabricated.
   market    String?
   source    String   @default("") // model id that produced it
+  createdAt DateTime @default(now())
+
+  user User  @relation(fields: [userId], references: [id], onDelete: Cascade)
+  idea Idea? @relation(fields: [ideaId], references: [id], onDelete: SetNull)
+
+  @@index([userId, createdAt])
+}
+
+// Research-run history (wave #58). Every SUCCESSFUL real web market-research
+// run over the user's own idea is persisted so the run — the exact outbound
+// queries, the honest stats and the real hits with their freshness labels —
+// stays reachable after reload, the same way the AI radar keeps its history.
+// Unconfigured/error outcomes are transient states and are never persisted;
+// every hit remains advisory until the user explicitly saves an opportunity.
+// ideaId is SetNull so deleting the idea keeps the history honest via the
+// ideaTitle snapshot.
+model ResearchRun {
+  id        String   @id @default(cuid())
+  userId    String
+  ideaId    String?
+  // Title snapshot — survives deletion of the linked idea.
+  ideaTitle String
+  // JSON array of the exact outbound queries [{intent, query}] — what was
+  // actually asked, never reconstructed after the fact.
+  queries   String
+  // JSON object ResearchStats (queriesRun/queriesFailed/rawHits/
+  // hitsAfterDedupe/duplicatesDropped/byIntent/byFreshness).
+  stats     String
+  // JSON array ResearchHit[] (title/url/snippet/domain/intent/freshness/
+  // dateBasis?/publishedAt?) — real sanitized provider results only.
+  hits      String
   createdAt DateTime @default(now())
 
   user User  @relation(fields: [userId], references: [id], onDelete: Cascade)

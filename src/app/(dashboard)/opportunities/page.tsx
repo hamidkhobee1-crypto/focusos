@@ -63,11 +63,66 @@ interface RadarHistoryItem {
   createdAt: string;
 }
 
+// Wave #58 — one persisted research run in the history ledger (defensively
+// parsed server-side: corrupt rows degrade to empty/null, never fabricated).
+interface ResearchHistoryItem {
+  id: string;
+  ideaId: string | null;
+  ideaTitle: string;
+  queries: Array<{ intent: string; query: string }>;
+  stats: ResearchStats | null;
+  hits: ResearchHit[];
+  createdAt: string;
+}
+
 interface OpportunityProposal {
   title: string;
   url: string;
   snippet: string;
 }
+
+// Wave #58 — one real research hit rendered exactly the same everywhere (live
+// results AND the persisted history): real http(s) link, real domain, and the
+// freshness badge that always carries its basis in the tooltip.
+const researchHitRow = (hit: ResearchHit, index: number) => (
+  <li key={`${hit.url}-${index}`} className="text-[11px] leading-5">
+    <span className="flex flex-wrap items-center gap-1.5">
+      <a
+        href={hit.url}
+        target="_blank"
+        rel="noopener noreferrer"
+        className="font-medium hover:underline"
+      >
+        {hit.title}
+        <ExternalLink className="mr-1 inline size-3 shrink-0" aria-hidden="true" />
+      </a>
+      <span className="text-muted-foreground" dir="ltr">{hit.domain}</span>
+      <Badge
+        variant={
+          hit.freshness === "FRESH"
+            ? "default"
+            : hit.freshness === "AGING"
+              ? "secondary"
+              : hit.freshness === "STALE"
+                ? "destructive"
+                : "outline"
+        }
+        title={
+          hit.dateBasis === "provider_age"
+            ? "تازگی از سیگنال خود ارائه‌دهندهٔ جست‌وجو"
+            : hit.dateBasis === "content_date"
+              ? "تازگی از تاریخِ صریحِ داخل متن نتیجه"
+              : "هیچ سیگنال تاریخی واقعی نبود — عمداً بی‌تاریخ می‌ماند"
+        }
+      >
+        {RESEARCH_FRESHNESS_LABELS[hit.freshness]}
+      </Badge>
+    </span>
+    {hit.snippet ? (
+      <span className="block text-muted-foreground">{hit.snippet}</span>
+    ) : null}
+  </li>
+);
 
 type SearchStatus = "idle" | "loading" | "ok" | "unconfigured" | "error";
 
@@ -216,6 +271,9 @@ export default function OpportunitiesPage() {
   const [researchHits, setResearchHits] = React.useState<ResearchHit[]>([]);
   const [researchStats, setResearchStats] = React.useState<ResearchStats | null>(null);
   const [researchMessage, setResearchMessage] = React.useState("");
+  // Wave #58 — the research-run history ledger (bounded to 30 rows).
+  const [researchHistoryOpen, setResearchHistoryOpen] = React.useState(false);
+  const [researchHistory, setResearchHistory] = React.useState<ResearchHistoryItem[]>([]);
   const [historyOpen, setHistoryOpen] = React.useState(false);
 
   // Keep the radar selector on a real idea once the list arrives.
@@ -274,6 +332,15 @@ export default function OpportunitiesPage() {
         .catch(() => setRadarHistory([]));
     }
   }, [historyOpen, radarHistory.length]);
+
+  // Wave #58 — load the research-run history once per open (bounded to 30).
+  React.useEffect(() => {
+    if (researchHistoryOpen && researchHistory.length === 0) {
+      void api<{ history: ResearchHistoryItem[] }>("/api/opportunities/radar/research")
+        .then((res) => setResearchHistory(Array.isArray(res?.history) ? res.history : []))
+        .catch(() => setResearchHistory([]));
+    }
+  }, [researchHistoryOpen, researchHistory.length]);
 
   const openCreate = () => {
     setEditingId(null);
@@ -415,8 +482,9 @@ export default function OpportunitiesPage() {
 
   // Wave #52 (audit §5) — REAL web research for the selected idea: four
   // intents over the optional search provider, deduped with freshness
-  // labels. Read-only (never persisted); hidden entirely when the search
-  // service is unconfigured (decision #45).
+  // labels. Wave #58 — a successful run is persisted as a history row
+  // (researchRunId); the hits themselves stay advisory. Hidden entirely when
+  // the search service is unconfigured (decision #45).
   const runResearch = async () => {
     if (!radarIdeaId) {
       toast.error("ابتدا یک ایده انتخاب کنید.");
@@ -430,6 +498,7 @@ export default function OpportunitiesPage() {
         hits?: ResearchHit[];
         stats?: ResearchStats;
         message?: string;
+        researchRunId?: string | null;
       }>("/api/opportunities/radar/research", {
         method: "POST",
         body: JSON.stringify({ ideaId: radarIdeaId }),
@@ -438,6 +507,7 @@ export default function OpportunitiesPage() {
         setResearchHits(Array.isArray(res.hits) ? res.hits : []);
         setResearchStats(res.stats && typeof res.stats === "object" ? res.stats : null);
         setResearchStatus("ok");
+        setResearchHistory([]); // refetch on next history open (wave #58)
         toast.success(`${formatFa(res.stats?.hitsAfterDedupe ?? 0)} نتیجهٔ واقعی پس از حذف تکراری`);
       } else {
         setResearchStatus("error");
@@ -759,16 +829,18 @@ export default function OpportunitiesPage() {
 
           {/* Wave #52 (audit §5) — REAL web market research for the selected
               idea: four intents, deterministic dedupe, freshness labels with
-              their basis. Read-only (never persisted). Hidden entirely when
-              the search service is unconfigured (decision #45 — no
-              developer-facing unconfigured copy in the user UI). */}
+              their basis. Wave #58 — every successful run is persisted as a
+              research-run history row; the hits themselves stay advisory.
+              Hidden entirely when the search service is unconfigured
+              (decision #45 — no developer-facing unconfigured copy in the
+              user UI). */}
           {searchConfigured === true ? (
             <div className="border-t pt-3">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div className="min-w-0">
                   <p className="text-xs font-semibold">پژوهش واقعی وب برای همین ایده</p>
                   <p className="text-[11px] leading-5 text-muted-foreground">
-                    چهار پرسش واقعی (رقبا، قیمت‌گذاری، اندازهٔ بازار، کانال فروش) روی ایدهٔ انتخاب‌شدهٔ بالا جست‌وجو می‌شود؛ نتایج با حذف تکراری و برچسب تازگیِ منبع می‌آیند و هرگز ذخیره نمی‌شوند.
+                    چهار پرسش واقعی (رقبا، قیمت‌گذاری، اندازهٔ بازار، کانال فروش) روی ایدهٔ انتخاب‌شدهٔ بالا جست‌وجو می‌شود؛ نتایج با حذف تکراری و برچسب تازگیِ منبع می‌آیند، هر رانِ موفق در «تاریخچهٔ پژوهش» ذخیره می‌شود ولی هیچ نتیجه‌ای خودکار به فرصت تبدیل نمی‌شود.
                   </p>
                 </div>
                 <Button
@@ -805,58 +877,102 @@ export default function OpportunitiesPage() {
                             <span className="font-normal text-muted-foreground">({formatFa(group.length)} نتیجهٔ واقعی)</span>
                           </p>
                           <ul className="mt-1.5 space-y-1.5">
-                            {group.map((hit, i) => (
-                              <li key={`${hit.url}-${i}`} className="text-[11px] leading-5">
-                                <span className="flex flex-wrap items-center gap-1.5">
-                                  <a
-                                    href={hit.url}
-                                    target="_blank"
-                                    rel="noopener noreferrer"
-                                    className="font-medium hover:underline"
-                                  >
-                                    {hit.title}
-                                    <ExternalLink className="mr-1 inline size-3 shrink-0" aria-hidden="true" />
-                                  </a>
-                                  <span className="text-muted-foreground" dir="ltr">{hit.domain}</span>
-                                  <Badge
-                                    variant={
-                                      hit.freshness === "FRESH"
-                                        ? "default"
-                                        : hit.freshness === "AGING"
-                                          ? "secondary"
-                                          : hit.freshness === "STALE"
-                                            ? "destructive"
-                                            : "outline"
-                                    }
-                                    title={
-                                      hit.dateBasis === "provider_age"
-                                        ? "تازگی از سیگنال خود ارائه‌دهندهٔ جست‌وجو"
-                                        : hit.dateBasis === "content_date"
-                                          ? "تازگی از تاریخِ صریحِ داخل متن نتیجه"
-                                          : "هیچ سیگنال تاریخی واقعی نبود — عمداً بی‌تاریخ می‌ماند"
-                                    }
-                                  >
-                                    {RESEARCH_FRESHNESS_LABELS[hit.freshness]}
-                                  </Badge>
-                                </span>
-                                {hit.snippet ? (
-                                  <span className="block text-muted-foreground">{hit.snippet}</span>
-                                ) : null}
-                              </li>
-                            ))}
+                            {group.map((hit, i) => researchHitRow(hit, i))}
                           </ul>
                         </li>
                       );
                     })}
                   </ul>
                   <p className="text-[10.5px] leading-5 text-muted-foreground">
-                    نتایج از جست‌وجوی واقعی وب می‌آیند و مشورتی‌اند؛ هیچ‌کدام خودکار ثبت یا ذخیره نمی‌شوند — درستیِ هر مورد را خودتان بسنجید و در صورت لزوم با «ثبت فرصت» وارد کنید.
+                    نتایج از جست‌وجوی واقعی وب می‌آیند و مشورتی‌اند؛ خودِ ران برای مرور بعدی در تاریخچه ذخیره می‌شود ولی هیچ نتیجه‌ای خودکار ثبت نمی‌شود — درستیِ هر مورد را خودتان بسنجید و در صورت لزوم با «ثبت فرصت» وارد کنید.
                   </p>
                 </div>
               ) : null}
               {researchStatus === "error" && researchMessage ? (
                 <p className="mt-2 text-xs leading-6 text-destructive">{researchMessage}</p>
               ) : null}
+
+              {/* Wave #58 — research-run history: every successful run is
+                  persisted (exact queries + honest stats + real hits with
+                  their freshness labels) and re-readable like the AI-radar
+                  history. Corrupt rows degrade honestly; unconfigured/error
+                  states were never rows. Results remain advisory either way. */}
+              <div className="border-t pt-2">
+                <button
+                  type="button"
+                  onClick={() => setResearchHistoryOpen((v) => !v)}
+                  className="flex items-center gap-1.5 text-xs font-medium text-muted-foreground transition-colors hover:text-foreground"
+                  aria-expanded={researchHistoryOpen}
+                >
+                  <History className="size-3.5" aria-hidden="true" />
+                  {researchHistoryOpen ? "بستن تاریخچهٔ پژوهش" : "تاریخچهٔ پژوهش"}
+                  <ChevronDown className={cn("size-3.5 transition-transform", researchHistoryOpen && "rotate-180")} aria-hidden="true" />
+                </button>
+                {researchHistoryOpen ? (
+                  researchHistory.length === 0 ? (
+                    <p className="mt-2 text-xs leading-6 text-muted-foreground">
+                      تاریخچه در حال بارگذاری است یا هنوز پژوهشی ثبت نشده؛ با هر پژوهشِ موفق یک رکورد اینجا ذخیره می‌شود.
+                    </p>
+                  ) : (
+                    <ul className="mt-2 space-y-2">
+                      {researchHistory.map((h) => (
+                        <li key={h.id} className="rounded-md border p-3">
+                          <div className="flex flex-wrap items-center justify-between gap-2">
+                            <p className="text-xs font-medium">ایده: {h.ideaTitle}</p>
+                            <span className="text-[11px] text-muted-foreground">
+                              {formatDateTimeFa(h.createdAt, "Asia/Tehran")}
+                            </span>
+                          </div>
+                          {h.stats ? (
+                            <p className="mt-1 text-[11px] leading-5 text-muted-foreground">
+                              {formatFa(h.stats.queriesRun)} پرسش · {formatFa(h.stats.queriesFailed)} ناموفق · {formatFa(h.stats.rawHits)} نتیجهٔ خام · {formatFa(h.stats.hitsAfterDedupe)} پس از حذف {formatFa(h.stats.duplicatesDropped)} تکراری
+                              {h.stats.byFreshness && h.stats.byFreshness.UNKNOWN > 0
+                                ? ` · ${formatFa(h.stats.byFreshness.UNKNOWN)} بی‌تاریخ`
+                                : ""}
+                            </p>
+                          ) : (
+                            <p className="mt-1 text-[11px] leading-5 text-muted-foreground">
+                              آمار این ران خوانده نشد (ردیف خراب) — عمداً بازسازی نمی‌شود.
+                            </p>
+                          )}
+                          {h.queries.length > 0 || h.hits.length > 0 ? (
+                            <details className="mt-1.5 group">
+                              <summary className="flex cursor-pointer select-none items-center gap-1 text-[11px] font-medium text-primary transition-colors hover:underline">
+                                <ChevronDown className="size-3 transition-transform group-open:rotate-180" aria-hidden="true" />
+                                نمایش {formatFa(h.queries.length)} پرسش و {formatFa(h.hits.length)} نتیجهٔ ذخیره‌شده
+                              </summary>
+                              {h.queries.length > 0 ? (
+                                <ul className="mt-2 space-y-1">
+                                  {h.queries.map((q, i) => (
+                                    <li key={`${q.intent}-${i}`} className="text-[11px] leading-5 text-muted-foreground">
+                                      <span className="font-medium text-foreground">
+                                        {RESEARCH_INTENT_LABELS[q.intent as keyof typeof RESEARCH_INTENT_LABELS] ?? q.intent}:
+                                      </span>{" "}
+                                      <span dir="ltr">{q.query}</span>
+                                    </li>
+                                  ))}
+                                </ul>
+                              ) : null}
+                              {h.hits.length > 0 ? (
+                                <ul className="mt-2 space-y-1.5">
+                                  {h.hits.map((hit, i) => researchHitRow(hit, i))}
+                                </ul>
+                              ) : (
+                                <p className="mt-2 text-[11px] leading-5 text-muted-foreground">
+                                  نتایج این ران خوانده نشد (ردیف خراب) — هرگز بازسازی نمی‌شوند.
+                                </p>
+                              )}
+                              <p className="mt-1.5 text-[10.5px] leading-5 text-muted-foreground">
+                                نتایج ذخیره‌شده عکسِ همان ران‌اند و مشورتی‌اند؛ ثبت واقعی فقط با «ثبت فرصت» انجام می‌شود.
+                              </p>
+                            </details>
+                          ) : null}
+                        </li>
+                      ))}
+                    </ul>
+                  )
+                ) : null}
+              </div>
             </div>
           ) : null}
 
