@@ -17,6 +17,7 @@ import {
   Sparkles,
   Trash2,
   TriangleAlert,
+  X,
 } from "lucide-react";
 import { toast } from "@/lib/toast";
 import { Button } from "@/components/ui/button";
@@ -58,6 +59,9 @@ import type {
   Idea,
   IdeaCompareItem,
   IdeaCompareResponse,
+  IdeaCompetitorEntry,
+  IdeaFeatureEntry,
+  IdeaRevenuePathEntry,
   MergePreview,
   ResearchLink,
   SimilarIdea,
@@ -96,6 +100,55 @@ function parseLinks(idea: Pick<Idea, "researchLinks">): ResearchLink[] {
   }
 }
 
+/* ── Wave 57 — the deep idea profile (revenue paths / features / competitors).
+   Stored as JSON in DB; the API may return the raw string or a parsed array —
+   these defensive readers degrade to an empty array, never a guess. ── */
+
+interface IdeaFeatureRow {
+  title: string;
+  detail: string;
+}
+interface IdeaRevenuePathRow {
+  model: string;
+  pricing: string;
+  notes: string;
+}
+interface IdeaCompetitorRow {
+  name: string;
+  url: string;
+  capabilities: string;
+  pros: string;
+  cons: string;
+}
+
+function parseDeepRows(value: unknown, key: string): Array<Record<string, string>> {
+  let arr: unknown = value;
+  if (typeof value === "string") {
+    try {
+      arr = JSON.parse(value);
+    } catch {
+      return [];
+    }
+  }
+  if (!Array.isArray(arr)) return [];
+  const rows: Array<Record<string, string>> = [];
+  for (const e of arr) {
+    if (!e || typeof e !== "object" || Array.isArray(e)) continue;
+    const rec = e as Record<string, unknown>;
+    if (typeof rec[key] !== "string") continue;
+    const out: Record<string, string> = {};
+    for (const [k, v] of Object.entries(rec)) {
+      if (typeof v === "string") out[k] = v;
+    }
+    rows.push(out);
+  }
+  return rows;
+}
+
+const parseFeatureRows = (v: unknown) => parseDeepRows(v, "title") as unknown as IdeaFeatureRow[];
+const parseRevenuePathRows = (v: unknown) => parseDeepRows(v, "model") as unknown as IdeaRevenuePathRow[];
+const parseCompetitorRows = (v: unknown) => parseDeepRows(v, "name") as unknown as IdeaCompetitorRow[];
+
 interface IdeaFormState {
   title: string;
   description: string;
@@ -108,6 +161,10 @@ interface IdeaFormState {
   category: string;
   tagsInput: string;
   links: ResearchLink[];
+  // Wave 57 — the deep profile rows (manual cap 8, mirrors the API contract).
+  revenuePaths: IdeaRevenuePathRow[];
+  features: IdeaFeatureRow[];
+  competitors: IdeaCompetitorRow[];
 }
 
 /** AI intake proposal — everything here is EXTRACTED until user-confirmed. */
@@ -122,12 +179,16 @@ interface IntakeProposal {
   riskNotes: string;
   category: string;
   tags: string[];
+  // Wave 57 — the deep-profile drafts (empty array = honestly unknown).
+  revenuePaths: Array<{ model: string; pricing: string; notes: string }>;
+  features: Array<{ title: string; detail: string }>;
+  competitors: Array<{ name: string; url: string; capabilities: string; pros: string; cons: string }>;
   unknowns: string[];
   questions: string[];
   confidence: number;
 }
 
-const INTAKE_FIELD_LABELS: { key: keyof Omit<IntakeProposal, "tags" | "unknowns" | "questions" | "confidence">; label: string }[] = [
+const INTAKE_FIELD_LABELS: { key: keyof Omit<IntakeProposal, "tags" | "unknowns" | "questions" | "confidence" | "revenuePaths" | "features" | "competitors">; label: string }[] = [
   { key: "description", label: "توضیح" },
   { key: "problem", label: "مسئله" },
   { key: "targetCustomer", label: "مشتری هدف" },
@@ -145,6 +206,9 @@ const UNKNOWN_LABELS: Record<string, string> = {
   capital: "سرمایه",
   risk: "ریسک",
   difficulty: "دشواری اجرا",
+  features: "امکانات ایده",
+  competitors: "رقبا",
+  revenuePaths: "راه‌های درآمدی",
 };
 
 /** Provenance tags the reviewer can assign per field beyond the confirm
@@ -170,6 +234,9 @@ const emptyForm: IdeaFormState = {
   category: "",
   tagsInput: "",
   links: [],
+  revenuePaths: [],
+  features: [],
+  competitors: [],
 };
 
 function ideaToForm(idea: Idea): IdeaFormState {
@@ -185,6 +252,9 @@ function ideaToForm(idea: Idea): IdeaFormState {
     category: idea.category,
     tagsInput: parseTags(idea).join("، "),
     links: parseLinks(idea),
+    revenuePaths: parseRevenuePathRows(idea.revenuePaths),
+    features: parseFeatureRows(idea.features),
+    competitors: parseCompetitorRows(idea.competitors),
   };
 }
 
@@ -425,6 +495,9 @@ export default function IdeasPage() {
           riskNotes: p.riskNotes,
           category: p.category,
           tags: p.tags,
+          revenuePaths: p.revenuePaths ?? [],
+          features: p.features ?? [],
+          competitors: p.competitors ?? [],
           researchLinks: [],
           intakeSource: "AI_INTAKE",
           confirmedFields: Array.from(confirmed),
@@ -624,6 +697,22 @@ export default function IdeasPage() {
       category: form.category.trim(),
       tags,
       researchLinks: form.links.filter((l) => l.title.trim() || l.url.trim()),
+      // Wave 57 — drop fully-empty rows server-side too (the API trims again).
+      revenuePaths: form.revenuePaths
+        .filter((r) => r.model.trim())
+        .map((r) => ({ model: r.model.trim(), pricing: r.pricing.trim(), notes: r.notes.trim() })),
+      features: form.features
+        .filter((r) => r.title.trim())
+        .map((r) => ({ title: r.title.trim(), detail: r.detail.trim() })),
+      competitors: form.competitors
+        .filter((r) => r.name.trim())
+        .map((r) => ({
+          name: r.name.trim(),
+          url: r.url.trim(),
+          capabilities: r.capabilities.trim(),
+          pros: r.pros.trim(),
+          cons: r.cons.trim(),
+        })),
     };
     setSaving(true);
     try {
@@ -680,8 +769,51 @@ export default function IdeasPage() {
     }
   };
 
-  const setField = (key: keyof IdeaFormState, value: string | ResearchLink[]) =>
-    setForm((prev) => ({ ...prev, [key]: value }));
+  const setField = (
+    key: keyof IdeaFormState,
+    value: string | ResearchLink[] | IdeaFeatureRow[] | IdeaRevenuePathRow[] | IdeaCompetitorRow[]
+  ) => setForm((prev) => ({ ...prev, [key]: value }));
+
+  /* ── Wave 57 — structured row editors for the deep profile ── */
+  const addDeepRow = (kind: "revenuePaths" | "features" | "competitors") =>
+    setForm((prev) => {
+      if (kind === "revenuePaths") {
+        if (prev.revenuePaths.length >= 8) return prev;
+        return { ...prev, revenuePaths: [...prev.revenuePaths, { model: "", pricing: "", notes: "" }] };
+      }
+      if (kind === "features") {
+        if (prev.features.length >= 8) return prev;
+        return { ...prev, features: [...prev.features, { title: "", detail: "" }] };
+      }
+      if (prev.competitors.length >= 8) return prev;
+      return { ...prev, competitors: [...prev.competitors, { name: "", url: "", capabilities: "", pros: "", cons: "" }] };
+    });
+
+  const updateDeepRow = (
+    kind: "revenuePaths" | "features" | "competitors",
+    index: number,
+    patch: Record<string, string>
+  ) =>
+    setForm((prev) => {
+      if (kind === "revenuePaths") {
+        return { ...prev, revenuePaths: prev.revenuePaths.map((r, i) => (i === index ? { ...r, ...patch } : r)) };
+      }
+      if (kind === "features") {
+        return { ...prev, features: prev.features.map((r, i) => (i === index ? { ...r, ...patch } : r)) };
+      }
+      return { ...prev, competitors: prev.competitors.map((r, i) => (i === index ? { ...r, ...patch } : r)) };
+    });
+
+  const removeDeepRow = (kind: "revenuePaths" | "features" | "competitors", index: number) =>
+    setForm((prev) => {
+      if (kind === "revenuePaths") {
+        return { ...prev, revenuePaths: prev.revenuePaths.filter((_, i) => i !== index) };
+      }
+      if (kind === "features") {
+        return { ...prev, features: prev.features.filter((_, i) => i !== index) };
+      }
+      return { ...prev, competitors: prev.competitors.filter((_, i) => i !== index) };
+    });
 
   /** AI-completes every idea field from the title (+ optional description).
    *  Result is fully editable — the user reviews and adjusts before saving. */
@@ -706,6 +838,11 @@ export default function IdeasPage() {
         riskNotes: f.riskNotes,
         category: f.category,
         tagsInput: f.tags.join("، "),
+        // Deep profile: the AI draft REPLACES only when the model actually
+        // drafted entries — an empty array never wipes the user's own rows.
+        ...(f.features.length > 0 ? { features: f.features } : {}),
+        ...(f.revenuePaths.length > 0 ? { revenuePaths: f.revenuePaths } : {}),
+        ...(f.competitors.length > 0 ? { competitors: f.competitors } : {}),
       }));
       const keys = [
         "description",
@@ -717,6 +854,9 @@ export default function IdeasPage() {
         "riskNotes",
         "category",
         "tagsInput",
+        ...(f.features.length > 0 ? ["features"] : []),
+        ...(f.revenuePaths.length > 0 ? ["revenuePaths"] : []),
+        ...(f.competitors.length > 0 ? ["competitors"] : []),
       ];
       setAutofilled(new Set(keys));
       window.setTimeout(() => setAutofilled(new Set()), 5000);
@@ -878,7 +1018,7 @@ export default function IdeasPage() {
           title={ideas.length === 0 ? "هیچ ایده‌ای ثبت نشده است" : "نتیجه‌ای برای فیلترهای فعلی نیست"}
           hint={
             ideas.length === 0
-              ? "هر ایده را با مسئله، مشتری هدف و مدل درآمد ثبت کنید تا بعدا قابل تحلیل باشد."
+              ? "هر ایده را با مسئله، مشتری هدف، راه‌های درآمدی، امکانات و تحلیل رقبا ثبت کنید تا بعدا قابل تحلیل باشد."
               : "فیلترهای جستجو یا دسته‌بندی را تغییر دهید."
           }
           action={
@@ -894,6 +1034,11 @@ export default function IdeasPage() {
         <ul className="space-y-3">
           {visibleIdeas.map((idea) => {
             const tags = parseTags(idea);
+            const deep = {
+              rp: parseRevenuePathRows(idea.revenuePaths).length,
+              f: parseFeatureRows(idea.features).length,
+              c: parseCompetitorRows(idea.competitors).length,
+            };
             return (
               <li key={idea.id}>
                 <Card
@@ -952,6 +1097,25 @@ export default function IdeasPage() {
                                 {t}
                               </Badge>
                             ))}
+                          </div>
+                        ) : null}
+                        {deep.rp + deep.f + deep.c > 0 ? (
+                          <div className="flex flex-wrap gap-1.5">
+                            {deep.rp > 0 ? (
+                              <Badge variant="secondary" className="text-muted-foreground">
+                                {formatFa(deep.rp)} راه درآمد
+                              </Badge>
+                            ) : null}
+                            {deep.f > 0 ? (
+                              <Badge variant="secondary" className="text-muted-foreground">
+                                {formatFa(deep.f)} امکان
+                              </Badge>
+                            ) : null}
+                            {deep.c > 0 ? (
+                              <Badge variant="secondary" className="text-muted-foreground">
+                                {formatFa(deep.c)} رقیب
+                              </Badge>
+                            ) : null}
                           </div>
                         ) : null}
                       </div>
@@ -1134,6 +1298,96 @@ export default function IdeasPage() {
                             className="h-8 flex-1 rounded-md border bg-background px-2 text-xs"
                             dir="ltr"
                             aria-label={`لینک منبع فیلد ${f.label}`}
+                          />
+                        ) : null}
+                      </div>
+                    </div>
+                  );
+                })}
+                {/* Wave 57 — the deep-profile drafts reviewed like every other
+                    field: confirm toggle + tag select + optional source URL. */}
+                {(
+                  [
+                    {
+                      key: "revenuePaths" as const,
+                      label: "راه‌های درآمدی",
+                      emptyHint: "از جملهٔ شما معلوم نشد — بعداً در ویرایش ایده تکمیلش کنید.",
+                      rows: intake.proposal.revenuePaths.map((e) => [e.model, [e.pricing, e.notes].filter(Boolean).join(" — ")] as const),
+                    },
+                    {
+                      key: "features" as const,
+                      label: "امکانات ایده",
+                      emptyHint: "از جملهٔ شما معلوم نشد — بعداً در ویرایش ایده تکمیلش کنید.",
+                      rows: intake.proposal.features.map((e) => [e.title, e.detail] as const),
+                    },
+                    {
+                      key: "competitors" as const,
+                      label: "رقبا (امکانات، مزایا، معایب)",
+                      emptyHint: "از جملهٔ شما معلوم نشد — با تحقیق واقعی در ویرایش ایده تکمیلش کنید.",
+                      rows: intake.proposal.competitors.map((e) => [e.name, [e.capabilities, e.pros, e.cons].filter(Boolean).join(" — ")] as const),
+                    },
+                  ] as Array<{ key: "revenuePaths" | "features" | "competitors"; label: string; emptyHint: string; rows: ReadonlyArray<readonly [string, string]> }>
+                ).map((sec) => {
+                  const confirmed = intakeConfirmed.has(sec.key);
+                  const tag = intakeFieldTags[sec.key] ?? "DEFAULT";
+                  return (
+                    <div key={sec.key} className="rounded-lg border p-3">
+                      <div className="flex items-center justify-between gap-2">
+                        <Label className="text-sm font-semibold">{sec.label}</Label>
+                        <label className="flex cursor-pointer items-center gap-1.5 text-xs text-muted-foreground">
+                          <input
+                            type="checkbox"
+                            checked={confirmed}
+                            onChange={() => toggleIntakeField(sec.key)}
+                            className="size-4 accent-primary"
+                            aria-label={`تأیید فیلد ${sec.label}`}
+                          />
+                          {confirmed ? "تأیید کردم" : "تأیید"}
+                        </label>
+                      </div>
+                      {sec.rows.length === 0 ? (
+                        <p className="mt-1.5 text-sm text-muted-foreground">{sec.emptyHint}</p>
+                      ) : (
+                        <ul className="mt-1.5 space-y-1">
+                          {sec.rows.map(([t, d], i) => (
+                            <li key={i} className="text-sm leading-7 text-foreground/90">
+                              <span className="font-medium">{t}</span>
+                              {d ? <span className="text-muted-foreground"> — {d}</span> : null}
+                            </li>
+                          ))}
+                        </ul>
+                      )}
+                      {sec.key === "competitors" ? (
+                        <p className="mt-2 text-xs text-muted-foreground">
+                          این‌ها حدس اولیهٔ هوش مصنوعی برای شروع تحقیق شماست؛ با لینک منبع «تحقیق‌شده» ثبت می‌شود.
+                        </p>
+                      ) : null}
+                      <div className="mt-2 flex flex-wrap items-center gap-2">
+                        <label className="text-xs text-muted-foreground" htmlFor={`tag-${sec.key}`}>
+                          برچسب منبع:
+                        </label>
+                        <select
+                          id={`tag-${sec.key}`}
+                          value={tag}
+                          onChange={(e) => setIntakeFieldTags((prev) => ({ ...prev, [sec.key]: e.target.value }))}
+                          className="h-8 rounded-md border bg-background px-2 text-xs"
+                          aria-label={`برچسب منبع فیلد ${sec.label}`}
+                        >
+                          {INTAKE_TAG_OPTIONS.map((o) => (
+                            <option key={o.value} value={o.value}>
+                              {o.label}
+                            </option>
+                          ))}
+                        </select>
+                        {tag === "RESEARCHED" ? (
+                          <input
+                            type="url"
+                            value={intakeSourceUrls[sec.key] ?? ""}
+                            onChange={(e) => setIntakeSourceUrls((prev) => ({ ...prev, [sec.key]: e.target.value }))}
+                            placeholder="لینک منبع (الزامی)"
+                            className="h-8 flex-1 rounded-md border bg-background px-2 text-xs"
+                            dir="ltr"
+                            aria-label={`لینک منبع فیلد ${sec.label}`}
                           />
                         ) : null}
                       </div>
@@ -1715,6 +1969,187 @@ export default function IdeasPage() {
                 rows={2}
                 className={hl("revenueModel")}
               />
+            </div>
+            {/* Wave 57 — راه‌های درآمدی: هر راه یک ردیف ساختاریافته */}
+            <div className="space-y-2">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <Label htmlFor="idea-revenue-paths">راه‌های درآمدی</Label>
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  className="h-7 gap-1 text-xs"
+                  onClick={() => addDeepRow("revenuePaths")}
+                  disabled={form.revenuePaths.length >= 8}
+                >
+                  <Plus className="size-3" aria-hidden="true" />
+                  افزودن راه درآمد
+                </Button>
+              </div>
+              <p className="text-xs text-muted-foreground">
+                هر راه درآمد یک ردیف است: مدل، قیمت‌گذاری و شرط واقعی‌شدن — این پارامتر مبنای معیار «درآمد» در امتیازدهی است.
+              </p>
+              {form.revenuePaths.map((rp, i) => (
+                <div key={i} className={`space-y-2 rounded-lg border p-2.5 ${hl("revenuePaths")}`}>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <Input
+                      value={rp.model}
+                      onChange={(e) => updateDeepRow("revenuePaths", i, { model: e.target.value })}
+                      placeholder="مثلاً: اشتراک ماهانه"
+                      aria-label={`نام راه درآمد ${formatFa(i + 1)}`}
+                      className="h-9 flex-1"
+                    />
+                    <Input
+                      value={rp.pricing}
+                      onChange={(e) => updateDeepRow("revenuePaths", i, { pricing: e.target.value })}
+                      placeholder="قیمت‌گذاری (مثلاً ۲۰۰ هزار تومان در ماه)"
+                      aria-label={`قیمت‌گذاری راه درآمد ${formatFa(i + 1)}`}
+                      className="h-9 flex-1"
+                    />
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="sm"
+                      className="h-9 w-9 shrink-0 p-0 text-muted-foreground"
+                      onClick={() => removeDeepRow("revenuePaths", i)}
+                      aria-label={`حذف راه درآمد ${formatFa(i + 1)}`}
+                    >
+                      <X className="size-4" aria-hidden="true" />
+                    </Button>
+                  </div>
+                  <Input
+                    value={rp.notes}
+                    onChange={(e) => updateDeepRow("revenuePaths", i, { notes: e.target.value })}
+                    placeholder="شرط واقعی‌شدن این درآمد (مثلاً: پس از ۱۰۰ مشتری اول)"
+                    aria-label={`شرط واقعی‌شدن راه درآمد ${formatFa(i + 1)}`}
+                    className="h-9"
+                  />
+                </div>
+              ))}
+            </div>
+            {/* Wave 57 — امکانات ایده: چه امکاناتی دارد */}
+            <div className="space-y-2">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <Label htmlFor="idea-features">امکانات ایده</Label>
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  className="h-7 gap-1 text-xs"
+                  onClick={() => addDeepRow("features")}
+                  disabled={form.features.length >= 8}
+                >
+                  <Plus className="size-3" aria-hidden="true" />
+                  افزودن امکان
+                </Button>
+              </div>
+              <p className="text-xs text-muted-foreground">
+                چه امکاناتی دارد؟ هر امکان یک ردیف: عنوان کوتاه + توضیح یک‌جمله‌ای.
+              </p>
+              {form.features.map((ft, i) => (
+                <div key={i} className={`space-y-2 rounded-lg border p-2.5 ${hl("features")}`}>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <Input
+                      value={ft.title}
+                      onChange={(e) => updateDeepRow("features", i, { title: e.target.value })}
+                      placeholder="مثلاً: سفارش‌سازی رنگ و سایز"
+                      aria-label={`عنوان امکان ${formatFa(i + 1)}`}
+                      className="h-9 flex-1"
+                    />
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="sm"
+                      className="h-9 w-9 shrink-0 p-0 text-muted-foreground"
+                      onClick={() => removeDeepRow("features", i)}
+                      aria-label={`حذف امکان ${formatFa(i + 1)}`}
+                    >
+                      <X className="size-4" aria-hidden="true" />
+                    </Button>
+                  </div>
+                  <Input
+                    value={ft.detail}
+                    onChange={(e) => updateDeepRow("features", i, { detail: e.target.value })}
+                    placeholder="توضیح یک‌جمله‌ای این امکان"
+                    aria-label={`توضیح امکان ${formatFa(i + 1)}`}
+                    className="h-9"
+                  />
+                </div>
+              ))}
+            </div>
+            {/* Wave 57 — رقبا: امکانات + مزایا + معایب؛ منبع‌دار = تحقیق‌شده */}
+            <div className="space-y-2">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <Label htmlFor="idea-competitors">رقبا و تحلیل رقابت</Label>
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  className="h-7 gap-1 text-xs"
+                  onClick={() => addDeepRow("competitors")}
+                  disabled={form.competitors.length >= 8}
+                >
+                  <Plus className="size-3" aria-hidden="true" />
+                  افزودن رقیب
+                </Button>
+              </div>
+              <p className="text-xs text-muted-foreground">
+                امکانات، مزایا و معایب هر رقیب یا جایگزین فعلی را بنویسید؛ رقیبی که لینک منبع دارد «تحقیق‌شده» ثبت می‌شود. حدس‌های تکمیل خودکار فقط نقطهٔ شروع تحقیق‌اند.
+              </p>
+              {form.competitors.map((c, i) => (
+                <div key={i} className={`space-y-2 rounded-lg border p-2.5 ${hl("competitors")}`}>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <Input
+                      value={c.name}
+                      onChange={(e) => updateDeepRow("competitors", i, { name: e.target.value })}
+                      placeholder="نام رقیب یا جایگزین فعلی (مثلاً: فروشگاه‌های حضوری کیف)"
+                      aria-label={`نام رقیب ${formatFa(i + 1)}`}
+                      className="h-9 min-w-40 flex-1"
+                    />
+                    <Input
+                      value={c.url}
+                      onChange={(e) => updateDeepRow("competitors", i, { url: e.target.value })}
+                      placeholder="لینک منبع (اختیاری)"
+                      dir="ltr"
+                      aria-label={`لینک منبع رقیب ${formatFa(i + 1)}`}
+                      className="h-9 w-full sm:w-48"
+                    />
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="sm"
+                      className="h-9 w-9 shrink-0 p-0 text-muted-foreground"
+                      onClick={() => removeDeepRow("competitors", i)}
+                      aria-label={`حذف رقیب ${formatFa(i + 1)}`}
+                    >
+                      <X className="size-4" aria-hidden="true" />
+                    </Button>
+                  </div>
+                  <div className="grid gap-2 sm:grid-cols-3">
+                    <Input
+                      value={c.capabilities}
+                      onChange={(e) => updateDeepRow("competitors", i, { capabilities: e.target.value })}
+                      placeholder="امکانات رقیب"
+                      aria-label={`امکانات رقیب ${formatFa(i + 1)}`}
+                      className="h-9"
+                    />
+                    <Input
+                      value={c.pros}
+                      onChange={(e) => updateDeepRow("competitors", i, { pros: e.target.value })}
+                      placeholder="مزایای رقیب"
+                      aria-label={`مزایای رقیب ${formatFa(i + 1)}`}
+                      className="h-9"
+                    />
+                    <Input
+                      value={c.cons}
+                      onChange={(e) => updateDeepRow("competitors", i, { cons: e.target.value })}
+                      placeholder="معایب رقیب"
+                      aria-label={`معایب رقیب ${formatFa(i + 1)}`}
+                      className="h-9"
+                    />
+                  </div>
+                </div>
+              ))}
             </div>
             <div className="grid gap-4 sm:grid-cols-3">
               <div className="space-y-2">

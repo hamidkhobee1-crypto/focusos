@@ -159,31 +159,128 @@ export const ideaAutofillSchema = z.object({
   category: z.string().min(2).max(60),
   // min(1): the model occasionally emits one label; normalizeAutofill pads to >= 2.
   tags: z.array(z.string().min(2).max(30)).min(1).max(8),
+  // Wave 57 — the deep profile drafts. Optional: a model that cannot draft
+  // them must not fail the whole suggestion; the normalizer clamps counts.
+  features: z
+    .array(z.object({ title: z.string().max(80), detail: z.string().max(300) }))
+    .max(6)
+    .optional()
+    .default([]),
+  revenuePaths: z
+    .array(
+      z.object({
+        model: z.string().max(80),
+        pricing: z.string().max(150).optional().default(""),
+        notes: z.string().max(300).optional().default(""),
+      })
+    )
+    .max(6)
+    .optional()
+    .default([]),
+  competitors: z
+    .array(
+      z.object({
+        name: z.string().max(80),
+        url: z.string().max(300).optional().default(""),
+        capabilities: z.string().max(300).optional().default(""),
+        pros: z.string().max(300).optional().default(""),
+        cons: z.string().max(300).optional().default(""),
+      })
+    )
+    .max(6)
+    .optional()
+    .default([]),
 });
 
 export type IdeaAutofill = z.infer<typeof ideaAutofillSchema>;
 
+/* ------------------- wave 57 deep-profile normalization ------------------- */
+
+/** Hard caps for the AI-drafted deep profile (the form allows 8 by hand). */
+export const DEEP_PROFILE_AI_MAX = {
+  features: 4,
+  revenuePaths: 3,
+  competitors: 3,
+} as const;
+
+export interface NormalizedDeepProfile {
+  features: Array<{ title: string; detail: string }>;
+  revenuePaths: Array<{ model: string; pricing: string; notes: string }>;
+  competitors: Array<{ name: string; url: string; capabilities: string; pros: string; cons: string }>;
+}
+
+function cleanAiText(v: string | undefined, max: number): string {
+  return stripForeignScript((v ?? "").trim()).slice(0, max);
+}
+
+/**
+ * Clamp the AI-drafted deep profile into the honest, capped shape:
+ *  - entries with an empty key (title/model/name) are dropped, never padded;
+ *  - every string is script-hygiene cleaned (decision #31) and length-clamped;
+ *  - a model-claimed competitor URL is dropped unless it is a plausible
+ *    http(s) link — an AI-invented citation must never survive normalization.
+ */
+export function normalizeDeepProfileArrays(raw: {
+  features?: Array<{ title: string; detail?: string }>;
+  revenuePaths?: Array<{ model: string; pricing?: string; notes?: string }>;
+  competitors?: Array<{ name: string; url?: string; capabilities?: string; pros?: string; cons?: string }>;
+}): NormalizedDeepProfile {
+  const features = (raw.features ?? [])
+    .map((f) => ({ title: cleanAiText(f.title, 120), detail: cleanAiText(f.detail, 600) }))
+    .filter((f) => f.title.length > 0)
+    .slice(0, DEEP_PROFILE_AI_MAX.features);
+  const revenuePaths = (raw.revenuePaths ?? [])
+    .map((p) => ({
+      model: cleanAiText(p.model, 120),
+      pricing: cleanAiText(p.pricing, 200),
+      notes: cleanAiText(p.notes, 600),
+    }))
+    .filter((p) => p.model.length > 0)
+    .slice(0, DEEP_PROFILE_AI_MAX.revenuePaths);
+  const competitors = (raw.competitors ?? [])
+    .map((c) => ({
+      name: cleanAiText(c.name, 120),
+      // No invented citations: an implausible URL degrades to "" honestly.
+      url: /^https?:\/\//.test((c.url ?? "").trim()) ? cleanAiText(c.url, 500) : "",
+      capabilities: cleanAiText(c.capabilities, 600),
+      pros: cleanAiText(c.pros, 600),
+      cons: cleanAiText(c.cons, 600),
+    }))
+    .filter((c) => c.name.length > 0)
+    .slice(0, DEEP_PROFILE_AI_MAX.competitors);
+  return { features, revenuePaths, competitors };
+}
+
 /**
  * Make an LLM autofill safe for the form: map unknown categories onto the
- * curated list ("سایر" as the catch-all) and guarantee at least two tags.
+ * curated list ("سایر" as the catch-all), guarantee at least two tags and
+ * clamp the deep-profile arrays to their honest caps.
  */
-export function normalizeAutofill(raw: IdeaAutofill): IdeaAutofill {
+export function normalizeAutofill(raw: IdeaAutofill): IdeaAutofill & NormalizedDeepProfile {
   const inList = (IDEA_CATEGORIES as readonly string[]).includes(raw.category);
   const tags = [...raw.tags];
   if (tags.length === 0) tags.push("ایده نو", "کسب‌وکار");
   else if (tags.length === 1) tags.push("ایده نو");
-  return { ...raw, category: inList ? raw.category : "سایر", tags: tags.slice(0, 6) };
+  return {
+    ...raw,
+    ...normalizeDeepProfileArrays(raw),
+    category: inList ? raw.category : "سایر",
+    tags: tags.slice(0, 6),
+  };
 }
 
 const AUTOFILL_SYSTEM = `تو دستیار تکمیل فرم ایده در برنامه‌ی FocusOS هستی. با یک عنوان ایده (و گاهی یک توضیح کوتاه از کاربر)، همه‌ی فیلدهای خواسته‌شده را به فارسی ساده پر می‌کنی.
 
 قواعد:
 - خروجی فقط یک JSON معتبر باشد؛ هیچ متن اضافه‌ای ننویس و از \`\`\` استفاده نکن.
-- ساختار JSON دقیقاً این باشد: {"description":"...","problem":"...","targetCustomer":"...","revenueModel":"...","capitalNotes":"...","difficultyNotes":"...","riskNotes":"...","category":"...","tags":["..."]}
+- ساختار JSON دقیقاً این باشد: {"description":"...","problem":"...","targetCustomer":"...","revenueModel":"...","capitalNotes":"...","difficultyNotes":"...","riskNotes":"...","category":"...","tags":["..."],"features":[{"title":"...","detail":"..."}],"revenuePaths":[{"model":"...","pricing":"...","notes":"..."}],"competitors":[{"name":"...","url":"","capabilities":"...","pros":"...","cons":"..."}]}
 - همه‌ی متن‌ها فارسی، مشخص و عملی باشند (۱ تا ۳ جمله)؛ کلی‌گویی و جمله‌های بازشده ممنوع.
 - problem: چه درد واقعی‌ای را حل می‌کند و برای کی دردآور است.
 - targetCustomer: گروه مشخص مشتری با سن/موقعیت (مثلاً «خانم‌های ۲۵ تا ۴۵ سال اهل استایل در شهرهای بزرگ»).
-- revenueModel: پول از کجا می‌آید (فروش مستقیم، اشتراک، کمیسیون، تبلیغات و...).
+- revenueModel: پول از کجا می‌آید (فروش مستقیم، اشتراک، کمیسیون، تبلیغات و...) در یک تا دو جمله.
+- features: ۲ تا ۴ امکان مشخصِ محصول/خدمت؛ هر مورد یک عنوان کوتاه + یک جمله توضیح واقعی.
+- revenuePaths: ۱ تا ۳ راه درآمدی جدا از هم؛ pricing مدل قیمت‌گذاری یا عدد تقریبی به تومان و notes شرط واقعی‌شدن آن درآمد.
+- competitors: ۱ تا ۳ رقیب یا جایگزینِ فعلیِ مشتری؛ capabilities امکانات اصلی آن، pros مزیت‌ها و cons ضعف‌هایش. نام برند جعلی ممنوع است: اگر نام رقیب واقعی مطمئن نیستی، نوعِ جایگزین فعلی را بنویس (مثلاً «فروشگاه‌های حضوری کیف») و url را خالی بگذار؛ url فقط وقتی پر شود که نشانی واقعی و مطمئن است. این‌ها حدسِ اولیه برای تحقیق کاربرند.
 - capitalNotes: برای شروع چقدر سرمایه لازم است (عدد تقریبی به تومان).
 - difficultyNotes: سخت‌ترین بخش اجرا چیست.
 - riskNotes: مهم‌ترین ریسک‌ها (حداکثر ۳ مورد).
@@ -207,6 +304,59 @@ export function buildIdeaAutofillMessages(
     { role: "system", content: hardenSystemPrompt(AUTOFILL_SYSTEM) },
     { role: "user", content: user },
   ];
+}
+
+/* ------------------- wave 57 deep-profile rendering ------------------- */
+
+type DeepEntry = Record<string, string>;
+
+function parseDeepEntries(raw: string | null | undefined): DeepEntry[] {
+  if (!raw) return [];
+  try {
+    const parsed: unknown = JSON.parse(raw);
+    return Array.isArray(parsed)
+      ? parsed.filter(
+          (e): e is DeepEntry =>
+            !!e &&
+            typeof e === "object" &&
+            !Array.isArray(e) &&
+            Object.values(e).every((v) => typeof v === "string")
+        )
+      : [];
+  } catch {
+    return [];
+  }
+}
+
+function renderEntries(entries: DeepEntry[], fields: string[], cap: number): string {
+  return entries
+    .slice(0, cap)
+    .map((e) =>
+      fields
+        .map((f) => (e[f] ?? "").trim())
+        .filter(Boolean)
+        .join(" — ")
+    )
+    .filter((s) => s.length > 0)
+    .join(" | ")
+    .slice(0, 1200);
+}
+
+/**
+ * Render the stored deep-profile JSON columns into compact Persian text for
+ * the score-suggestion prompt. Empty columns render as "" — the prompt line
+ * is omitted entirely, never replaced by a guess.
+ */
+export function renderDeepProfileText(raw: {
+  features: string;
+  competitors: string;
+  revenuePaths: string;
+}): { features: string; competitors: string; revenuePaths: string } {
+  return {
+    features: renderEntries(parseDeepEntries(raw.features), ["title", "detail"], 8),
+    competitors: renderEntries(parseDeepEntries(raw.competitors), ["name", "capabilities", "pros", "cons"], 8),
+    revenuePaths: renderEntries(parseDeepEntries(raw.revenuePaths), ["model", "pricing", "notes"], 8),
+  };
 }
 
 /* --------------------------- score suggestion --------------------------- */
@@ -351,6 +501,11 @@ export interface ScoreSuggestionIdeaInput {
   capitalNotes: string;
   difficultyNotes: string;
   riskNotes: string;
+  // Wave 57 — the deep profile as pre-rendered text (caller serializes the
+  // stored JSON arrays); empty string means "not filled", never a guess.
+  features: string;
+  competitors: string;
+  revenuePaths: string;
   category: string;
 }
 
@@ -365,6 +520,9 @@ export function buildScoreSuggestionMessages(
     idea.problem ? `مسئله: ${clean(idea.problem)}` : "",
     idea.targetCustomer ? `مشتری هدف: ${clean(idea.targetCustomer, 400)}` : "",
     idea.revenueModel ? `مدل درآمد: ${clean(idea.revenueModel, 400)}` : "",
+    idea.features ? `امکانات ایده: ${clean(idea.features)}` : "",
+    idea.competitors ? `تحلیل رقبا (امکانات/مزایا/معایب): ${clean(idea.competitors)}` : "",
+    idea.revenuePaths ? `راه‌های درآمدی: ${clean(idea.revenuePaths)}` : "",
     idea.capitalNotes ? `سرمایه: ${clean(idea.capitalNotes, 300)}` : "",
     idea.difficultyNotes ? `دشواری: ${clean(idea.difficultyNotes, 300)}` : "",
     idea.riskNotes ? `ریسک: ${clean(idea.riskNotes)}` : "",
@@ -451,8 +609,53 @@ export const ideaIntakeSchema = z.object({
   riskNotes: z.string().min(2).max(300),
   category: z.string().min(2).max(60),
   tags: z.array(z.string().min(2).max(30)).min(1).max(8),
+  // Wave 57 — deep-profile drafts. Optional + clamped downstream: a sentence
+  // that says nothing about competitors yields an empty array, never a guess.
+  features: z
+    .array(z.object({ title: z.string().max(80), detail: z.string().max(300) }))
+    .max(6)
+    .optional()
+    .default([]),
+  revenuePaths: z
+    .array(
+      z.object({
+        model: z.string().max(80),
+        pricing: z.string().max(150).optional().default(""),
+        notes: z.string().max(300).optional().default(""),
+      })
+    )
+    .max(6)
+    .optional()
+    .default([]),
+  competitors: z
+    .array(
+      z.object({
+        name: z.string().max(80),
+        url: z.string().max(300).optional().default(""),
+        capabilities: z.string().max(300).optional().default(""),
+        pros: z.string().max(300).optional().default(""),
+        cons: z.string().max(300).optional().default(""),
+      })
+    )
+    .max(6)
+    .optional()
+    .default([]),
   /** Fields that could NOT be extracted from the sentence — honest gaps. */
-  unknowns: z.array(z.enum(["problem", "targetCustomer", "revenueModel", "capital", "risk", "difficulty"])).max(6),
+  unknowns: z
+    .array(
+      z.enum([
+        "problem",
+        "targetCustomer",
+        "revenueModel",
+        "capital",
+        "risk",
+        "difficulty",
+        "features",
+        "competitors",
+        "revenuePaths",
+      ])
+    )
+    .max(9),
   /** Only the questions whose answers materially change the analysis. */
   questions: z.array(z.string().min(5).max(200)).max(3),
   /** Self-reported extraction confidence 0..100 (advisory, shown to user). */
@@ -465,13 +668,14 @@ export type IdeaIntake = z.infer<typeof ideaIntakeSchema>;
  * Make intake output safe: map unknown categories onto the curated list and
  * clamp confidence into 0..100.
  */
-export function normalizeIdeaIntake(raw: IdeaIntake): IdeaIntake {
+export function normalizeIdeaIntake(raw: IdeaIntake): IdeaIntake & NormalizedDeepProfile {
   const inList = (IDEA_CATEGORIES as readonly string[]).includes(raw.category);
   const tags = [...raw.tags];
   if (tags.length === 0) tags.push("ایده نو", "کسب‌وکار");
   else if (tags.length === 1) tags.push("ایده نو");
   return {
     ...raw,
+    ...normalizeDeepProfileArrays(raw),
     category: inList ? raw.category : "سایر",
     tags: tags.slice(0, 6),
     confidence: Math.min(100, Math.max(0, Math.round(raw.confidence))),
@@ -482,10 +686,11 @@ const INTAKE_SYSTEM = `تو موتور پذیرش هوشمند ایده در Foc
 
 قواعد:
 - خروجی فقط JSON معتبر، بدون \`\`\` و متن اضافه، دقیقاً این ساختار:
-{"title":"...","description":"...","problem":"...","targetCustomer":"...","revenueModel":"...","capitalNotes":"...","difficultyNotes":"...","riskNotes":"...","category":"...","tags":["..."],"unknowns":["..."],"questions":["..."],"confidence":60}
+{"title":"...","description":"...","problem":"...","targetCustomer":"...","revenueModel":"...","capitalNotes":"...","difficultyNotes":"...","riskNotes":"...","category":"...","tags":["..."],"features":[{"title":"...","detail":"..."}],"revenuePaths":[{"model":"...","pricing":"...","notes":"..."}],"competitors":[{"name":"...","url":"","capabilities":"...","pros":"...","cons":"..."}],"unknowns":["..."],"questions":["..."],"confidence":60}
 - title کوتاه و قابل تشخیص (حداکثر ~۸ کلمه)؛ اگر کاربر خودش عنوان گفته همان را به‌کار ببر.
 - همه‌ی متن‌ها فارسی، مشخص و عملی؛ فقط چیزهایی که از جمله‌ی کاربر قابل استنباط است را بنویس، نه حدس‌های نمایشی.
-- unknowns: فیلدهایی که از جمله معلوم نشدند؛ فقط می‌توانی از این‌ها را بگذاری: "problem","targetCustomer","revenueModel","capital","risk","difficulty".
+- features/revenuePaths/competitors: فقط اگر از جمله‌ی کاربر معلوم بود پر کن؛ وگرنه آرایهٔ خالی بده و همان فیلد را در unknowns بگذار. در competitors نام برند جعلی ممنوع است — جایگزین فعلی را بنویس و url را خالی بگذار.
+- unknowns: فیلدهایی که از جمله معلوم نشدند؛ فقط می‌توانی از این‌ها را بگذاری: "problem","targetCustomer","revenueModel","capital","risk","difficulty","features","competitors","revenuePaths".
 - questions: حداکثر ۲ پرسش کوتاه فارسی — فقط پرسش‌هایی که جوابشان تحلیل را عوض می‌کند (مثلاً مدل درآمد مشخص نیست). اگر همه‌چیز روشن است، آرایه خالی باشد.
 - confidence: عدد ۰ تا ۱۰۰ برای اطمینان خودت از استخراج.
 - category باید دقیقاً یکی از این‌ها باشد: ${IDEA_CATEGORIES.join("، ")}.

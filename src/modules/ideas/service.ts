@@ -13,6 +13,8 @@ import { similarity, pairSimilarityFromTokens, tokenize } from "@/modules/scorin
 import {
   buildMergePlan,
   travelProvenance,
+  unionDeepArrays,
+  type DeepArrayField,
   type MergePlanField,
   parseStringArrayField,
   parseLinkArrayField,
@@ -200,18 +202,34 @@ export async function mergeIdeas(
   const copied: Record<string, string> = {};
   for (const f of plan.fieldsTaken) copied[f.field] = absorb[f.field];
 
+  // Wave 57 — the deep-profile arrays are a UNION (never overwritten): both
+  // ideas' analyses survive the merge side by side, deduped by entry key.
+  const deepUnioned: Partial<Record<DeepArrayField, string>> = {};
+  for (const d of plan.deepArraysToAdd) {
+    deepUnioned[d.field] = JSON.stringify(unionDeepArrays(d.field, primary[d.field], absorb[d.field]));
+  }
+
   // Provenance ledger: the primary's own entries are never altered; fields
   // copied from the absorbed idea inherit its ledger entry when the primary
   // has none (source stays honest — no invented confirmations).
   const primaryLedger = parseFieldSources(primary.fieldSources);
   const absorbLedger = parseFieldSources(absorb.fieldSources);
   travelProvenance(primaryLedger, absorbLedger, fieldsTaken);
+  // Deep arrays: the union is an absorbed contribution — the primary's own
+  // ledger entry is never altered; an added analysis inherits the absorbed
+  // idea's provenance only when the primary has none (no invented confirm).
+  for (const d of plan.deepArraysToAdd) {
+    if (!primaryLedger[d.field] && absorbLedger[d.field]) {
+      primaryLedger[d.field] = absorbLedger[d.field];
+    }
+  }
 
   const [updatedPrimary, updatedAbsorb] = await db.$transaction(async (tx) => {
     const p = await tx.idea.update({
       where: { id: primary.id },
       data: {
         ...copied,
+        ...deepUnioned,
         description: `${primary.description}${plan.notePreview}`,
         tags: JSON.stringify(Array.from(new Set([...parseStringArrayField(primary.tags), ...parseStringArrayField(absorb.tags)]))),
         researchLinks: JSON.stringify(unionLinks(primary.researchLinks, absorb.researchLinks)),

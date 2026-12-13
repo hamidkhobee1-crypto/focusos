@@ -154,6 +154,11 @@ export const AI_TRACKED_FIELDS = [
   "capitalNotes",
   "difficultyNotes",
   "riskNotes",
+  // Wave 57 — the deep profile arrays ride the same ledger: AI-drafted
+  // entries start EXTRACTED and only user action strengthens the tag.
+  "revenuePaths",
+  "features",
+  "competitors",
   "category",
   "tags",
 ] as const;

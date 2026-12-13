@@ -9,6 +9,7 @@ import { z } from "zod";
 import {
   buildScoreSuggestionMessages,
   normalizeScoreSuggestion,
+  renderDeepProfileText,
   scoreSuggestionSchema,
 } from "@/lib/ai/helpers";
 import { runModelJson } from "@/lib/ai/run";
@@ -36,6 +37,10 @@ export const POST = withApi(
         capitalNotes: true,
         difficultyNotes: true,
         riskNotes: true,
+        // Wave 57 — the deep profile feeds competitiveEdge/revenue scoring.
+        features: true,
+        competitors: true,
+        revenuePaths: true,
         category: true,
       },
     });
@@ -51,6 +56,11 @@ export const POST = withApi(
         capitalNotes: idea.capitalNotes,
         difficultyNotes: idea.difficultyNotes,
         riskNotes: idea.riskNotes,
+        ...renderDeepProfileText({
+          features: idea.features,
+          competitors: idea.competitors,
+          revenuePaths: idea.revenuePaths,
+        }),
         category: idea.category,
       }),
       scoreSuggestionSchema,

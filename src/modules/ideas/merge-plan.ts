@@ -53,6 +53,66 @@ export const MERGEABLE_TEXT_FIELDS = [
 
 export type MergeableField = (typeof MERGEABLE_TEXT_FIELDS)[number];
 
+/**
+ * Wave 57 — the deep-profile JSON-array fields. Unlike text fields they are
+ * NEVER overwritten or fill-if-empty: the merge is a UNION deduped by the
+ * entry key (features→title, competitors→name, revenuePaths→model), so both
+ * ideas' analyses survive the merge side by side.
+ */
+export type DeepArrayField = "features" | "competitors" | "revenuePaths";
+
+export const MERGE_DEEP_ARRAY_FIELDS = ["features", "competitors", "revenuePaths"] as const satisfies readonly DeepArrayField[];
+
+export const MERGE_DEEP_ARRAY_LABELS: Record<DeepArrayField, string> = {
+  features: "امکانات ایده",
+  competitors: "رقبا",
+  revenuePaths: "راه‌های درآمدی",
+};
+
+const DEEP_ARRAY_KEY: Record<DeepArrayField, string> = {
+  features: "title",
+  competitors: "name",
+  revenuePaths: "model",
+};
+
+function parseDeepArrayField(raw: string): Array<Record<string, string>> {
+  try {
+    const parsed: unknown = JSON.parse(raw);
+    return Array.isArray(parsed)
+      ? parsed.filter(
+          (e): e is Record<string, string> =>
+            !!e &&
+            typeof e === "object" &&
+            !Array.isArray(e) &&
+            Object.values(e).every((v) => typeof v === "string")
+        )
+      : [];
+  } catch {
+    return [];
+  }
+}
+
+/**
+ * Union the two ideas' deep arrays, deduped by the entry key
+ * (case-insensitive trim, order-preserving: primary entries first).
+ */
+export function unionDeepArrays(
+  field: DeepArrayField,
+  primaryRaw: string,
+  absorbRaw: string
+): Array<Record<string, string>> {
+  const key = DEEP_ARRAY_KEY[field];
+  const seen = new Set<string>();
+  const out: Array<Record<string, string>> = [];
+  for (const entry of [...parseDeepArrayField(primaryRaw), ...parseDeepArrayField(absorbRaw)]) {
+    const k = (entry[key] ?? "").trim().toLowerCase();
+    if (!k || seen.has(k)) continue;
+    seen.add(k);
+    out.push(entry);
+  }
+  return out;
+}
+
 /** Persian labels for the merge preview UI — single source of truth. */
 export const MERGE_FIELD_LABELS: Record<MergeableField, string> = {
   description: "توضیح",
@@ -71,11 +131,22 @@ export type MergeIdeaRow = {
   tags: string;
   researchLinks: string;
   fieldSources: string;
+  /** Wave 57 — deep-profile JSON arrays (unioned, never overwritten). */
+  features: string;
+  competitors: string;
+  revenuePaths: string;
 } & Record<MergeableField, string>;
 
 export interface MergePlanField {
   field: MergeableField;
   label: string;
+}
+
+export interface MergePlanDeepArray {
+  field: DeepArrayField;
+  label: string;
+  /** Entries the union will ADD to the primary (deduped by the entry key). */
+  addCount: number;
 }
 
 export interface MergePlan {
@@ -87,6 +158,8 @@ export interface MergePlan {
   tagsToAdd: string[];
   /** New research links the union will ADD (deduped by URL). */
   linksToAddCount: number;
+  /** Wave 57 — deep-profile arrays the union will ADD (deduped by entry key). */
+  deepArraysToAdd: MergePlanDeepArray[];
   /** The absorbed idea carries its own analytic score row. */
   absorbHasScores: boolean;
   /** Honest Persian paragraph shown in the confirm dialog. */
@@ -133,6 +206,19 @@ export function buildMergePlan(
     return url && !primaryUrls.has(url);
   }).length;
 
+  const deepArraysToAdd: MergePlanDeepArray[] = [];
+  for (const field of MERGE_DEEP_ARRAY_FIELDS) {
+    const primaryCount = parseDeepArrayField(primary[field]).length;
+    const unionCount = unionDeepArrays(field, primary[field], absorb[field]).length;
+    if (unionCount > primaryCount) {
+      deepArraysToAdd.push({
+        field,
+        label: MERGE_DEEP_ARRAY_LABELS[field],
+        addCount: unionCount - primaryCount,
+      });
+    }
+  }
+
   const takenNames = fieldsTaken.map((f) => f.label);
   const parts: string[] = [];
   parts.push(
@@ -155,6 +241,13 @@ export function buildMergePlan(
       ? `${formatFaDigits(linksToAddCount)} لینک تحقیق جدید اضافه می‌شود.`
       : "لینک تحقیق جدیدی اضافه نمی‌شود."
   );
+  parts.push(
+    deepArraysToAdd.length > 0
+      ? `از تحلیل عمیق ایدهٔ دوم این‌ها اجتماع می‌شوند: ${deepArraysToAdd
+          .map((d) => `${formatFaDigits(d.addCount)} ${d.label}`)
+          .join("، ")}.`
+      : "امکان، رقیب یا راه درآمد جدیدی از ایدهٔ دوم اضافه نمی‌شود."
+  );
   if (absorbHasScores) {
     parts.push(
       "توجه: امتیاز تحلیلی ثبت‌شدهٔ ایدهٔ دوم با آرشیو حفظ می‌شود ولی به ایدهٔ اصلی منتقل نمی‌شود."
@@ -173,6 +266,7 @@ export function buildMergePlan(
     fieldsKept,
     tagsToAdd,
     linksToAddCount,
+    deepArraysToAdd,
     absorbHasScores,
     summary: parts.filter(Boolean).join(" "),
     notePreview,

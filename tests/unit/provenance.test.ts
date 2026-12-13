@@ -36,7 +36,20 @@ describe("composeFieldSources (create path)", () => {
     expect(ledger.description.tag).toBe("EXTRACTED");
     expect(ledger.tags.tag).toBe("EXTRACTED");
     expect(Object.keys(ledger).sort()).toEqual(
-      ["capitalNotes", "category", "description", "difficultyNotes", "problem", "revenueModel", "riskNotes", "tags", "targetCustomer"].sort()
+      [
+        "capitalNotes",
+        "category",
+        "competitors",
+        "description",
+        "difficultyNotes",
+        "features",
+        "problem",
+        "revenueModel",
+        "revenuePaths",
+        "riskNotes",
+        "tags",
+        "targetCustomer",
+      ].sort()
     );
   });
 
@@ -77,7 +90,7 @@ describe("composeFieldSources (create path)", () => {
     expect(ledger["hackerField"]).toBeUndefined();
     expect(ledger["evil"]).toBeUndefined();
     expect(ledger["title"]).toBeUndefined();
-    expect(Object.keys(ledger)).toHaveLength(9);
+    expect(Object.keys(ledger)).toHaveLength(12);
   });
 });
 

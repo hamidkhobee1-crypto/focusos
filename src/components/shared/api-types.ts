@@ -90,6 +90,10 @@ export interface Idea {
   riskNotes: string;
   // Stored as JSON in DB; API may return the raw string or a parsed value.
   researchLinks: string | ResearchLink[];
+  // Wave 57 — the deep idea profile (JSON arrays; raw string or parsed).
+  revenuePaths: string | Array<{ model: string; pricing: string; notes: string }>;
+  features: string | Array<{ title: string; detail: string }>;
+  competitors: string | Array<{ name: string; url: string; capabilities: string; pros: string; cons: string }>;
   category: string;
   tags: string | string[];
   status: "BACKLOG" | "ARCHIVED";
@@ -100,6 +104,17 @@ export interface Idea {
   score?: IdeaScoreBrief | null;
   intelligence?: IdeaIntelligence;
 }
+
+// Wave 57 — entry shapes kept as named types for pages that need them.
+export type IdeaRevenuePathEntry = { model: string; pricing: string; notes: string };
+export type IdeaFeatureEntry = { title: string; detail: string };
+export type IdeaCompetitorEntry = {
+  name: string;
+  url: string;
+  capabilities: string;
+  pros: string;
+  cons: string;
+};
 
 export type IdeaBucket =
   | "EXECUTE_FIRST"

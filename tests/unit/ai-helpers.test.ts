@@ -330,6 +330,9 @@ describe("scoreSuggestionSchema + normalizeScoreSuggestion", () => {
       capitalNotes: "",
       difficultyNotes: "",
       riskNotes: "",
+      features: "",
+      competitors: "",
+      revenuePaths: "",
       category: "",
     })[0];
     for (const key of [
@@ -356,6 +359,9 @@ describe("scoreSuggestionSchema + normalizeScoreSuggestion", () => {
       capitalNotes: "",
       difficultyNotes: "",
       riskNotes: "",
+      features: "",
+      competitors: "",
+      revenuePaths: "",
       category: "",
     })[0];
     for (const key of [
@@ -383,6 +389,9 @@ describe("scoreSuggestionSchema + normalizeScoreSuggestion", () => {
       capitalNotes: "",
       difficultyNotes: "",
       riskNotes: "",
+      features: "",
+      competitors: "",
+      revenuePaths: "",
       category: "",
     })[0];
     // Full-sentence rule — no telegraphic keyword lists.
@@ -412,6 +421,9 @@ describe("buildScoreSuggestionMessages", () => {
       capitalNotes: "",
       difficultyNotes: "",
       riskNotes: "",
+      features: "",
+      competitors: "",
+      revenuePaths: "",
       category: "فروشگاه آنلاین",
     });
     expect(messages[1].content).toContain("کیف دست‌دوز");

@@ -98,6 +98,16 @@ model Idea {
   difficultyNotes   String    @default("")
   riskNotes         String    @default("")
   researchLinks     String    @default("[]") // JSON: [{title,url}]
+  // ── Wave 57 — the deep idea profile (additive JSON-array TEXT columns;
+  // legacy rows read as empty arrays, never fabricated) ──
+  // revenuePaths: [{model, pricing, notes}] — the honest monetization paths.
+  // features:     [{title, detail}] — what the product/service actually offers.
+  // competitors:  [{name, url, capabilities, pros, cons}] — competitor
+  //               analysis; a non-empty `url` backs RESEARCHED provenance,
+  //               an empty one means the entry stays unverified.
+  revenuePaths      String    @default("[]")
+  features          String    @default("[]")
+  competitors       String    @default("[]")
   category          String    @default("")
   tags              String    @default("[]") // JSON: string[]
   status            String    @default("BACKLOG") // BACKLOG | ARCHIVED

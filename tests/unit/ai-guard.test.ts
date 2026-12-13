@@ -86,7 +86,8 @@ describe("hardenSystemPrompt", () => {
       buildIdeaIntakeMessages("یک جمله تمیز درباره ایده")[0].content,
       buildScoreSuggestionMessages({
         title: "t", description: "", problem: "", targetCustomer: "",
-        revenueModel: "", capitalNotes: "", difficultyNotes: "", riskNotes: "", category: "",
+        revenueModel: "", capitalNotes: "", difficultyNotes: "", riskNotes: "",
+        features: "", competitors: "", revenuePaths: "", category: "",
       })[0].content,
       buildTaskSuggestionMessages({ title: "p", description: "", targetMetric: "", existingTasks: [] })[0].content,
       // The assistant prompt is hardened at build time, not in the raw constant.

@@ -22,6 +22,28 @@ export const researchLink = z.object({
   url: z.string().max(2048),
 });
 
+// Wave 57 — the deep idea profile: structured monetization paths, features
+// and competitor analysis. Each entry is one small honest claim (a row, not
+// an essay) and arrays are capped so one form cannot become noise.
+export const revenuePathSchema = z.object({
+  model: z.string().trim().min(1, "نام راه درآمد الزامی است").max(120),
+  pricing: z.string().trim().max(200).default(""),
+  notes: z.string().trim().max(600).default(""),
+});
+export const ideaFeatureSchema = z.object({
+  title: z.string().trim().min(1, "عنوان امکان الزامی است").max(120),
+  detail: z.string().trim().max(600).default(""),
+});
+export const ideaCompetitorSchema = z.object({
+  name: z.string().trim().min(1, "نام رقیب الزامی است").max(120),
+  // Source URL: a non-empty url backs RESEARCHED provenance; empty stays
+  // unverified. Never auto-filled by the AI unless it is truly certain.
+  url: z.string().trim().max(500).default(""),
+  capabilities: z.string().trim().max(600).default(""),
+  pros: z.string().trim().max(600).default(""),
+  cons: z.string().trim().max(600).default(""),
+});
+
 // ---------- auth ----------
 export const registerSchema = z.object({
   name: z.string().trim().min(1, "نام الزامی است").max(80),
@@ -59,6 +81,10 @@ export const ideaCreateSchema = z.object({
   category: z.string().max(60).default(""),
   tags: z.array(z.string().trim().max(40)).max(20).default([]),
   researchLinks: z.array(researchLink).max(20).default([]),
+  // Wave 57 — the deep profile arrays (see revenuePathSchema above).
+  revenuePaths: z.array(revenuePathSchema).max(8).default([]),
+  features: z.array(ideaFeatureSchema).max(8).default([]),
+  competitors: z.array(ideaCompetitorSchema).max(8).default([]),
   // Provenance — AI extraction ≠ user confirmation. Fields listed here were
   // shown to the user and explicitly confirmed/edited after AI extraction.
   confirmedFields: z.array(z.string().trim().max(40)).max(30).default([]),

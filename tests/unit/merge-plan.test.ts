@@ -26,6 +26,9 @@ function row(overrides: Partial<MergeIdeaRow>): MergeIdeaRow {
     tags: "[]",
     researchLinks: "[]",
     fieldSources: "{}",
+    features: "[]",
+    competitors: "[]",
+    revenuePaths: "[]",
     ...overrides,
   };
 }
