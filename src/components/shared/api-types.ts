@@ -219,6 +219,24 @@ export interface IdeaScoreResponse extends IdeaScoreTexts {
   unknownCriteria?: string[];
 }
 
+/** Wave #56 — one row of the comparison board source (GET /api/ideas/compare).
+ *  Every value is the STORED scoring-v2 number — nothing is recomputed on the
+ *  wire; the pure builder (src/modules/ideas/comparison.ts) shapes the table. */
+export interface IdeaCompareItem {
+  id: string;
+  title: string;
+  scores: CriterionScores;
+  unknownCriteria: string[];
+  finalScore: number;
+  attractiveness: number;
+  profileFit: number;
+  evidence: number;
+}
+
+export interface IdeaCompareResponse {
+  ideas: IdeaCompareItem[];
+}
+
 /* ------------------------------ Projects ------------------------------ */
 
 export type ProjectRole = "MAIN" | "RESEARCH";

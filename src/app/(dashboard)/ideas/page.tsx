@@ -12,6 +12,7 @@ import {
   Pencil,
   Plus,
   RefreshCw,
+  Scale,
   Search,
   Sparkles,
   Trash2,
@@ -55,11 +56,16 @@ import { formatFa } from "@/components/shared/format";
 import type {
   DuplicatePair,
   Idea,
+  IdeaCompareItem,
+  IdeaCompareResponse,
   MergePreview,
   ResearchLink,
   SimilarIdea,
 } from "@/components/shared/api-types";
 import { BUCKET_LABELS } from "@/components/shared/scoring-criteria";
+// Wave #56 — the pure comparison builder shapes the side-by-side table from
+// the STORED score rows; the page never recomputes or invents a number.
+import { buildIdeaComparison } from "@/modules/ideas/comparison";
 import { VoiceGuide } from "@/components/shared/voice-guide";
 import { IDEA_CATEGORIES, type IdeaAutofill } from "@/lib/ai/helpers";
 
@@ -222,6 +228,18 @@ export default function IdeasPage() {
   const [dupOpen, setDupOpen] = React.useState(false);
   const [dupLoading, setDupLoading] = React.useState(false);
   const [dupPairs, setDupPairs] = React.useState<DuplicatePair[]>([]);
+  // Wave #56 — the comparison board: 2–4 stored score rows side by side.
+  // Nothing auto-compares: the user picks the ideas, the board renders the
+  // stored numbers with honest «نامشخص» cells and no fabricated winner.
+  const [compareOpen, setCompareOpen] = React.useState(false);
+  const [compareLoading, setCompareLoading] = React.useState(false);
+  const [compareItems, setCompareItems] = React.useState<IdeaCompareItem[]>([]);
+  const [compareSelected, setCompareSelected] = React.useState<string[]>([]);
+  const comparison = buildIdeaComparison(
+    compareSelected
+      .map((id) => compareItems.find((i) => i.id === id))
+      .filter((i): i is IdeaCompareItem => !!i)
+  );
   const [autofilling, setAutofilling] = React.useState(false);
   const [autofilled, setAutofilled] = React.useState<ReadonlySet<string>>(new Set());
 
@@ -555,6 +573,35 @@ export default function IdeasPage() {
     }
   };
 
+  // Wave #56 — load the scored BACKLOG ideas (the endpoint sorts them
+  // finalScore-desc) and preselect the top two so the dialog opens with a
+  // real comparison instead of an empty selection.
+  const openCompare = async () => {
+    setCompareOpen(true);
+    setCompareItems([]);
+    setCompareSelected([]);
+    setCompareLoading(true);
+    try {
+      const res = await api<IdeaCompareResponse>("/api/ideas/compare");
+      const items = Array.isArray(res?.ideas) ? res.ideas : [];
+      setCompareItems(items);
+      setCompareSelected(items.slice(0, 2).map((i) => i.id));
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "خطای شبکه — دوباره تلاش کنید");
+      setCompareOpen(false);
+    } finally {
+      setCompareLoading(false);
+    }
+  };
+
+  const toggleCompare = (id: string) => {
+    setCompareSelected((prev) => {
+      if (prev.includes(id)) return prev.filter((x) => x !== id);
+      if (prev.length >= 4) return prev; // hard cap — the checkbox is disabled too
+      return [...prev, id];
+    });
+  };
+
   const save = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!form.title.trim()) {
@@ -703,6 +750,10 @@ export default function IdeasPage() {
             <Button variant="outline" onClick={() => void openDuplicates()} className="h-11">
               <GitCompare className="size-4 text-primary" aria-hidden="true" />
               دوگانه‌یاب
+            </Button>
+            <Button variant="outline" onClick={() => void openCompare()} className="h-11">
+              <Scale className="size-4 text-primary" aria-hidden="true" />
+              مقایسه
             </Button>
             <Button onClick={openCreate} className="h-11">
               <Plus className="size-4" aria-hidden="true" />
@@ -1425,6 +1476,123 @@ export default function IdeasPage() {
                 </li>
               ))}
             </ul>
+          )}
+        </DialogContent>
+      </Dialog>
+
+      {/* Wave #56 — میز مقایسهٔ ایده‌ها: 2–4 stored score rows side by side.
+          Unknown criteria stay «نامشخص» and can never win, a tie picks
+          nobody, and the footer says plainly that the board is advisory. */}
+      <Dialog open={compareOpen} onOpenChange={setCompareOpen}>
+        <DialogContent className="max-h-[90vh] overflow-x-hidden overflow-y-auto sm:max-w-2xl">
+          <DialogHeader>
+            <DialogTitle className="flex items-center gap-2">
+              <Scale className="size-4 text-primary" aria-hidden="true" />
+              مقایسهٔ ایده‌ها
+            </DialogTitle>
+            <DialogDescription>
+              دو تا چهار ایدهٔ امتیازگرفته را کنار هم بگذارید — جدول از همان امتیازهای ثبت‌شدهٔ شما ساخته می‌شود؛ هیچ عددی دوباره‌محاسبه یا اضافه نمی‌شود و نتیجه صرفاً مشورتی است.
+            </DialogDescription>
+          </DialogHeader>
+          {compareLoading ? (
+            <div className="space-y-2">
+              <Skeleton className="h-14 w-full" />
+              <Skeleton className="h-14 w-full" />
+            </div>
+          ) : compareItems.length === 0 ? (
+            <p className="text-sm text-muted-foreground">
+              هنوز هیچ ایدهٔ امتیازگرفته‌ای ندارید — اول از صفحهٔ «امتیازدهی» یک ایده را امتیاز بدهید تا مقایسه معنا پیدا کند.
+            </p>
+          ) : (
+            <div className="space-y-3">
+              <div className="space-y-1.5">
+                {compareItems.map((item) => {
+                  const checked = compareSelected.includes(item.id);
+                  const disabled = !checked && compareSelected.length >= 4;
+                  return (
+                    <label
+                      key={item.id}
+                      className={`flex items-center justify-between gap-2 rounded-md border p-2 text-sm ${disabled ? "opacity-50" : "cursor-pointer"}`}
+                    >
+                      <span className="flex min-w-0 items-center gap-2">
+                        <input
+                          type="checkbox"
+                          className="size-4 accent-primary"
+                          checked={checked}
+                          disabled={disabled}
+                          onChange={() => toggleCompare(item.id)}
+                          aria-label={`افزودن «${item.title}» به مقایسه`}
+                        />
+                        <span className="min-w-0 truncate">{item.title}</span>
+                      </span>
+                      <Badge variant="outline" className="shrink-0">
+                        امتیاز: {formatFa(Math.round(item.finalScore * 10) / 10)}
+                      </Badge>
+                    </label>
+                  );
+                })}
+              </div>
+              {comparison ? (
+                <div className="space-y-2">
+                  <div className="overflow-x-auto rounded-md border">
+                    <table className="w-full border-collapse text-xs" aria-label="جدول مقایسهٔ ایده‌ها">
+                      <thead>
+                        <tr className="border-b bg-muted/40">
+                          <th scope="col" className="p-2 text-start font-medium">
+                            معیار (وزن)
+                          </th>
+                          {comparison.columns.map((col) => (
+                            <th scope="col" key={col.id} className="p-2 text-start font-medium">
+                              <span className="line-clamp-2">{col.title}</span>
+                            </th>
+                          ))}
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {comparison.rows.map((row) => (
+                          <tr key={row.key} className="border-b last:border-0">
+                            <th scope="row" className="p-2 text-start align-top font-normal text-muted-foreground">
+                              {row.label}
+                              {row.weight > 0 ? <span className="opacity-70"> ({formatFa(row.weight)}٪)</span> : null}
+                            </th>
+                            {row.cells.map((cell, i) => (
+                              <td
+                                key={comparison.columns[i]?.id ?? i}
+                                className={`p-2 ${cell.best ? "bg-primary/10 font-semibold text-primary" : ""}`}
+                              >
+                                {cell.unknown ? (
+                                  <span className="text-muted-foreground">نامشخص</span>
+                                ) : (
+                                  formatFa(cell.value ?? 0)
+                                )}
+                              </td>
+                            ))}
+                          </tr>
+                        ))}
+                        <tr className="border-t bg-muted/30 text-sm">
+                          <th scope="row" className="p-2 text-start font-semibold">
+                            امتیاز نهایی
+                          </th>
+                          {comparison.finalRow.cells.map((cell, i) => (
+                            <td
+                              key={comparison.columns[i]?.id ?? i}
+                              className={`p-2 font-semibold ${cell.best ? "text-primary" : ""}`}
+                            >
+                              {formatFa(Math.round((cell.value ?? 0) * 10) / 10)}
+                            </td>
+                          ))}
+                        </tr>
+                      </tbody>
+                    </table>
+                  </div>
+                  <p className="text-[11px] leading-5 text-muted-foreground">{comparison.advisory}</p>
+                </div>
+              ) : (
+                <p className="text-xs text-muted-foreground">
+                  دست‌کم دو ایده انتخاب کنید تا جدول مقایسه ساخته شود (بیشینهٔ ۴).
+                </p>
+              )}
+            </div>
           )}
         </DialogContent>
       </Dialog>
