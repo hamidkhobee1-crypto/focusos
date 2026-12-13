@@ -403,7 +403,7 @@ export default function SettingsPage() {
           markProfileComplete: true,
         }),
       });
-      toast.success("پروفایل عملیاتی ذخیره شد — تحلیل ایده‌ها از این پس از آن استفاده می‌کند.");
+      toast.success("پروفایل عملیاتی ذخیره شد — هوشمندی ایده‌ها از این پس از آن استفاده می‌کند.");
       await refresh();
     } catch (error) {
       toast.error(error instanceof Error ? error.message : "خطای شبکه — دوباره تلاش کنید");
@@ -667,7 +667,7 @@ export default function SettingsPage() {
             پروفایل عملیاتی شخصی
           </CardTitle>
           <CardDescription>
-            مهارت‌ها، زمان، سرمایه و محدودیت‌های واقعی شما — مبنای تحلیل ایده‌ها و پیشنهادها. خالی = نامشخص، هرگز جعلی پر نمی‌شود.
+            مهارت‌ها، زمان، سرمایه و محدودیت‌های واقعی شما — مبنای هوشمندی ایده‌ها و پیشنهادها. خالی = نامشخص، هرگز جعلی پر نمی‌شود.
           </CardDescription>
         </CardHeader>
         <CardContent>

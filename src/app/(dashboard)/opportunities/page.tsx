@@ -1153,7 +1153,7 @@ export default function OpportunitiesPage() {
         <EmptyState
           icon={Radar}
           title="هنوز فرصتی ثبت نشده است"
-          hint="فرصت‌هایی که در وب، اخبار یا گفت‌وگوها می‌بینید را با منبع و سطح اعتماد ثبت کنید تا در تحلیل ایده‌ها استفاده شوند."
+          hint="فرصت‌هایی که در وب، اخبار یا گفت‌وگوها می‌بینید را با منبع و سطح اعتماد ثبت کنید تا در هوشمندی ایده‌ها استفاده شوند."
           action={
             <Button onClick={openCreate} className="h-11">
               <Plus className="size-4" aria-hidden="true" />

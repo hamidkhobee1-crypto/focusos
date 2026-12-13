@@ -1,25 +1,40 @@
 #!/usr/bin/env python3
 """FocusOS Persian voice guides — pre-generated with Microsoft neural TTS.
 
-Voice: fa-IR-DilaraNeural (professional Persian female voice), slightly
-slowed (-8%) for clarity across ages 17-70. Output: MP3 clips in
-public/audio/guides/<name>.mp3, shipped as static Workers assets.
+Professional audio pipeline (decision #62 — «صوت را حرفه‌ای‌تر، زیباتر و
+روان‌تر کن»): every narration is split into sentences, each sentence is
+synthesized separately with fa-IR-DilaraNeural at a gently fluent rate
+(-5%, was -8%), leading/trailing silence is trimmed per sentence, natural
+calibrated pauses are inserted between sentences (300ms after a period,
+420ms after a question, 240ms after a colon/semicolon), and the assembled
+clip is re-encoded once with EBU R128 loudness normalization
+(-16 LUFS / -1.5 dBTP) at 64kbps mono — consistent, podcast-grade loudness
+across all clips. Output: MP3 clips in public/audio/guides/<name>.mp3,
+shipped as static Workers assets. If the segmented pipeline fails for a
+clip, the generator falls back to the single-shot synthesis for THAT clip
+(then loudness-normalizes it too) and logs the fallback honestly; a clip
+that fails both paths is never left on disk.
 
 Every narration is a fuller, step-by-step explanation of the section it
 belongs to (what it is -> how to use it, with real numbers from the app ->
 one closing tip). All facts in the texts are verified against the real
-behaviour of the app: 9 themes, 180-minute default daily capacity,
-5-240 min focus sessions (default 25), scoring weights 25/20/15/15/10/15,
-one main + one research project, weekly-review fields, assistant privacy.
-The 10 "-form" clips narrate the real fields of every create/edit dialog:
-6 decision kinds, 7 evidence types, 8 opportunity source types, the
-actual/estimated/potential money rule, risk scale 1-5 with mitigation +
-contingency, task priority + 5-1200 min estimates, manual planner items
-5-720 min, and the mandatory postpone reason.
+behaviour of the app (decision #62 refresh, waves #52-#61): the six sidebar
+nav groups, the golden-ecosystem dashboard cards, the two idea-registration
+paths (smart intake sentence + manual form), the deep idea profile (revenue
+paths with pricing/condition, features, competitor analysis with
+pros/cons + researched provenance), scoring engine v2 (EIGHT criteria,
+weights 20/15/15/15/10/10/10/5, threshold 70), the market-research radar
+(real-web research on competitors/pricing/market-size/sales channels,
+freshness labels, research history), 22 theme presets in two families
+(10 FocusOS + 12 OfficeFlow), 180-minute default daily capacity, 5-240 min
+focus sessions (default 25), profile-fit mix 30/25/25/20, one main + one
+research project, and the honesty guards (no invented competitor brands or
+citations, advisory-only research, nothing saved without review).
 
 Regenerate:  python3 scripts/generate_voice_guides.py
             python3 scripts/generate_voice_guides.py --only experiments,decisions
-Requires:    pip install edge-tts  (network access to Microsoft TTS endpoint)
+Requires:    pip install edge-tts   +   ffmpeg/ffprobe on PATH
+            (network access to the Microsoft TTS endpoint)
 
 tests/unit/voice-guides.test.ts pins src/lib/voice-guide-clips.ts to the
 files on disk — add the clip there AND to the component list together.
@@ -29,7 +44,11 @@ file to its exact form clip.
 
 import asyncio
 import os
+import re
+import shutil
+import subprocess
 import sys
+import tempfile
 
 try:
     import edge_tts
@@ -37,40 +56,59 @@ except ImportError:
     sys.exit("edge-tts is required: pip install edge-tts")
 
 VOICE = "fa-IR-DilaraNeural"
-RATE = "-8%"
+# -8% felt slow/draggy (owner: «روان‌تر») — -5% stays slightly slowed for
+# clarity across ages 17-70 while reading noticeably more fluent.
+RATE = "-5%"
+# Calibrated inter-sentence pauses (seconds) by the terminator that PRECEDES
+# the gap — the fluency gain of decision #62.
+GAP_BY_TERMINATOR = {"؟": 0.42, "!": 0.42, ".": 0.30, "؛": 0.24, ":": 0.24}
+DEFAULT_GAP = 0.30
+# Keep a touch of natural attack/release on every sentence clip.
+LEAD_KEEP_S = 0.06
+TAIL_KEEP_S = 0.08
+# EBU R128 loudness targets (podcast-grade consistency across all clips).
+LOUDNORM = "loudnorm=I=-16:TP=-1.5:LRA=11"
+# Parallel sentence requests to the TTS endpoint (kept small — honest retries).
+SENTENCE_CONCURRENCY = 4
+# A real narration is 40-120s; a truncated/failed render must fail loudly.
+MIN_CLIP_BYTES = 15_000
+MIN_CLIP_SECONDS = 25.0
 OUT_DIR = os.path.join(os.path.dirname(__file__), "..", "public", "audio", "guides")
 
 GUIDES: dict[str, str] = {
     "dashboard": (
-        "به داشبورد فوکوس‌او‌اس خوش آمدید. این صفحه نمای کلی کار شماست: پروژه‌ی فعال، وضعیت امروز و پیشرفت شما — همه در یک نگاه. "
+        "به داشبورد فوکوس‌او‌اس خوش آمدید. این صفحه نمای کلی کار شماست: پروژه‌ی اصلی، سه اقدام مهم امروز، زمان تمرکز، هشدارها، ایده‌ها، وضعیت اعتبارسنجی، خلاصه‌ی مالی و پیشنهاد اقدام بعدی — همه در یک نگاه. "
+        "جابه‌جایی بین بخش‌ها با منوی کناری است؛ بخش‌ها در شش گروه مرتب شده‌اند: مسیر ایده، اجرا و پروژه، درآمد و مالی، ریسک و دانش، پایش و بهبود، و حساب و تنظیمات. "
         "اگر تازه شروع کرده‌اید، پیشنهاد ما این مسیر است: اول به صندوق ایده‌ها بروید و همه‌ی ایده‌هایتان را بدون قضاوت بنویسید. "
-        "بعد در تحلیل ایده‌ها به هر ایده امتیاز بدهید تا قوی‌ترین، مشخص شود. "
+        "بعد در هوشمندی ایده‌ها به هر ایده امتیاز بدهید تا قوی‌ترین، مشخص شود. "
         "سپس پروژه بسازید، آن را به وظایف کوچک بشکنید و روزتان را در برنامه‌ی روزانه بچینید. "
         "قانون طلایی را یادتان نرود: فقط یک پروژه‌ی اصلی فعال و یک پروژه‌ی تحقیقاتی — همین قانون جلوی پراکندگی را می‌گیرد. "
         "هر سؤالی داشتید، دکمه‌ی دستیار هوشمند در گوشه‌ی صفحه روی همه‌ی بخش‌ها همراه شماست؛ ساده بپرسید، ساده جواب بگیرید. "
-        "و اگر خواندن برایتان راحت‌تر از دیدن است، بالای همین صفحه دکمه‌ی راهنمای صوتی هست که همین توضیحات را با صدای فارسی می‌خواند."
+        "و همین حالا می‌توانید دکمه‌ی راهنمای صوتی بالای صفحه را بزنید تا همین توضیح را با صدای فارسی بشنوید."
     ),
     "ideas": (
         "صندوق ایده‌ها جایی است که همه‌ی ایده‌هایتان را بدون قضاوت ثبت می‌کنید. "
         "قانون این‌جا ساده است: هیچ ایده‌ای بد نیست؛ ایده باید ثبت شود تا بعداً با داده قضاوت بشود، نه با احساس. "
-        "برای ثبت، فقط یک عنوان کافی است — مثلاً «فروشگاه آنلاین کیف دست‌دوز». "
-        "اگر عنوان مشابهی قبلاً ثبت کرده باشید، خودکار هشدار می‌دهد تا ایده‌ی تکراری نسازید؛ می‌توانید همان ایده‌ی قبلی را باز کنید و ادامه بدهید. "
-        "دکمه‌ی تکمیل خودکار با هوش مصنوعی بقیه‌ی فیلدها را پر می‌کند: توضیح، مسئله، مشتری هدف، مدل درآمد، یادداشت‌های سرمایه و دشواری و ریسک، دسته‌بندی و برچسب‌ها. "
-        "همه‌ی این فیلدها قابل ویرایش‌اند و هیچ‌چیز تا وقتی دکمه‌ی ثبت ایده را نزنید ذخیره نمی‌شود. "
-        "اگر مدل هوش مصنوعی موقتاً در دسترس نباشد، پیام صادقانه می‌بینید؛ می‌توانید فیلدها را دستی پر کنید یا بعداً دوباره تلاش کنید."
+        "دو راه برای ثبت دارید. راه اول «دریافت هوشمند ایده» است: یک جمله‌ی طبیعی بنویسید — مثلاً «می‌خواهم وب‌سایت فروش صنایع‌دستی راه بیندازم» — و هوش مصنوعی پروفایل ایده را استخراج می‌کند؛ درصد اطمینان مدل، ایده‌های مشابه قبلی و چیزهایی که از جمله‌تان معلوم نشده صادقانه نشان داده می‌شود و هیچ‌چیز بدون مرور و تأیید شما ذخیره نمی‌شود. "
+        "راه دوم فرم دستی است: عنوان بنویسید و بقیه را با «تکمیل خودکار» یا خودتان پر کنید؛ در هر دو راه اگر عنوان مشابهی قبلاً ثبت کرده باشید، سیستم هشدار می‌دهد تا ایده‌ی تکراری نسازید. "
+        "پایین صفحه هم دو جدول مقایسه هست: مقایسه‌ی امتیازهای ایده‌ها و مقایسه‌ی پروفایل عمیق آن‌ها — برای دیدن گزینه‌ها کنار هم، بدون هیچ رتبه‌بندی خودکار. "
+        "و اگر مدل هوش مصنوعی موقتاً در دسترس نباشد، پیام صادقانه می‌بینید؛ می‌توانید فیلدها را دستی پر کنید یا بعداً دوباره تلاش کنید."
     ),
     "ideas-form": (
-        "این فرم برای ثبت ایده‌ی جدید است. کار را با یک عنوان شروع کنید — ساده و مشخص، مثلاً «فروشگاه آنلاین کیف دست‌دوز». "
-        "بعد دکمه‌ی تکمیل خودکار با هوش مصنوعی را بزنید؛ توضیح، مسئله‌ای که ایده حل می‌کند، مشتری هدف، مدل درآمد، یادداشت‌های سرمایه و دشواری و ریسک، دسته‌بندی و برچسب‌ها پر می‌شوند. "
-        "لطفاً قبل از ذخیره یک بار همه را مرور کنید و متن‌ها را با تجربه‌ی خودتان تنظیم کنید — خروجی هوش مصنوعی فقط پیشنهاد شروع است، نه جمله‌ی نهایی. "
-        "هرچه فیلدها دقیق‌تر باشند، امتیازدهی در گام بعد واقعی‌تر می‌شود؛ چون همان متن‌ها مبنای پیشنهاد امتیازها هستند. "
+        "این فرم برای ثبت ایده‌ی جدید است. با عنوان شروع کنید — ساده و مشخص، مثلاً «فروشگاه آنلاین کیف دست‌دوز» — و توضیح و مسئله و مشتری هدف و مدل درآمد را بنویسید. "
+        "دکمه‌ی «تکمیل خودکار» همه‌ی این فیلدها را با هوش مصنوعی پر می‌کند؛ خروجی فقط پیشنهاد شروع است، نه جمله‌ی نهایی — لطفاً قبل از ذخیره همه را مرور کنید. "
+        "فرم سه بخش عمیق هم دارد. «راه‌های درآمدی»: هر راه یک ردیف است — مدل، قیمت‌گذاری و شرط واقعی‌شدن؛ همین پارامتر مبنای معیار درآمد در امتیازدهی است. "
+        "«امکانات ایده»: هر امکان یک ردیف — عنوان کوتاه و توضیح یک‌جمله‌ای. "
+        "و «تحلیل رقبا»: امکانات، مزایا و معایب هر رقیب یا جایگزین فعلی؛ رقیبی که لینک منبع دارد «تحقیق‌شده» ثبت می‌شود. "
+        "حواستان باشد: هوش مصنوعی هیچ رقیب یا لینک جعلی نمی‌سازد؛ حدس‌های آن فقط نقطه‌ی شروع تحقیق شماست و لینک بی‌مبنا خودکار حذف می‌شود. "
+        "هرچه فیلدها دقیق‌تر باشند، امتیازدهی در گام بعد واقعی‌تر می‌شود. "
         "و یادتان باشد: هیچ‌چیز تا وقتی «ثبت ایده» را نزنید ذخیره نمی‌شود؛ پس راحت ویرایش کنید."
     ),
     "scoring": (
-        "در تحلیل ایده‌ها به هر ایده روی شش معیار از صفر تا صد امتیاز می‌دهید: قابلیت درآمدزایی، امکان اجرا، نیاز کم به سرمایه، قابلیت خودکارسازی، سهولت جذب مشتری و سرعت رسیدن به نتیجه. "
-        "وزن معیارها همیشه ثابت و قابل مشاهده است: درآمد بیست‌وپنج درصد، امکان اجرا بیست درصد، سرمایه پانزده درصد، خودکارسازی پانزده درصد، سرعت پانزده درصد و جذب مشتری ده درصد — جمع وزن‌ها دقیقاً صد است. "
-        "اگر نمی‌دانید از کجا شروع کنید، دکمه‌ی پیشنهاد هوش مصنوعی را بزنید؛ شش امتیاز پیشنهادی همراه با دلیل هر معیار نوشته می‌شود و شما هر عدد را می‌توانید با اسلایدر تغییر دهید و ذخیره کنید. "
-        "امتیاز بالای هفتاد یعنی کاندید تبدیل به پروژه؛ پایین‌تر یعنی فعلاً در صف انتظار بماند. "
+        "در هوشمندی ایده‌ها به هر ایده روی هشت معیار از صفر تا صد امتیاز می‌دهید: پتانسیل درآمد، شدت مسئله، امکان اجرای فنی، نیاز به سرمایه‌ی کم، قابلیت خودکارسازی، سهولت دسترسی به مشتری، سرعت آزمون و مزیت رقابتی. "
+        "وزن معیارها همیشه ثابت و قابل مشاهده است: درآمد بیست درصد، شدت مسئله پانزده، اجرای فنی پانزده، سرمایه پانزده، خودکارسازی ده، دسترسی به مشتری ده، سرعت آزمون ده و مزیت رقابتی پنج — جمع وزن‌ها دقیقاً صد است. "
+        "اگر نمی‌دانید از کجا شروع کنید، دکمه‌ی پیشنهاد هوش مصنوعی را بزنید؛ امتیازهای پیشنهادی همراه با دلیل هر معیار نوشته می‌شود و شما هر عدد را می‌توانید تغییر دهید و ذخیره کنید. "
+        "امتیاز هفتاد و بالاتر یعنی کاندید تبدیل به پروژه؛ پایین‌تر یعنی فعلاً در صف انتظار بماند. "
         "یک نکته‌ی مهم: در همه‌ی معیارها عدد بالاتر یعنی شرایط بهتر — مثلاً سرمایه‌ی کمتر امتیاز بالاتر می‌گیرد. "
         "جدول کامل فرمول و مثال واقعی محاسبه، در صفحه‌ی راهنما آمده است."
     ),
@@ -140,7 +178,7 @@ GUIDES: dict[str, str] = {
     ),
     "settings": (
         "در تنظیمات، برنامه را با زندگی خودتان هماهنگ می‌کنید. "
-        "تم رنگی را از نه حالت آماده انتخاب کنید: سیستم، روشن، تاریک، اقیانوس، جنگل، غروب، کاغذی، نیمه‌شب و شفق. "
+        "تم را از دو بسته انتخاب کنید: «تم‌های فوکوس‌او‌اس» با پالت‌های اصلی محصول، و «بسته‌ی تم آفی‌س‌فلو» با پالت‌های حرفه‌ای‌تر — در مجموع بیست‌ودو حالت آماده، از تاریک و اقیانوس و غروب تا کاغذی و نیمه‌شب و شفق. "
         "برای مطالعه‌ی طولانی، تم «کاغذی» خوش‌خوان‌ترین است. "
         "ظرفیت روزانه را با واقعیت زندگی‌تان تنظیم کنید — همین عدد است که برنامه‌ی روزانه را واقعی نگه می‌دارد. "
         "منطقه‌ی زمانی و ارز را درست کنید و گذرواژه را همین‌جا عوض کنید. "
@@ -186,7 +224,7 @@ GUIDES: dict[str, str] = {
         "مرکز اسناد و شواهد قانون ساده‌ای دارد: هر ادعای بیرونی باید مدرک داشته باشد. "
         "مدرک می‌تواند لینک باشد، یادداشت، گزارش یا نتیجه‌ی یک آزمایش. "
         "مدارک را به پروژه متصل کنید تا تحلیل‌هایتان قابل استناد شوند — مثلاً وقتی می‌گویید «رقیب‌ها گران‌تر می‌فروشند»، لینک صفحه‌ی قیمت‌شان همین‌جا ثبت می‌شود تا هر وقت خواستید نشان بدهید، مدرک آماده باشد. "
-        "این بخش کنار آزمایش‌ها و رادار فرصت‌ها کار می‌کند: هر نتیجه‌ی آزمایش و هر فرصت منبع‌دار، مدرکش همین‌جاست. "
+        "این بخش کنار آزمایش‌ها و بخش فرصت‌های درآمدی کار می‌کند: هر نتیجه‌ی آزمایش و هر فرصت منبع‌دار، مدرکش همین‌جاست. "
         "نکته: مدرک را همان لحظه که می‌بینید ثبت کنید؛ لینک‌ها و جزئیات، بعد از چند روز به‌سختی پیدا می‌شوند."
     ),
     "finance": (
@@ -198,11 +236,11 @@ GUIDES: dict[str, str] = {
         "نکته: هر دریافت و هر هزینه را همان روز ثبت کنید؛ این عدد باید هر وقت به آن نگاه کردید، قابل اتکا باشد."
     ),
     "opportunities": (
-        "رادار فرصت‌های درآمدی جایی است که فرصت‌هایی که خودتان می‌بینید ثبت می‌کنید — در وب، در اخبار یا در گفت‌وگوها. "
-        "برای هر فرصت عنوان و توضیح می‌نویسید و منبع می‌دهید؛ اگر منبع اینترنتی دارید آدرس را بنویسید، و بدون منبع هم می‌توانید ثبت کنید — با سطح اعتماد «نامشخص». "
-        "سطح اعتماد را صادقانه انتخاب کنید؛ از قابلیت اعتماد بالا تا پایین. "
+        "بخش فرصت‌های درآمدی دو کار می‌کند. کار اول ثبت دستی فرصت‌هایی است که خودتان دیده‌اید — در وب، در اخبار یا در گفت‌وگوها: عنوان و توضیح بنویسید و منبع بدهید؛ بدون منبع هم می‌توانید ثبت کنید — با سطح اعتماد «نامشخص». "
         "قانون این بخش سخت و روشن است: سیستم هرگز فرصت یا منبع جعلی نمی‌سازد؛ چیزی این‌جا ثبت می‌شود که خودتان دیده‌اید. "
-        "فرصت‌های ثبت‌شده بعداً در تحلیل ایده‌ها کنار شما هستند تا تصمیم‌ها با داده گرفته شود. "
+        "کار دوم «تحلیل هوشمند فرصت‌های درآمدی» است: روی ایده‌ی انتخاب‌شده، چهار پرسش واقعی — رقبا، قیمت‌گذاری، اندازه‌ی بازار و کانال فروش — با پژوهش واقعی وب جست‌وجو می‌شود؛ نتایج با حذف تکراری و برچسب تازگیِ منبع می‌آیند و صادقانه «مشورتی» برچسب می‌خورند. "
+        "هر رانِ موفق پژوهش در «تاریخچه‌ی پژوهش» ذخیره می‌شود تا بعداً مرور کنید؛ و هیچ نتیجه‌ای خودکار به فرصت تبدیل نمی‌شود — اگر چیزی معتبر بود، خودتان با «ثبت فرصت» واردش می‌کنید. "
+        "فرصت‌های ثبت‌شده بعداً در هوشمندی ایده‌ها کنار شما هستند تا تصمیم‌ها با داده گرفته شود. "
         "نکته: جزئیات و لینک منبع را کامل بنویسید؛ فرصت بی‌جزئیات در تصمیم‌گیری وزنی ندارد."
     ),
     "profile": (
@@ -309,7 +347,7 @@ GUIDES: dict[str, str] = {
         "عنوان الزامی است و حداکثر دویست نویسه؛ توضیح را کامل بنویسید — فرصت بی‌جزئیات در تصمیم‌گیری وزنی ندارد. "
         "اگر منبع اینترنتی دارید آدرس را بگذارید و نوع منبع را انتخاب کنید: ثبت دستی، وب، خبر، گزارش، گیت‌هاب، پلتفرم، همکاری یا API. "
         "سطح اعتماد را صادقانه بگویید: بالا، متوسط یا کم؛ و اگر بدون منبع ثبت می‌کنید، سیستم خودش آن را «نامشخص» می‌گذارد. "
-        "در ویرایش، فیلد وضعیت هم اضافه می‌شود و می‌توانید فرصت را به یک ایده‌ی ثبت‌شده وصل کنید تا بعداً در تحلیل ایده‌ها کنار شما باشد. "
+        "در ویرایش، فیلد وضعیت هم اضافه می‌شود و می‌توانید فرصت را به یک ایده‌ی ثبت‌شده وصل کنید تا بعداً در هوشمندی ایده‌ها کنار شما باشد. "
         "یادتان باشد: سیستم هرگز فرصت جعلی نمی‌سازد؛ چیزی این‌جا ثبت می‌شود که خودتان دیده‌اید."
     ),
     "risks-form": (
@@ -322,7 +360,150 @@ GUIDES: dict[str, str] = {
 }
 
 
+# ------------------------- professional audio pipeline -------------------------
+# Decision #62: sentence-segmented neural TTS with trimmed silences,
+# calibrated inter-sentence pauses and one EBU R128 loudness pass per clip.
+
+_SENTENCE_RE = re.compile(r"(?<=[.؟!؛])\s+")
+
+
+def split_sentences(text: str) -> list[str]:
+    """Split a narration into sentences, keeping the terminator attached."""
+    parts = [p.strip() for p in _SENTENCE_RE.split(text) if p.strip()]
+    return parts or [text.strip()]
+
+
+def _run_ffmpeg(args: list[str]) -> None:
+    ffmpeg = shutil.which("ffmpeg")
+    if not ffmpeg:
+        sys.exit("ffmpeg is required on PATH for the decision-62 audio pipeline")
+    proc = subprocess.run(  # noqa: S603 — fixed argv, no shell
+        [ffmpeg, "-hide_banner", "-loglevel", "error", "-y", *args],
+        capture_output=True, text=True,
+    )
+    if proc.returncode != 0:
+        raise RuntimeError(f"ffmpeg failed: {proc.stderr.strip()[:400]}")
+
+
+def gap_after(sentence: str) -> float:
+    """Pause length after a sentence, chosen by its terminator."""
+    for ch, gap in GAP_BY_TERMINATOR.items():
+        if sentence.rstrip().endswith(ch):
+            return gap
+    return DEFAULT_GAP
+
+
+async def _tts_sentence(sentence: str, out_path: str, sem: asyncio.Semaphore) -> None:
+    for attempt in range(1, 4):
+        try:
+            async with sem:
+                communicate = edge_tts.Communicate(sentence, VOICE, rate=RATE)
+                await communicate.save(out_path)
+            return
+        except Exception as exc:  # noqa: BLE001 — honest retries below
+            print(f"  RETRY sentence attempt {attempt}: {type(exc).__name__}: {exc}")
+            await asyncio.sleep(2 * attempt)
+    raise RuntimeError("sentence TTS failed after 3 retries")
+
+
+def _trim_sentence(in_path: str, out_path: str) -> None:
+    """Trim lead/tail silence but keep a natural attack/release."""
+    keep_lead = f"{LEAD_KEEP_S:.2f}"
+    keep_tail = f"{TAIL_KEEP_S:.2f}"
+    chain = (
+        f"silenceremove=start_periods=1:start_threshold=-45dB:start_silence={keep_lead},"
+        "areverse,"
+        f"silenceremove=start_periods=1:start_threshold=-45dB:start_silence={keep_tail},"
+        "areverse"
+    )
+    _run_ffmpeg(["-i", in_path, "-af", chain, "-ar", "24000", "-ac", "1",
+                 "-b:a", "64k", out_path])
+
+
+def _gap_file(out_path: str, seconds: float) -> None:
+    _run_ffmpeg(["-f", "lavfi", "-i", f"anullsrc=r=24000:cl=mono",
+                 "-t", f"{seconds:.3f}", "-b:a", "64k", out_path])
+
+
+def _assemble(segments: list[str], out_path: str) -> None:
+    """Concatenate segments with one loudness-normalizing encode pass."""
+    with tempfile.NamedTemporaryFile("w", suffix=".txt", delete=False,
+                                     encoding="utf-8") as list_file:
+        for seg in segments:
+            list_file.write(f"file '{seg}'\n")
+        list_path = list_file.name
+    try:
+        _run_ffmpeg(["-f", "concat", "-safe", "0", "-i", list_path,
+                     "-af", LOUDNORM, "-ar", "24000", "-ac", "1",
+                     "-b:a", "64k", out_path])
+    finally:
+        os.unlink(list_path)
+
+
+def _loudnorm_single(in_path: str, out_path: str) -> None:
+    _run_ffmpeg(["-i", in_path, "-af", LOUDNORM, "-ar", "24000", "-ac", "1",
+                 "-b:a", "64k", out_path])
+
+
+def _clip_duration(path: str) -> float:
+    ffprobe = shutil.which("ffprobe")
+    if not ffprobe:
+        return -1.0
+    proc = subprocess.run(  # noqa: S603 — fixed argv, no shell
+        [ffprobe, "-v", "error", "-show_entries", "format=duration",
+         "-of", "csv=p=0", path],
+        capture_output=True, text=True,
+    )
+    try:
+        return float(proc.stdout.strip())
+    except ValueError:
+        return -1.0
+
+
+async def _render_segmented(name: str, text: str, workdir: str) -> str:
+    """Sentence-by-sentence render -> trimmed segments -> gaps -> loudnorm."""
+    sentences = split_sentences(text)
+    sem = asyncio.Semaphore(SENTENCE_CONCURRENCY)
+    raw_paths = [os.path.join(workdir, f"{name}-raw-{i:02d}.mp3")
+                 for i in range(len(sentences))]
+    await asyncio.gather(*[
+        _tts_sentence(s, p, sem) for s, p in zip(sentences, raw_paths)
+    ])
+    segments: list[str] = []
+    for i, raw in enumerate(raw_paths):
+        seg = os.path.join(workdir, f"{name}-seg-{i:02d}.mp3")
+        _trim_sentence(raw, seg)
+        segments.append(seg)
+        if i < len(sentences) - 1:
+            gap = os.path.join(workdir, f"{name}-gap-{i:02d}.mp3")
+            _gap_file(gap, gap_after(sentences[i]))
+            segments.append(gap)
+    out_path = os.path.join(workdir, f"{name}-final.mp3")
+    _assemble(segments, out_path)
+    return out_path
+
+
+async def _render_single(name: str, text: str, workdir: str) -> str:
+    """Honest fallback: one-shot synthesis, still loudness-normalized."""
+    raw = os.path.join(workdir, f"{name}-raw.mp3")
+    for attempt in range(1, 4):
+        try:
+            communicate = edge_tts.Communicate(text, VOICE, rate=RATE)
+            await communicate.save(raw)
+            break
+        except Exception as exc:  # noqa: BLE001 — honest retries below
+            print(f"  RETRY {name} single-shot attempt {attempt}: {type(exc).__name__}: {exc}")
+            await asyncio.sleep(2 * attempt)
+    else:
+        raise RuntimeError("single-shot TTS failed after 3 retries")
+    out_path = os.path.join(workdir, f"{name}-final.mp3")
+    _loudnorm_single(raw, out_path)
+    return out_path
+
+
 async def generate_all(only: list[str] | None = None) -> None:
+    if not shutil.which("ffmpeg"):
+        sys.exit("ffmpeg is required on PATH for the decision-62 audio pipeline")
     os.makedirs(OUT_DIR, exist_ok=True)
     if only:
         unknown = [n for n in only if n not in GUIDES]
@@ -332,22 +513,35 @@ async def generate_all(only: list[str] | None = None) -> None:
     failed: list[str] = []
     for name, text in selected.items():
         out_path = os.path.join(OUT_DIR, f"{name}.mp3")
-        # Retry transient TTS endpoint failures — never leave a partial file.
-        for attempt in range(1, 4):
+        # Never leave a partial file from a previous run behind.
+        if os.path.exists(out_path):
+            os.unlink(out_path)
+        # Render inside a temp dir and MOVE the final clip out BEFORE the
+        # TemporaryDirectory context deletes its contents.
+        with tempfile.TemporaryDirectory(prefix=f"voice-{name}-") as workdir:
+            final_path = None
             try:
-                communicate = edge_tts.Communicate(text, VOICE, rate=RATE)
-                await communicate.save(out_path)
-                break
-            except Exception as exc:  # noqa: BLE001 — report honestly below
-                print(f"RETRY {name}.mp3 attempt {attempt}: {type(exc).__name__}: {exc}")
-                if attempt == 3:
-                    failed.append(name)
-        else:
+                final_path = await _render_segmented(name, text, workdir)
+            except Exception as exc:  # noqa: BLE001 — honest fallback below
+                print(f"FALLBACK {name}.mp3: segmented pipeline failed "
+                      f"({type(exc).__name__}: {exc}); trying single-shot")
+                try:
+                    final_path = await _render_single(name, text, workdir)
+                except Exception as exc2:  # noqa: BLE001 — fail loudly below
+                    print(f"FAIL {name}.mp3: single-shot also failed "
+                          f"({type(exc2).__name__}: {exc2})")
+            if final_path is not None and os.path.exists(final_path):
+                shutil.move(final_path, out_path)
+        if not os.path.exists(out_path):
+            failed.append(name)
             continue
         size = os.path.getsize(out_path)
-        if size < 15_000:
+        duration = _clip_duration(out_path)
+        if size < MIN_CLIP_BYTES:
             sys.exit(f"FAIL {name}.mp3 suspiciously small ({size} bytes) — not shipping a broken clip")
-        print(f"OK {name}.mp3 ({size} bytes)")
+        if 0 < duration < MIN_CLIP_SECONDS:
+            sys.exit(f"FAIL {name}.mp3 suspiciously short ({duration:.1f}s) — not shipping a broken clip")
+        print(f"OK {name}.mp3 ({size} bytes, {duration:.0f}s)")
     if failed:
         sys.exit(f"FAILED clips after retries: {', '.join(failed)} — no broken clip was left on disk")
     print(f"Done: {len(selected)} clips -> {os.path.abspath(OUT_DIR)}")

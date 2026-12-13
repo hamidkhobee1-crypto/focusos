@@ -53,7 +53,10 @@ export function createSpeechSpeaker(): AnnouncerSpeaker | null {
         utterance.lang =
           voice && voiceLang.toLowerCase().startsWith("fa") ? voiceLang : "fa-IR";
         if (voice) utterance.voice = voice as SpeechSynthesisVoice;
-        utterance.rate = 1;
+        // Decision #62: the pre-generated guides were re-mastered at a
+        // gently fluent pace; runtime feedback follows at 0.95 — calmer and
+        // easier to follow than the browser default of 1.0.
+        utterance.rate = 0.95;
         synth.speak(utterance);
       } catch {
         // Speech is an enhancement — never break the toast flow over it.

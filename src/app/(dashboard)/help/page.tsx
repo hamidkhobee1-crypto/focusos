@@ -39,21 +39,24 @@ import { CRITERIA, scoreTier } from "@/modules/scoring/engine";
 
 /**
  * Worked example used across this page — «فروشگاه آنلاین کیف دست‌دوز».
- * Scores were verified against the real scoring engine: total = 71 exactly.
+ * Scores were verified against the real scoring engine v2 (8 criteria):
+ * total = 71 exactly, every contribution an integer.
  */
 const EXAMPLE_SCORES: Record<string, number> = {
-  revenue: 70,
-  feasibility: 80,
-  capital: 85,
-  automation: 45,
-  customerReach: 60,
-  speed: 80,
+  revenue: 75,
+  problemIntensity: 80,
+  technicalFeasibility: 80,
+  lowCapital: 40,
+  automation: 60,
+  customerReach: 80,
+  testSpeed: 80,
+  competitiveEdge: 80,
 };
 
 const EXAMPLE_WEAK_IDEA = {
   title: "شبکه‌ی اجتماعی عمومی",
-  scores: { revenue: 45, feasibility: 25, capital: 30, automation: 35, customerReach: 20, speed: 20 },
-  total: 31,
+  scores: { revenue: 45, problemIntensity: 20, technicalFeasibility: 20, lowCapital: 40, automation: 30, customerReach: 20, testSpeed: 20, competitiveEdge: 20 },
+  total: 29,
 };
 
 const QUICK_START = [
@@ -67,11 +70,11 @@ const QUICK_START = [
   },
   {
     title: "۲ — شفاف امتیاز بدهید",
-    body: "در «تحلیل ایده‌ها» هر ایده را روی ۶ معیار از ۰ تا ۱۰۰ امتیاز دهید. فرمول نهایی و وزن هر معیار کاملاً قابل مشاهده است — هیچ امتیاز مخفی‌ای وجود ندارد.",
+    body: "در «هوشمندی ایده‌ها» هر ایده را روی هشت معیار از ۰ تا ۱۰۰ امتیاز دهید. فرمول نهایی و وزن هر معیار کاملاً قابل مشاهده است — هیچ امتیاز مخفی‌ای وجود ندارد.",
     example:
-      "مثال: همین ایده با امتیازهای ۷۰/۸۰/۸۵/۴۵/۶۰/۸۰ امتیاز نهایی ۷۱ گرفت → «کاندید تبدیل به پروژه». جدول کامل محاسبه پایین‌تر آمده است.",
+      "مثال: همین ایده با امتیازهای ۷۵/۸۰/۸۰/۴۰/۶۰/۸۰/۸۰/۸۰ امتیاز نهایی ۷۱ گرفت → «کاندید تبدیل به پروژه». جدول کامل محاسبه پایین‌تر آمده است.",
     href: "/scoring",
-    link: "رفتن به تحلیل ایده‌ها",
+    link: "رفتن به هوشمندی ایده‌ها",
   },
   {
     title: "۳ — یک پروژه انتخاب کنید",
@@ -117,13 +120,13 @@ const MODULES = [
   {
     icon: Lightbulb,
     title: "صندوق ایده‌ها",
-    body: "ورودی همه‌ی ایده‌ها با توضیح مسئله، مشتری هدف و مدل درآمد؛ تشخیص خودکار ایده‌ی مشابه.",
+    body: "دو راه ثبت: جمله‌ی طبیعی با «دریافت هوشمند ایده» یا فرم کامل با پروفایل عمیق؛ تشخیص خودکار ایده‌ی مشابه.",
     href: "/ideas",
   },
   {
     icon: Gauge,
-    title: "تحلیل ایده‌ها",
-    body: "امتیازدهی ۶ معیاره با وزن شفاف، جدول مقایسه و رتبه‌بندی نهایی برای انتخاب.",
+    title: "هوشمندی ایده‌ها",
+    body: "امتیازدهی هشت‌معیاره با وزن شفاف، تحلیل تناسب با شرایط شما و جدول مقایسه‌ی کنار هم برای انتخاب.",
     href: "/scoring",
   },
   {
@@ -194,17 +197,17 @@ const VOICE_GUIDE_SECTIONS = [
   {
     clip: "ideas",
     label: "صندوق ایده‌ها",
-    summary: "ثبت ایده بدون قضاوت، هشدار خودکار ایده‌ی مشابه و تکمیل خودکار فیلدها.",
+    summary: "دو راه ثبت — جمله‌ی طبیعی با «دریافت هوشمند ایده» یا فرم دستی — بدون قضاوت، با هشدار ایده‌ی مشابه و تکمیل خودکار.",
   },
   {
     clip: "ideas-form",
     label: "فرم ثبت ایده",
-    summary: "فقط عنوان بنویسید؛ بقیه‌ی فیلدها با هوش مصنوعی پر می‌شوند و همه قابل ویرایش‌اند.",
+    summary: "عنوان و تکمیل خودکار + پروفایل عمیق: راه‌های درآمدی با قیمت‌گذاری، امکانات ایده و تحلیل رقبا با مزایا و معایب.",
   },
   {
     clip: "scoring",
-    label: "تحلیل ایده‌ها",
-    summary: "شش معیار با وزن‌های ثابت و مثال عددی؛ امتیاز بالای ۷۰ کاندید تبدیل به پروژه است.",
+    label: "هوشمندی ایده‌ها",
+    summary: "هشت معیار با وزن‌های ثابت و مثال عددی؛ امتیاز ۷۰ و بالاتر کاندید تبدیل به پروژه است.",
   },
   {
     clip: "projects",
@@ -303,8 +306,8 @@ const VOICE_GUIDE_SECTIONS = [
   },
   {
     clip: "opportunities",
-    label: "رادار فرصت‌های درآمدی",
-    summary: "فرصت‌هایی که خودتان می‌بینید با منبع و سطح اعتماد؛ سیستم هرگز فرصت جعلی نمی‌سازد.",
+    label: "فرصت‌های درآمدی",
+    summary: "ثبت دستی فرصت با منبع و سطح اعتماد + تحلیل هوشمند بازار با پژوهش واقعی وب، برچسب تازگی و تاریخچه‌ی پژوهش؛ هیچ نتیجه‌ای خودکار ثبت نمی‌شود.",
   },
   {
     clip: "opportunities-form",
@@ -334,7 +337,7 @@ const VOICE_GUIDE_SECTIONS = [
   {
     clip: "settings",
     label: "تنظیمات",
-    summary: "نُه تم رنگی، ظرفیت روزانه، گذرواژه و بکاپ کامل داده‌ها.",
+    summary: "۲۲ تم در دو بسته (FocusOS و OfficeFlow)، ظرفیت روزانه، گذرواژه و بکاپ کامل داده‌ها.",
   },
   {
     clip: "ai-status",
@@ -569,7 +572,7 @@ export default function HelpPage() {
             <div className="rounded-xl border bg-card p-4">
               <p className="font-medium text-foreground">۲ — پیشنهاد امتیاز</p>
               <p className="mt-1">
-                در «تحلیل ایده‌ها» دکمه‌ی «پیشنهاد هوش مصنوعی» شش امتیاز را با دلیل هر معیار روی اسلایدرها
+                در «هوشمندی ایده‌ها» دکمه‌ی «پیشنهاد هوش مصنوعی» هشت امتیاز را با دلیل هر معیار روی اسلایدرها
                 می‌گذارد؛ هر عدد را تغییر دهید و ذخیره کنید.
               </p>
             </div>
@@ -762,7 +765,7 @@ export default function HelpPage() {
         <CardHeader className="pb-3">
           <CardTitle className="text-base">مثال واقعی — محاسبه‌ی کامل یک ایده</CardTitle>
           <CardDescription>
-            ایده‌ی «فروشگاه آنلاین کیف دست‌دوز» را با همین اعداد در صفحه‌ی تحلیل امتیاز دادیم؛ نتیجه
+            ایده‌ی «فروشگاه آنلاین کیف دست‌دوز» را با همین اعداد در صفحه‌ی هوشمندی ایده‌ها امتیاز دادیم؛ نتیجه
             دقیقاً همین است. ستون «سهم» نشان می‌دهد هر معیار چند واحد به امتیاز نهایی اضافه کرده.
           </CardDescription>
         </CardHeader>
@@ -798,9 +801,10 @@ export default function HelpPage() {
           <p className="mt-3 text-sm leading-7 text-muted-foreground">
             برای مقایسه: همین امتیازدهی را برای ایده‌ی «{EXAMPLE_WEAK_IDEA.title}» انجام دهید با
             اعداد {EXAMPLE_WEAK_IDEA.scores.revenue}/
-            {EXAMPLE_WEAK_IDEA.scores.feasibility}/{EXAMPLE_WEAK_IDEA.scores.capital}/
-            {EXAMPLE_WEAK_IDEA.scores.automation}/{EXAMPLE_WEAK_IDEA.scores.customerReach}/
-            {EXAMPLE_WEAK_IDEA.scores.speed} → امتیاز {EXAMPLE_WEAK_IDEA.total} → «در صف انتظار
+            {EXAMPLE_WEAK_IDEA.scores.problemIntensity}/{EXAMPLE_WEAK_IDEA.scores.technicalFeasibility}/
+            {EXAMPLE_WEAK_IDEA.scores.lowCapital}/{EXAMPLE_WEAK_IDEA.scores.automation}/
+            {EXAMPLE_WEAK_IDEA.scores.customerReach}/{EXAMPLE_WEAK_IDEA.scores.testSpeed}/
+            {EXAMPLE_WEAK_IDEA.scores.competitiveEdge} → امتیاز {EXAMPLE_WEAK_IDEA.total} → «در صف انتظار
             بماند». همین شفافیت است که تصمیم را از «حس» به «داده» منتقل می‌کند.
           </p>
         </CardContent>

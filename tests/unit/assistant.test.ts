@@ -71,7 +71,9 @@ describe("fallbackAnswer (local Persian knowledge base)", () => {
   it("answers scoring questions with transparent weights", () => {
     const answer = fallbackAnswer("امتیازدهی چطور انجام می‌شود؟");
     expect(answer).not.toBeNull();
-    expect(answer!).toContain("۲۵٪");
+    // Scoring engine v2: EIGHT criteria, revenue weight 20%, weights sum 100.
+    expect(answer!).toContain("۸ معیار");
+    expect(answer!).toContain("۲۰٪");
     expect(answer!).toContain("۱۰۰");
   });
 
