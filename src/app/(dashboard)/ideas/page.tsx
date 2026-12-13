@@ -69,7 +69,13 @@ import type {
 import { BUCKET_LABELS } from "@/components/shared/scoring-criteria";
 // Wave #56 — the pure comparison builder shapes the side-by-side table from
 // the STORED score rows; the page never recomputes or invents a number.
-import { buildIdeaComparison } from "@/modules/ideas/comparison";
+// Wave #59 — the deep-profile table joins the board: stored #57 rows shown
+// verbatim, never ranked (a qualitative list has no honest winner).
+import {
+  buildDeepProfileComparison,
+  buildIdeaComparison,
+  type DeepProfileIdeaInput,
+} from "@/modules/ideas/comparison";
 import { VoiceGuide } from "@/components/shared/voice-guide";
 import { IDEA_CATEGORIES, type IdeaAutofill } from "@/lib/ai/helpers";
 
@@ -309,6 +315,23 @@ export default function IdeasPage() {
     compareSelected
       .map((id) => compareItems.find((i) => i.id === id))
       .filter((i): i is IdeaCompareItem => !!i)
+  );
+  // Wave #59 — the same selected rows, through the deep-profile builder.
+  // Defensive default for any response shape that predates the deep table:
+  // missing deep arrays degrade to honest empties, never a crash.
+  const deepComparison = buildDeepProfileComparison(
+    compareSelected
+      .map((id) => compareItems.find((i) => i.id === id))
+      .filter((i): i is IdeaCompareItem => !!i)
+      .map(
+        (i): DeepProfileIdeaInput => ({
+          id: i.id,
+          title: i.title,
+          revenuePaths: i.deepProfile?.revenuePaths ?? [],
+          features: i.deepProfile?.features ?? [],
+          competitors: i.deepProfile?.competitors ?? [],
+        })
+      )
   );
   const [autofilling, setAutofilling] = React.useState(false);
   const [autofilled, setAutofilled] = React.useState<ReadonlySet<string>>(new Set());
@@ -1840,6 +1863,70 @@ export default function IdeasPage() {
                     </table>
                   </div>
                   <p className="text-[11px] leading-5 text-muted-foreground">{comparison.advisory}</p>
+                  {/* Wave #59 — the deep-profile table: stored #57 rows shown
+                      verbatim side by side. No best-marking and no winner — a
+                      qualitative list is displayed, never ranked; an empty
+                      cell honestly says «ثبت نشده». */}
+                  {deepComparison ? (
+                    <div className="space-y-2 border-t pt-3">
+                      <p className="text-xs font-medium">پروفایل عمیق (محتوای ثبت‌شده)</p>
+                      <div className="overflow-x-auto rounded-md border">
+                        <table className="w-full border-collapse text-xs" aria-label="جدول مقایسهٔ پروفایل عمیق">
+                          <thead>
+                            <tr className="border-b bg-muted/40">
+                              <th scope="col" className="p-2 text-start font-medium">بخش</th>
+                              {deepComparison.columns.map((col) => (
+                                <th scope="col" key={col.id} className="p-2 text-start font-medium">
+                                  <span className="line-clamp-2">{col.title}</span>
+                                </th>
+                              ))}
+                            </tr>
+                          </thead>
+                          <tbody>
+                            {deepComparison.rows.map((row) => (
+                              <tr key={row.key} className="border-b last:border-0">
+                                <th scope="row" className="p-2 text-start align-top font-normal text-muted-foreground">
+                                  {row.label}
+                                </th>
+                                {row.cells.map((cell, i) => (
+                                  <td key={deepComparison.columns[i]?.id ?? i} className="p-2 align-top">
+                                    {cell.total === 0 ? (
+                                      <span className="text-muted-foreground">ثبت نشده</span>
+                                    ) : (
+                                      <div className="space-y-1">
+                                        <span className="block text-[11px] text-muted-foreground">
+                                          {row.key === "competitors"
+                                            ? `${formatFa(cell.total)} رقیب${cell.researched > 0 ? ` (${formatFa(cell.researched)} تحقیق‌شده)` : ""}`
+                                            : `${formatFa(cell.total)} مورد`}
+                                        </span>
+                                        {cell.items.map((line, j) => (
+                                          <span key={j} className="block line-clamp-2">{line}</span>
+                                        ))}
+                                        {cell.overflow > 0 ? (
+                                          <span className="block text-[11px] text-muted-foreground">
+                                            و {formatFa(cell.overflow)} مورد دیگر
+                                          </span>
+                                        ) : null}
+                                      </div>
+                                    )}
+                                  </td>
+                                ))}
+                              </tr>
+                            ))}
+                            <tr className="border-t bg-muted/30">
+                              <th scope="row" className="p-2 text-start font-semibold">پروفایل</th>
+                              {deepComparison.summaries.map((s, i) => (
+                                <td key={deepComparison.columns[i]?.id ?? i} className="p-2 text-xs">
+                                  {s.text}
+                                </td>
+                              ))}
+                            </tr>
+                          </tbody>
+                        </table>
+                      </div>
+                      <p className="text-[11px] leading-5 text-muted-foreground">{deepComparison.advisory}</p>
+                    </div>
+                  ) : null}
                 </div>
               ) : (
                 <p className="text-xs text-muted-foreground">

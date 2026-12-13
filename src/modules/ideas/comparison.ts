@@ -197,3 +197,233 @@ export function parseUnknownCriteria(raw: string | null | undefined): string[] {
     return [];
   }
 }
+
+/* ---------------------------------------------------------------------------
+ * Wave #59 — the deep-profile half of the comparison board (مقایسهٔ عمیق).
+ *
+ * Wave #57 gave every idea a structured deep profile (revenue paths,
+ * features, competitor analysis with pros/cons); wave #56 gave the decision
+ * "which idea do I run next?" a side-by-side board built ONLY from stored
+ * scores. This module joins the two: the board's second table renders the
+ * STORED deep rows of the selected ideas.
+ *
+ * Honesty contract (same DNA as the scoring table above, one rule tighter):
+ * - Stored content is rendered verbatim (clamped to the schema caps by the
+ *   defensive parser) — nothing is inferred, summarized or invented.
+ * - A qualitative list cannot be ranked: this table has NO best-marking and
+ *   NO winner — richer registration is not a better idea, and the advisory
+ *   says so plainly.
+ * - An empty cell means «not recorded yet», never «does not exist».
+ * - The defensive parser mirrors the wire truth: corrupt JSON degrades to
+ *   empty arrays, malformed entries are dropped, string fields are clamped
+ *   to the same caps the form enforced — never a crash, never a guess.
+ * ------------------------------------------------------------------------- */
+
+/** Same caps the idea form schema enforces (max 8 rows per array). */
+export const DEEP_ARRAY_CAP = 8;
+/** How many stored entries a table cell shows before «N مورد دیگر». */
+export const DEEP_CELL_VISIBLE = 3;
+
+export interface DeepRevenuePathView {
+  model: string;
+  pricing: string;
+  notes: string;
+}
+export interface DeepFeatureView {
+  title: string;
+  detail: string;
+}
+export interface DeepCompetitorView {
+  name: string;
+  url: string;
+  capabilities: string;
+  pros: string;
+  cons: string;
+}
+
+export interface DeepProfileArrays {
+  revenuePaths: DeepRevenuePathView[];
+  features: DeepFeatureView[];
+  competitors: DeepCompetitorView[];
+}
+
+export interface DeepProfileIdeaInput extends DeepProfileArrays {
+  id: string;
+  title: string;
+}
+
+export interface DeepProfileEntry {
+  /** Up to DEEP_CELL_VISIBLE stored display lines, in stored order. */
+  items: string[];
+  /** Stored entries beyond the visible bound — «N مورد دیگر». */
+  overflow: number;
+  /** Stored entries in total; 0 = honestly empty cell. */
+  total: number;
+  /** Competitors row only: entries carrying a real source URL (#57 RESEARCHED backing). */
+  researched: number;
+}
+
+export interface DeepProfileRow {
+  key: "revenuePaths" | "features" | "competitors";
+  label: string;
+  cells: DeepProfileEntry[];
+}
+
+export interface DeepProfileResult {
+  columns: Array<{ id: string; title: string }>;
+  rows: DeepProfileRow[];
+  /** Per-idea one-line completeness summary (Persian digits), column order. */
+  summaries: Array<{ id: string; text: string }>;
+  advisory: string;
+}
+
+const clampStr = (raw: unknown, max: number): string =>
+  typeof raw === "string" ? raw.trim().slice(0, max) : "";
+
+/**
+ * Defensive parse of the three stored JSON columns. A corrupt column
+ * degrades to an empty array; a malformed entry is dropped (never repaired
+ * with a guess); every string is clamped to the form's own caps. This is the
+ * single parse the wire truth flows through — the pure builder below takes
+ * these arrays as-is.
+ */
+export function parseStoredDeepProfile(raw: {
+  revenuePaths?: unknown;
+  features?: unknown;
+  competitors?: unknown;
+}): DeepProfileArrays {
+  const parseArray = (value: unknown): Record<string, unknown>[] => {
+    if (!Array.isArray(value)) return [];
+    return value.filter(
+      (x): x is Record<string, unknown> =>
+        !!x && typeof x === "object" && !Array.isArray(x)
+    );
+  };
+
+  const revenuePaths = parseArray(raw.revenuePaths)
+    .slice(0, DEEP_ARRAY_CAP)
+    .map((x) => ({
+      model: clampStr(x["model"], 120),
+      pricing: clampStr(x["pricing"], 200),
+      notes: clampStr(x["notes"], 600),
+    }))
+    .filter((x) => x.model.length > 0);
+
+  const features = parseArray(raw.features)
+    .slice(0, DEEP_ARRAY_CAP)
+    .map((x) => ({
+      title: clampStr(x["title"], 120),
+      detail: clampStr(x["detail"], 600),
+    }))
+    .filter((x) => x.title.length > 0);
+
+  const competitors = parseArray(raw.competitors)
+    .slice(0, DEEP_ARRAY_CAP)
+    .map((x) => ({
+      name: clampStr(x["name"], 120),
+      url: clampStr(x["url"], 500),
+      capabilities: clampStr(x["capabilities"], 600),
+      pros: clampStr(x["pros"], 600),
+      cons: clampStr(x["cons"], 600),
+    }))
+    .filter((x) => x.name.length > 0);
+
+  return { revenuePaths, features, competitors };
+}
+
+const faDigits = (n: number): string =>
+  String(n).replace(/[0-9]/g, (d) => "۰۱۲۳۴۵۶۷۸۹"[Number(d)]);
+
+const ADVISORY_DEEP =
+  "این جدول فقط محتوای ثبت‌شدهٔ پروفایل عمیق خودتان را نمایش می‌دهد — خالی بودن یعنی هنوز ثبت نشده نه نبودِ امکان یا رقیب؛ شمار بیشتر لزوماً ایدهٔ بهتر نیست و این نمایش مدرک بازار نیست.";
+
+/**
+ * Shape the deep-profile table (wave #59). Same selection bounds and dedupe
+ * as the scoring board (first occurrence wins); NO winner logic anywhere —
+ * a qualitative list is displayed, never ranked.
+ */
+export function buildDeepProfileComparison(
+  inputs: readonly DeepProfileIdeaInput[]
+): DeepProfileResult | null {
+  if (inputs.length < COMPARISON_MIN || inputs.length > COMPARISON_MAX) return null;
+
+  const seen = new Set<string>();
+  const ideas: DeepProfileIdeaInput[] = [];
+  for (const input of inputs) {
+    if (seen.has(input.id)) continue;
+    seen.add(input.id);
+    ideas.push(input);
+  }
+  if (ideas.length < COMPARISON_MIN) return null;
+
+  // Defense in depth: the wire parser already normalized these arrays; the
+  // pure builder re-normalizes so it stays correct under any future caller.
+  const normalized = ideas.map((idea) => ({
+    id: idea.id,
+    title: idea.title,
+    ...parseStoredDeepProfile(idea),
+  }));
+
+  const cellFor = (
+    idea: (typeof normalized)[number],
+    lines: string[]
+  ): DeepProfileEntry => ({
+    items: lines.slice(0, DEEP_CELL_VISIBLE),
+    overflow: Math.max(0, lines.length - DEEP_CELL_VISIBLE),
+    total: lines.length,
+    researched: 0,
+  });
+
+  const revenueRow: DeepProfileRow = {
+    key: "revenuePaths",
+    label: "راه‌های درآمدی",
+    cells: normalized.map((idea) =>
+      cellFor(
+        idea,
+        idea.revenuePaths.map((p) =>
+          p.pricing ? `${p.model} — ${p.pricing}` : p.model
+        )
+      )
+    ),
+  };
+  const featureRow: DeepProfileRow = {
+    key: "features",
+    label: "امکانات ایده",
+    cells: normalized.map((idea) =>
+      cellFor(idea, idea.features.map((f) => f.title))
+    ),
+  };
+  const competitorRow: DeepProfileRow = {
+    key: "competitors",
+    label: "رقبا",
+    cells: normalized.map((idea) => ({
+      items: idea.competitors.slice(0, DEEP_CELL_VISIBLE).map((c) => c.name),
+      overflow: Math.max(0, idea.competitors.length - DEEP_CELL_VISIBLE),
+      total: idea.competitors.length,
+      // A real stored URL is the #57 RESEARCHED backing — counted verbatim,
+      // never upgraded: an empty url stays unverified.
+      researched: idea.competitors.filter((c) => c.url.length > 0).length,
+    })),
+  };
+
+  const summaries = normalized.map((idea) => {
+    const nRev = idea.revenuePaths.length;
+    const nFeat = idea.features.length;
+    const nComp = idea.competitors.length;
+    const nRes = idea.competitors.filter((c) => c.url.length > 0).length;
+    const text =
+      nRev === 0 && nFeat === 0 && nComp === 0
+        ? "پروفایل عمیق ثبت نشده"
+        : `${faDigits(nRev)} راه درآمد، ${faDigits(nFeat)} امکان، ${faDigits(nComp)} رقیب${
+            nRes > 0 ? ` (${faDigits(nRes)} تحقیق‌شده)` : ""
+          }`;
+    return { id: idea.id, text };
+  });
+
+  return {
+    columns: normalized.map((i) => ({ id: i.id, title: i.title })),
+    rows: [revenueRow, featureRow, competitorRow],
+    summaries,
+    advisory: ADVISORY_DEEP,
+  };
+}

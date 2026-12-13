@@ -236,7 +236,31 @@ export interface IdeaScoreResponse extends IdeaScoreTexts {
 
 /** Wave #56 — one row of the comparison board source (GET /api/ideas/compare).
  *  Every value is the STORED scoring-v2 number — nothing is recomputed on the
- *  wire; the pure builder (src/modules/ideas/comparison.ts) shapes the table. */
+ *  wire; the pure builder (src/modules/ideas/comparison.ts) shapes the table.
+ *  Wave #59 — deepProfile carries the stored deep rows (#57) defensively
+ *  parsed on the wire: corrupt JSON degrades to empty arrays, never a guess. */
+export interface IdeaDeepRevenuePathView {
+  model: string;
+  pricing: string;
+  notes: string;
+}
+export interface IdeaDeepFeatureView {
+  title: string;
+  detail: string;
+}
+export interface IdeaDeepCompetitorView {
+  name: string;
+  url: string;
+  capabilities: string;
+  pros: string;
+  cons: string;
+}
+export interface IdeaDeepProfileArrays {
+  revenuePaths: IdeaDeepRevenuePathView[];
+  features: IdeaDeepFeatureView[];
+  competitors: IdeaDeepCompetitorView[];
+}
+
 export interface IdeaCompareItem {
   id: string;
   title: string;
@@ -246,6 +270,7 @@ export interface IdeaCompareItem {
   attractiveness: number;
   profileFit: number;
   evidence: number;
+  deepProfile: IdeaDeepProfileArrays;
 }
 
 export interface IdeaCompareResponse {

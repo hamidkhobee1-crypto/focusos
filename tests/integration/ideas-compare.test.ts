@@ -47,7 +47,9 @@ async function makeUser(name: string) {
 async function makeScoredIdea(
   userId: string,
   title: string,
-  score: Partial<typeof SCORES> & { finalScore: number; unknownCriteria?: string; status?: string }
+  score: Partial<typeof SCORES> & { finalScore: number; unknownCriteria?: string; status?: string },
+  // Wave #59 — optional raw deep JSON columns (wave #57 TEXT columns).
+  deep?: { revenuePaths?: string; features?: string; competitors?: string }
 ) {
   const { status, unknownCriteria, ...scoreFields } = score;
   const idea = await db.idea.create({
@@ -59,6 +61,7 @@ async function makeScoredIdea(
       researchLinks: "[]",
       fieldSources: "{}",
       ...(status ? { status } : {}),
+      ...(deep ?? {}),
     },
   });
   await db.ideaScore.create({
@@ -78,10 +81,23 @@ beforeAll(async () => {
   userB = await makeUser("B");
   // Two scored BACKLOG ideas for A — intentionally created in an order where
   // the lower score is newer, so the finalScore-desc sort is observable.
-  await makeScoredIdea(userA.id, "ایدهٔ کم‌امتیاز", { finalScore: 41.5 });
+  await makeScoredIdea(userA.id, "ایدهٔ کم‌امتیاز", { finalScore: 41.5 }, {
+    // Wave #59 — a corrupt stored column must degrade honestly on the wire.
+    revenuePaths: "{" + "شکسته",
+  });
   await makeScoredIdea(userA.id, "ایدهٔ پُرامتیاز", {
     finalScore: 77.2,
     unknownCriteria: JSON.stringify(["competitiveEdge"]),
+  }, {
+    revenuePaths: JSON.stringify([
+      { model: "اشتراک ماهانه", pricing: "۲۰۰ هزار تومان", notes: "" },
+      { model: "خرید یک‌باره", pricing: "", notes: "" },
+    ]),
+    features: JSON.stringify([{ title: "رادار فرصت", detail: "" }]),
+    competitors: JSON.stringify([
+      { name: "رقیب تحقیق‌شده", url: "https://example.com", capabilities: "", pros: "", cons: "" },
+      { name: "رقیب بی‌لینک", url: "", capabilities: "", pros: "", cons: "" },
+    ]),
   });
   // Archived + unscored rows must never reach the comparison board.
   await makeScoredIdea(userA.id, "ایدهٔ آرشیوشدهٔ امتیازگرفته", { finalScore: 99, status: "ARCHIVED" });
@@ -130,5 +146,31 @@ describe("GET /api/ideas/compare", () => {
     const body = json as { data: { ideas: Array<{ title: string }> } };
     expect(body.data.ideas).toHaveLength(1);
     expect(body.data.ideas[0]?.title).toBe("ایدهٔ کاربر دیگر");
+  });
+
+  it("transports the stored deep profile verbatim and degrades a corrupt column to empty arrays (wave #59)", async () => {
+    state.token = await signSession(userA.id, 0);
+    const res = await compareGET(get());
+    expect(res.status).toBe(200);
+    const json: unknown = await res.json();
+    const body = json as {
+      data: { ideas: Array<{ title: string; deepProfile: { revenuePaths: unknown[]; features: unknown[]; competitors: Array<{ name: string; url: string }> } }> };
+    };
+    const scored = body.data.ideas.find((i) => i.title === "ایدهٔ پُرامتیاز");
+    const corrupt = body.data.ideas.find((i) => i.title === "ایدهٔ کم‌امتیاز");
+    expect(scored?.deepProfile.revenuePaths).toEqual([
+      { model: "اشتراک ماهانه", pricing: "۲۰۰ هزار تومان", notes: "" },
+      { model: "خرید یک‌باره", pricing: "", notes: "" },
+    ]);
+    expect(scored?.deepProfile.features).toEqual([{ title: "رادار فرصت", detail: "" }]);
+    expect(scored?.deepProfile.competitors).toEqual([
+      { name: "رقیب تحقیق‌شده", url: "https://example.com", capabilities: "", pros: "", cons: "" },
+      { name: "رقیب بی‌لینک", url: "", capabilities: "", pros: "", cons: "" },
+    ]);
+    // A corrupt stored JSON column degrades to an honest empty array —
+    // never a crash, never a fabricated row.
+    expect(corrupt?.deepProfile.revenuePaths).toEqual([]);
+    expect(corrupt?.deepProfile.features).toEqual([]);
+    expect(corrupt?.deepProfile.competitors).toEqual([]);
   });
 });
