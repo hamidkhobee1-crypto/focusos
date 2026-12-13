@@ -24,64 +24,97 @@
 set -uo pipefail
 cd "$(dirname "$0")/.."
 PORT="${PORT:-3109}"
-BASE="http://127.0.0.1:${PORT}"
+# BASE override runs the SAME checks against a live deployment (the #57/#58
+# pattern: BASE=https://... SKIP_SERVER=1). Default is the local standalone
+# production build with a throwaway DB — local evidence, never confused with
+# production evidence.
+BASE="${BASE:-http://127.0.0.1:${PORT}}"
+SKIP_SERVER="${SKIP_SERVER:-0}"
 DB_PATH="/home/z/my-project/db/smoke-59.db"
 EMAIL="smoke59-$(date +%s)-$RANDOM@focusos.test"
 PASS=0; FAIL=0; ISSUES=""
 
 command -v agent-browser >/dev/null 2>&1 || { echo "✗ agent-browser CLI missing — cannot run a real browser smoke"; exit 2; }
 
-echo "== S59: fresh local DB + migrate deploy =="
-rm -f "$DB_PATH" "$DB_PATH-journal" "$DB_PATH-wal" "$DB_PATH-shm"
-mkdir -p db
-if DATABASE_URL="file:${DB_PATH}" bunx prisma migrate deploy >/tmp/s59-migrate.log 2>&1; then
-  echo "  ✓ migrations applied to $(basename "$DB_PATH")"
-else
-  echo "  ✗ migrate deploy failed:"; tail -5 /tmp/s59-migrate.log; exit 1
+if [ "$SKIP_SERVER" != "1" ]; then
+  echo "== S59: fresh local DB + migrate deploy =="
+  rm -f "$DB_PATH" "$DB_PATH-journal" "$DB_PATH-wal" "$DB_PATH-shm"
+  mkdir -p db
+  if DATABASE_URL="file:${DB_PATH}" bunx prisma migrate deploy >/tmp/s59-migrate.log 2>&1; then
+    echo "  ✓ migrations applied to $(basename "$DB_PATH")"
+  else
+    echo "  ✗ migrate deploy failed:"; tail -5 /tmp/s59-migrate.log; exit 1
+  fi
+
+  echo "== S59: standalone production server on :${PORT} =="
+  DATABASE_URL="file:${DB_PATH}" AUTH_SECRET="smoke-59-local-throwaway-secret" \
+    NODE_ENV=production PORT="$PORT" node .next/standalone/server.js >/tmp/s59-server.log 2>&1 &
+  SERVER_PID=$!
+  trap 'kill "$SERVER_PID" 2>/dev/null || true' EXIT
 fi
 
-echo "== S59: standalone production server on :${PORT} =="
-DATABASE_URL="file:${DB_PATH}" AUTH_SECRET="smoke-59-local-throwaway-secret" \
-  NODE_ENV=production PORT="$PORT" node .next/standalone/server.js >/tmp/s59-server.log 2>&1 &
-SERVER_PID=$!
-trap 'kill "$SERVER_PID" 2>/dev/null || true' EXIT
 HEALTH="000"
 for T in $(seq 1 30); do
-  HEALTH=$(curl -s -o /tmp/s59-health.json -w '%{http_code}' --max-time 3 "$BASE/api/health" || echo 000)
+  HEALTH=$(curl -s -o /tmp/s59-health.json -w '%{http_code}' --max-time 8 "$BASE/api/health" || echo 000)
   [ "$HEALTH" = "200" ] && break
   sleep 1
 done
-if [ "$HEALTH" = "200" ]; then echo "  ✓ health 200"; head -c 160 /tmp/s59-health.json; echo; else echo "  ✗ health=$HEALTH"; tail -8 /tmp/s59-server.log; exit 1; fi
+if [ "$HEALTH" = "200" ]; then echo "  ✓ health 200 ($BASE)"; head -c 160 /tmp/s59-health.json; echo; else echo "  ✗ health=$HEALTH"; [ "$SKIP_SERVER" = "1" ] || tail -8 /tmp/s59-server.log; exit 1; fi
 
 echo "== S59: register + seed two ideas (A deep, B empty) =="
-CODE=$(curl -s -c /tmp/s59.txt -o /tmp/s59-reg.json -w '%{http_code}' \
-  -X POST "$BASE/api/auth/register" -H 'Content-Type: application/json' \
-  -d "{\"email\":\"$EMAIL\",\"name\":\"Smoke 59\",\"password\":\"Smoke59Pass!\"}")
+CODE="000"
+for T in 1 2 3; do
+  CODE=$(curl -s -c /tmp/s59.txt -o /tmp/s59-reg.json -w '%{http_code}' \
+    -X POST "$BASE/api/auth/register" -H 'Content-Type: application/json' \
+    -d "{\"email\":\"$EMAIL\",\"name\":\"Smoke 59\",\"password\":\"Smoke59Pass!\"}")
+  [ "$CODE" = "200" ] && break
+  sleep 3
+done
 [ "$CODE" = "200" ] || { echo "  ✗ register HTTP $CODE"; cat /tmp/s59-reg.json; exit 1; }
 echo "  ✓ registered $EMAIL"
 
-post_idea() { # $1=json-body → prints id
-  curl -s -b /tmp/s59.txt -X POST "$BASE/api/ideas" -H 'Content-Type: application/json' -d "$1" \
-    | python3 -c 'import sys,json
-try: print(json.load(sys.stdin)["data"]["idea"]["id"])
-except Exception: print("")'
+post_idea() { # $1=json-body → prints id (honest retry for the documented Turso degradation window)
+  local OUT="" CODE=0
+  for T in 1 2 3; do
+    CODE=$(curl -s -b /tmp/s59.txt -o /tmp/s59-idea.json -w '%{http_code}' \
+      -X POST "$BASE/api/ideas" -H 'Content-Type: application/json' -d "$1")
+    if [ "$CODE" = "200" ]; then
+      OUT=$(python3 -c 'import sys,json
+try: print(json.load(open("/tmp/s59-idea.json"))["data"]["idea"]["id"])
+except Exception: print("")')
+      [ -n "$OUT" ] && { echo "$OUT"; return 0; }
+    fi
+    sleep 3
+  done
+  echo "  ✗ post_idea HTTP $CODE" >&2; cat /tmp/s59-idea.json >&2; echo "" ; return 1
 }
 
-ID_A=$(post_idea '{"title":"پنل اشتراک محتوای فارسی","category":"SAAS","description":"ایدهٔ عمیق برای دود مقایسه","problem":"دسترسی به محتوای تخصصی","targetCustomer":"متخصصان فارسی‌زبان","revenueModel":"اشتراک","revenuePaths":[{"model":"اشتراک ماهانه","pricing":"۲۰۰ هزار تومان","notes":"شرط: ۵۰ کاربر فعال"},{"model":"خرید یک‌باره","pricing":"","notes":""}],"features":[{"title":"رادار فرصت","detail":"تحلیل خودکار"},{"title":"پروندهٔ رقیب","detail":"مزایا و معایب"}],"competitors":[{"name":"رقیب تحقیق‌شده","url":"https://example.com","capabilities":"پنل ساده","pros":"سریع","cons":"گران"},{"name":"رقیب بی‌لینک","url":"","capabilities":"","pros":"","cons":""},{"name":"رقیب سوم","url":"","capabilities":"","pros":"","cons":""}]}')
-ID_B=$(post_idea '{"title":"بازار آنلاین محصولات دست‌ساز","category":"MARKETPLACE","description":"ایدهٔ خالی برای دود مقایسه","problem":"فروش دست‌سازها","targetCustomer":"هنرمندان","revenueModel":"کمیسیون"}')
+ID_A=$(post_idea '{"title":"پنل اشتراک محتوای فارسی","category":"SAAS","description":"ایدهٔ عمیق برای دود مقایسه","problem":"دسترسی به محتوای تخصصی","targetCustomer":"متخصصان فارسی‌زبان","revenueModel":"اشتراک","revenuePaths":[{"model":"اشتراک ماهانه","pricing":"۲۰۰ هزار تومان","notes":"شرط: ۵۰ کاربر فعال"},{"model":"خرید یک‌باره","pricing":"","notes":""}],"features":[{"title":"رادار فرصت","detail":"تحلیل خودکار"},{"title":"پروندهٔ رقیب","detail":"مزایا و معایب"}],"competitors":[{"name":"رقیب تحقیق‌شده","url":"https://example.com","capabilities":"پنل ساده","pros":"سریع","cons":"گران"},{"name":"رقیب بی‌لینک","url":"","capabilities":"","pros":"","cons":""},{"name":"رقیب سوم","url":"","capabilities":"","pros":"","cons":""}]}') || exit 1
+ID_B=$(post_idea '{"title":"بازار آنلاین محصولات دست‌ساز","category":"MARKETPLACE","description":"ایدهٔ خالی برای دود مقایسه","problem":"فروش دست‌سازها","targetCustomer":"هنرمندان","revenueModel":"کمیسیون"}') || exit 1
 [ -n "$ID_A" ] && [ -n "$ID_B" ] || { echo "  ✗ idea ids missing"; exit 1; }
 echo "  ✓ ideas A=$ID_A B=$ID_B"
 
-score_idea() { # $1=id $2=json-scores → http code
-  curl -s -b /tmp/s59.txt -o /tmp/s59-score.json -w '%{http_code}' \
-    -X PUT "$BASE/api/ideas/$1/score" -H 'Content-Type: application/json' -d "$2"
+score_idea() { # $1=id $2=json-scores → http code (honest retry for the degradation window)
+  local CODE="000"
+  for T in 1 2 3; do
+    CODE=$(curl -s -b /tmp/s59.txt -o /tmp/s59-score.json -w '%{http_code}' \
+      -X PUT "$BASE/api/ideas/$1/score" -H 'Content-Type: application/json' -d "$2")
+    [ "$CODE" = "200" ] && { echo "$CODE"; return 0; }
+    sleep 3
+  done
+  echo "$CODE"
 }
 SC_A=$(score_idea "$ID_A" '{"revenue":85,"problemIntensity":70,"technicalFeasibility":75,"lowCapital":60,"automation":80,"customerReach":55,"testSpeed":90,"competitiveEdge":45}')
 SC_B=$(score_idea "$ID_B" '{"revenue":65,"problemIntensity":70,"technicalFeasibility":55,"lowCapital":60,"automation":80,"customerReach":75,"testSpeed":50,"competitiveEdge":45}')
 if [ "$SC_A" = "200" ] && [ "$SC_B" = "200" ]; then echo "  ✓ both ideas scored (A=85 vs B=65 revenue; problemIntensity tied 70)"; else echo "  ✗ scoring A=$SC_A B=$SC_B"; cat /tmp/s59-score.json; exit 1; fi
 
 echo "== S59: wire truth — GET /api/ideas/compare carries deepProfile =="
-CMP=$(curl -s -b /tmp/s59.txt "$BASE/api/ideas/compare")
+CMP=""
+for T in 1 2 3; do
+  CMP=$(curl -s -b /tmp/s59.txt "$BASE/api/ideas/compare")
+  printf '%s' "$CMP" | rg -q "deepProfile" && break
+  sleep 3
+done
 WIRE=$(printf '%s' "$CMP" | python3 -c '
 import sys, json
 try:
@@ -133,12 +166,21 @@ while [ $SECONDS -lt $DEADLINE ]; do
   [ "$(ev "document.querySelector('h1') ? 1 : 0")" = "1" ] && break
   sleep 1
 done
-agent-browser find role button click --name "مقایسه" >/dev/null 2>&1
-DEADLINE=$(( SECONDS + 15 ))
-while [ $SECONDS -lt $DEADLINE ]; do
-  [ "$(ev "document.querySelector('[role=dialog] table') ? 1 : 0")" = "1" ] && break
-  sleep 1
+# Honest polling to reach the truth (#53/#57 lesson): the compare fetch rides
+# the same Turso latency documented since #52 — a failed fetch closes the
+# dialog by contract (toast + close). Re-clicking re-fetches; the criterion
+# itself is never weakened, the window is 45s with up to 3 open attempts.
+DIALOG_TABLE=0
+for ATTEMPT in 1 2 3; do
+  agent-browser find role button click --name "مقایسه" >/dev/null 2>&1
+  DEADLINE=$(( SECONDS + 20 ))
+  while [ $SECONDS -lt $DEADLINE ]; do
+    if [ "$(ev "document.querySelector('[role=dialog] table') ? 1 : 0")" = "1" ]; then DIALOG_TABLE=1; break; fi
+    sleep 1
+  done
+  [ "$DIALOG_TABLE" = "1" ] && break
 done
+[ "$DIALOG_TABLE" = "1" ] && echo "  ✓ comparison dialog opened with a real table (attempt ${ATTEMPT})" || echo "  ✗ comparison table never appeared within 45s"
 sleep 1
 
 # The deep table is identified by its honest aria-label.
