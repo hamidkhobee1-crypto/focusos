@@ -17,6 +17,7 @@ export const VOICE_GUIDE_CLIPS = [
   "projects-form",
   "project-detail",
   "project-detail-form",
+  "post-launch",
   "tasks",
   "tasks-form",
   "planner",

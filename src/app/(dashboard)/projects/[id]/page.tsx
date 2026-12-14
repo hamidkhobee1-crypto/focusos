@@ -5,18 +5,27 @@ import Link from "next/link";
 import { use } from "react";
 import {
   ArrowLeft,
+  Banknote,
   CalendarClock,
   CheckCircle2,
   ClipboardList,
   FileStack,
   Flag,
   Loader2,
+  Megaphone,
+  MessagesSquare,
   Plus,
   RefreshCw,
+  Rocket,
+  Route,
+  Scale,
   ScrollText,
+  Swords,
   Target,
   Trash2,
+  Wrench,
 } from "lucide-react";
+import type { LucideIcon } from "lucide-react";
 import { toast } from "@/lib/toast";
 import { Button } from "@/components/ui/button";
 import { VoiceGuide } from "@/components/shared/voice-guide";
@@ -51,6 +60,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Textarea } from "@/components/ui/textarea";
 import { Badge } from "@/components/ui/badge";
 import { EmptyState } from "@/components/shared/empty-state";
+import { ActionResourcesBlock } from "@/components/shared/action-resources-block";
 import { PageHeader } from "@/components/shared/page-header";
 import { StatusBadge } from "@/components/shared/status-badge";
 import { ConfirmDialog } from "@/components/shared/confirm-dialog";
@@ -59,6 +69,15 @@ import { api } from "@/components/shared/api-client";
 import { cn } from "@/lib/utils";
 import { useSettings } from "@/components/shared/settings-context";
 import { ProjectActionButtons } from "@/components/projects/project-actions";
+import {
+  CRITIQUE_STANCES,
+  DEFENSE_STANCES,
+  EMPTY_LAUNCH_FORM,
+  LAUNCH_KIND_META,
+  MARKETING_PRESETS,
+  LaunchSectionCard,
+} from "@/components/projects/launch-section";
+import type { LaunchFormState } from "@/components/projects/launch-section";
 import {
   formatDateFa,
   formatDateTimeFa,
@@ -70,6 +89,9 @@ import {
 import type {
   Deliverable,
   EvidenceItem,
+  LaunchItem,
+  LaunchItemKind,
+  LaunchOverview,
   ProjectBundle,
 } from "@/components/shared/api-types";
 
@@ -135,7 +157,17 @@ export default function ProjectDetailPage({ params }: { params: Promise<{ id: st
   const [evidenceOpen, setEvidenceOpen] = React.useState(false);
   const [evidenceForm, setEvidenceForm] = React.useState<EvidenceForm>({ type: "LINK", title: "", url: "", content: "" });
   const [busy, setBusy] = React.useState(false);
-  const [deleteTarget, setDeleteTarget] = React.useState<{ kind: "goal" | "milestone" | "phase" | "deliverable" | "evidence"; id: string; title: string } | null>(null);
+  const [deleteTarget, setDeleteTarget] = React.useState<{ kind: "goal" | "milestone" | "phase" | "deliverable" | "evidence" | "launch"; id: string; title: string } | null>(null);
+
+  // ── Wave #65 — «بعد از ساخت» (post-launch) ──
+  const [activeTab, setActiveTab] = React.useState("goals");
+  const [launchData, setLaunchData] = React.useState<LaunchOverview | null>(null);
+  const [launchBusy, setLaunchBusy] = React.useState(false);
+  const [launchDialogKind, setLaunchDialogKind] = React.useState<LaunchItemKind | null>(null);
+  const [launchForm, setLaunchForm] = React.useState<LaunchFormState>(EMPTY_LAUNCH_FORM);
+  const [tabCompleteOpen, setTabCompleteOpen] = React.useState(false);
+  const [tabCompleteReason, setTabCompleteReason] = React.useState("");
+  const [tabCompleteBusy, setTabCompleteBusy] = React.useState(false);
 
   const load = React.useCallback(async () => {
     try {
@@ -345,15 +377,102 @@ export default function ProjectDetailPage({ params }: { params: Promise<{ id: st
     }
   };
 
+  /* ── Wave #65 — post-launch handlers ── */
+
+  const loadLaunch = React.useCallback(async () => {
+    try {
+      const data = await api<LaunchOverview>(`/api/projects/${id}/launch`);
+      setLaunchData(data);
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "خطای شبکه — دوباره تلاش کنید");
+    }
+  }, [id]);
+
   const confirmDelete = async () => {
     if (!deleteTarget) return;
     const { kind, id: childId } = deleteTarget;
     const url =
-      kind === "evidence" ? `/api/evidence/${childId}` : childUrl(`${kind}s`, childId);
+      kind === "evidence"
+        ? `/api/evidence/${childId}`
+        : kind === "launch"
+          ? `/api/projects/${id}/launch/${childId}`
+          : childUrl(`${kind}s`, childId);
     await api(url, { method: "DELETE" });
     toast.success("حذف شد");
     setDeleteTarget(null);
     await refetch();
+    if (kind === "launch") await loadLaunch();
+  };
+
+  const openLaunchDialog = (kind: LaunchItemKind, prefill?: Partial<LaunchFormState>) => {
+    setLaunchForm({ ...EMPTY_LAUNCH_FORM, ...prefill });
+    setLaunchDialogKind(kind);
+  };
+
+  const submitLaunchItem = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!launchDialogKind) return;
+    if (launchForm.title.trim().length < 2) {
+      toast.error("عنوان الزامی است.");
+      return;
+    }
+    setLaunchBusy(true);
+    try {
+      await api(`/api/projects/${id}/launch`, {
+        method: "POST",
+        body: JSON.stringify({
+          kind: launchDialogKind,
+          stance: launchForm.stance,
+          title: launchForm.title.trim(),
+          detail: launchForm.detail,
+          action: launchForm.action,
+          ...(launchForm.sourceUrl.trim() ? { sourceUrl: launchForm.sourceUrl.trim() } : {}),
+        }),
+      });
+      toast.success("ثبت شد — قانون: هیچ‌چیز بی‌جواب نمی‌ماند");
+      setLaunchDialogKind(null);
+      setLaunchForm(EMPTY_LAUNCH_FORM);
+      await loadLaunch();
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "خطای شبکه — دوباره تلاش کنید");
+    } finally {
+      setLaunchBusy(false);
+    }
+  };
+
+  const toggleLaunchItem = async (itemId: string, done: boolean) => {
+    try {
+      await api(`/api/projects/${id}/launch/${itemId}`, {
+        method: "PATCH",
+        body: JSON.stringify({ status: done ? "DONE" : "OPEN" }),
+      });
+      await loadLaunch();
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "خطای شبکه — دوباره تلاش کنید");
+    }
+  };
+
+  const submitTabComplete = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (tabCompleteReason.trim().length < 5) {
+      toast.error("ثبت دلیل پایان ساخت الزامی است.");
+      return;
+    }
+    setTabCompleteBusy(true);
+    try {
+      await api(`/api/projects/${id}/complete`, {
+        method: "POST",
+        body: JSON.stringify({ reason: tabCompleteReason.trim() }),
+      });
+      toast.success("پروژه وارد فاز پس از انتشار شد");
+      setTabCompleteOpen(false);
+      setTabCompleteReason("");
+      await refetch();
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "خطای شبکه — دوباره تلاش کنید");
+    } finally {
+      setTabCompleteBusy(false);
+    }
   };
 
   /* ----------------------------- render ----------------------------- */
@@ -385,8 +504,16 @@ export default function ProjectDetailPage({ params }: { params: Promise<{ id: st
     );
   }
 
-  const { project, goals, milestones, phases, deliverables, tasks, evidence } = bundle;
+  const { project, goals, milestones, phases, deliverables, tasks, evidence, launchItems } = bundle;
   const openMilestones = milestones.filter((m) => m.status === "OPEN");
+  const currency = settings?.currency ?? "IRR";
+  const deleteLaunch = (itemId: string, title: string) => setDeleteTarget({ kind: "launch", id: itemId, title });
+  const dialogActionLabel =
+    launchDialogKind === "CRITIQUE"
+      ? "راه رفع عیب (برای ضعف/تهدید)"
+      : launchDialogKind === "DEFENSE"
+        ? "پاسخ / راه‌حل"
+        : "قدم بعدی (اختیاری)";
 
   /* Decision #40 — professional flow chart: phases as a connected stepper
      (done → emerald, open/next → primary, pending → muted) + honest progress
@@ -612,8 +739,16 @@ export default function ProjectDetailPage({ params }: { params: Promise<{ id: st
         </CardContent>
       </Card>
 
-      {/* Tabs */}
-      <Tabs defaultValue="goals">
+      {/* Tabs — the post-launch overview (defense-agenda stats) is fetched
+          when the tab is actually opened: one project view should not pay
+          for it by default, and re-opening acts as a refresh. */}
+      <Tabs
+        value={activeTab}
+        onValueChange={(v) => {
+          setActiveTab(v);
+          if (v === "post-launch") void loadLaunch();
+        }}
+      >
         <TabsList className="flex h-auto w-full flex-wrap justify-start gap-1">
           <TabsTrigger value="goals">اهداف ({formatFa(goals.length)})</TabsTrigger>
           <TabsTrigger value="milestones">Milestoneها ({formatFa(milestones.length)})</TabsTrigger>
@@ -621,6 +756,7 @@ export default function ProjectDetailPage({ params }: { params: Promise<{ id: st
           <TabsTrigger value="deliverables">تحویل‌دادنی‌ها ({formatFa(deliverables.length)})</TabsTrigger>
           <TabsTrigger value="tasks">وظایف ({formatFa(tasks.length)})</TabsTrigger>
           <TabsTrigger value="evidence">شواهد ({formatFa(evidence.length)})</TabsTrigger>
+          <TabsTrigger value="post-launch">بعد از ساخت ({formatFa(launchItems.length)})</TabsTrigger>
         </TabsList>
 
         {/* Goals */}
@@ -949,6 +1085,196 @@ export default function ProjectDetailPage({ params }: { params: Promise<{ id: st
             </ul>
           )}
         </TabsContent>
+
+        {/* Wave #65 — «بعد از ساخت»: the execution system does not end when
+            the build ends. Income & sales, marketing & advertising, critique
+            & the defense-meeting structure, the continue/stop question,
+            defect-fixing & efficiency and the honest competitive strategy. */}
+        <TabsContent value="post-launch" className="space-y-4 pt-4">
+          {project.status === "COMPLETED" ? (
+            <Card className="py-0">
+              <CardContent className="flex flex-wrap items-center gap-2 p-4">
+                <Badge className="gap-1">
+                  <Rocket className="size-3" aria-hidden="true" />
+                  فاز پس از انتشار
+                </Badge>
+                <p className="text-xs text-muted-foreground">
+                  پایان ساخت: {project.launchedAt ? formatDateFa(project.launchedAt, tz) : "—"} — دلیل پایان در دفتر تصمیم‌ها (نوع EXIT) ثبت است و ادامهٔ کار همین‌جا پیگیری می‌شود.
+                </p>
+              </CardContent>
+            </Card>
+          ) : (
+            <Card className="py-0">
+              <CardContent className="space-y-3 p-4">
+                <p className="text-sm text-muted-foreground">
+                  فاز ساخت هنوز کامل‌شده اعلام نشده است. «پایان ساخت» یک تصمیم واقعی است — نه محو شدن: دلیلش در دفتر تصمیم‌ها ثبت می‌شود و بعدش (درآمد و فروش، معرفی و تبلیغات، نقد و جلسهٔ دفاع، ادامه یا توقف) همین‌جا اجرا می‌شود.
+                </p>
+                {project.role === "MAIN" ? (
+                  <Button onClick={() => setTabCompleteOpen(true)} className="h-11">
+                    <Rocket className="size-4" aria-hidden="true" />
+                    پایان ساخت و ورود به فاز پس از انتشار
+                  </Button>
+                ) : null}
+              </CardContent>
+            </Card>
+          )}
+
+          {/* Defense agenda — real ledger numbers only (law: بر داده تصمیم بگیرید) */}
+          <Card>
+            <CardHeader className="pb-3">
+              <CardTitle className="flex flex-wrap items-center gap-2 text-base">
+                جلسهٔ دفاع — با اعداد واقعی دفترچه
+                <VoiceGuide clip="project-detail" compact />
+              </CardTitle>
+              <CardDescription>
+                هیچ عددی اینجا ساخته نمی‌شود: امتیاز از موتور امتیازدهی ایدهٔ متصل، پول از ماژول مالی، بقیه از وظایف، شواهد و ریسک‌های همین پروژه.
+              </CardDescription>
+            </CardHeader>
+            <CardContent className="space-y-4">
+              {!launchData ? (
+                <Skeleton className="h-24 w-full" />
+              ) : (
+                <>
+                  <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
+                    {[
+                      { label: "امتیاز ایدهٔ متصل", value: launchData.stats.ideaScore !== null ? formatFa(launchData.stats.ideaScore) : "ثبت نشده" },
+                      { label: "وظایف انجام‌شده", value: `${formatFa(launchData.stats.tasksDone)} از ${formatFa(launchData.stats.tasksTotal)}` },
+                      { label: "شواهد ثبت‌شده", value: formatFa(launchData.stats.evidenceCount) },
+                      { label: "ریسک‌های باز", value: formatFa(launchData.stats.openRisks) },
+                      { label: "درآمد واقعی دریافتی", value: `${formatFa(launchData.stats.receivedRevenue)} ${currency}` },
+                      { label: "سود خالص واقعی", value: `${formatFa(launchData.stats.netProfit)} ${currency}` },
+                    ].map((tile) => (
+                      <div key={tile.label} className="rounded-lg border bg-muted/30 p-3">
+                        <p className="text-xs text-muted-foreground">{tile.label}</p>
+                        <p className="mt-1 text-sm font-semibold tabular-nums">{tile.value}</p>
+                      </div>
+                    ))}
+                  </div>
+                  <div>
+                    <p className="text-sm font-medium">ساختار پیشنهادی جلسهٔ دفاع</p>
+                    <ol className="mt-1 list-inside list-decimal space-y-1 text-sm text-muted-foreground">
+                      <li>مسئله و راه‌حل — از پروفایل ایدهٔ متصل بگو، نه از حافظه.</li>
+                      <li>شواهد اجرا — {formatFa(launchData.stats.evidenceCount)} شواهد واقعی همین‌حا موجود است.</li>
+                      <li>اعداد مالی — دریافتی، هزینهٔ واقعی و سود خالص بالا؛ بالقوه و تخمینی جدا می‌مانند.</li>
+                      <li>نقد و پاسخ‌ها — هر نقطهٔ ضعف باید «راه رفع عیب» داشته باشد.</li>
+                      <li>تصمیم ادامه یا توقف — با دلیل ثبت‌شده، نه با احساس.</li>
+                    </ol>
+                  </div>
+                  {launchData.stats.unanswered > 0 ? (
+                    <p className="text-xs font-medium text-destructive">
+                      {formatFa(launchData.stats.unanswered)} مورد «چرا توقف / ضعف / پرسش» بدون پاسخ مانده است — قانون: هیچ‌چیز بی‌جواب نمی‌ماند.
+                    </p>
+                  ) : null}
+                </>
+              )}
+            </CardContent>
+          </Card>
+
+          <LaunchSectionCard
+            kind="SALES"
+            tz={tz}
+            items={launchItems.filter((i) => i.kind === "SALES")}
+            onAdd={() => openLaunchDialog("SALES")}
+            onToggle={toggleLaunchItem}
+            onDelete={deleteLaunch}
+            extra={
+              !launchData ? (
+                <Skeleton className="h-16 w-full" />
+              ) : (
+                <div className="space-y-2">
+                  <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
+                    {[
+                      { label: "دریافتی واقعی", value: launchData.stats.receivedRevenue },
+                      { label: "در انتظار دریافت", value: launchData.stats.pendingReceivables },
+                      { label: "درآمد تخمینی", value: launchData.stats.estimatedRevenue },
+                      { label: "درآمد بالقوه", value: launchData.stats.potentialRevenue },
+                      { label: "هزینهٔ واقعی", value: launchData.stats.actualExpenses },
+                      { label: "سود خالص", value: launchData.stats.netProfit },
+                    ].map((tile) => (
+                      <div key={tile.label} className="rounded-lg border bg-muted/30 p-2.5">
+                        <p className="text-[11px] text-muted-foreground">{tile.label}</p>
+                        <p className="text-sm font-semibold tabular-nums">{formatFa(tile.value)} {currency}</p>
+                      </div>
+                    ))}
+                  </div>
+                  <p className="text-xs text-muted-foreground">
+                    ثبت فروش و هزینه از مسیر ماژول <Link href="/finance" className="text-primary underline-offset-4 hover:underline">مالی</Link> انجام می‌شود؛ اعداد بالا عین همان دفتر است — بدون هیچ رقم دست‌ساز.
+                  </p>
+                </div>
+              )
+            }
+          />
+
+          <LaunchSectionCard
+            kind="MARKETING"
+            tz={tz}
+            items={launchItems.filter((i) => i.kind === "MARKETING")}
+            onAdd={() => openLaunchDialog("MARKETING")}
+            onToggle={toggleLaunchItem}
+            onDelete={deleteLaunch}
+            extra={
+              <div className="flex flex-wrap gap-2">
+                {MARKETING_PRESETS.map((preset) => (
+                  <Button
+                    key={preset.title}
+                    variant="outline"
+                    size="sm"
+                    className="h-8"
+                    onClick={() => openLaunchDialog("MARKETING", preset)}
+                  >
+                    <Plus className="size-3.5" aria-hidden="true" />
+                    {preset.title}
+                  </Button>
+                ))}
+              </div>
+            }
+          />
+
+          <LaunchSectionCard
+            kind="ROADMAP"
+            tz={tz}
+            items={launchItems.filter((i) => i.kind === "ROADMAP")}
+            onAdd={() => openLaunchDialog("ROADMAP")}
+            onToggle={toggleLaunchItem}
+            onDelete={deleteLaunch}
+          />
+
+          <LaunchSectionCard
+            kind="CRITIQUE"
+            tz={tz}
+            items={launchItems.filter((i) => i.kind === "CRITIQUE")}
+            onAdd={() => openLaunchDialog("CRITIQUE")}
+            onToggle={toggleLaunchItem}
+            onDelete={deleteLaunch}
+          />
+
+          <LaunchSectionCard
+            kind="DEFENSE"
+            tz={tz}
+            items={launchItems.filter((i) => i.kind === "DEFENSE")}
+            onAdd={() => openLaunchDialog("DEFENSE")}
+            onToggle={toggleLaunchItem}
+            onDelete={deleteLaunch}
+          />
+
+          <LaunchSectionCard
+            kind="IMPROVEMENT"
+            tz={tz}
+            items={launchItems.filter((i) => i.kind === "IMPROVEMENT")}
+            onAdd={() => openLaunchDialog("IMPROVEMENT")}
+            onToggle={toggleLaunchItem}
+            onDelete={deleteLaunch}
+          />
+
+          <LaunchSectionCard
+            kind="COMPETITOR"
+            tz={tz}
+            items={launchItems.filter((i) => i.kind === "COMPETITOR")}
+            onAdd={() => openLaunchDialog("COMPETITOR")}
+            onToggle={toggleLaunchItem}
+            onDelete={deleteLaunch}
+          />
+        </TabsContent>
       </Tabs>
 
       {openMilestones.length > 0 ? (
@@ -956,6 +1282,151 @@ export default function ProjectDetailPage({ params }: { params: Promise<{ id: st
           {formatFa(openMilestones.length)} Milestone باز باقی مانده است.
         </p>
       ) : null}
+
+      {/* Wave #65 — post-launch item dialog (one dialog, seven kinds; stance
+          select appears only for CRITIQUE/DEFENSE) */}
+      <Dialog open={launchDialogKind !== null} onOpenChange={(open) => !open && setLaunchDialogKind(null)}>
+        <DialogContent className="sm:max-w-lg">
+          <DialogHeader>
+            <DialogTitle className="flex flex-wrap items-center gap-2">
+              افزودن به «بعد از ساخت»{launchDialogKind ? ` — ${LAUNCH_KIND_META[launchDialogKind].label}` : ""}
+              <VoiceGuide clip="project-detail-form" compact />
+            </DialogTitle>
+            <DialogDescription>
+              {launchDialogKind ? LAUNCH_KIND_META[launchDialogKind].hint : ""}
+            </DialogDescription>
+          </DialogHeader>
+          <form onSubmit={submitLaunchItem} className="space-y-4">
+            {launchDialogKind === "CRITIQUE" ? (
+              <div className="space-y-2">
+                <Label htmlFor="launch-stance">نوع نقد</Label>
+                <Select
+                  value={launchForm.stance || "NONE"}
+                  onValueChange={(v) => setLaunchForm((p) => ({ ...p, stance: v === "NONE" ? "" : v }))}
+                >
+                  <SelectTrigger id="launch-stance" className="w-full">
+                    <SelectValue placeholder="انتخاب کنید" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="NONE">بدون برچسب</SelectItem>
+                    {CRITIQUE_STANCES.map((s) => (
+                      <SelectItem key={s.value} value={s.value}>{s.label}</SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </div>
+            ) : null}
+            {launchDialogKind === "DEFENSE" ? (
+              <div className="space-y-2">
+                <Label htmlFor="launch-stance-defense">نوع مورد دفاع</Label>
+                <Select
+                  value={launchForm.stance || "NONE"}
+                  onValueChange={(v) => setLaunchForm((p) => ({ ...p, stance: v === "NONE" ? "" : v }))}
+                >
+                  <SelectTrigger id="launch-stance-defense" className="w-full">
+                    <SelectValue placeholder="انتخاب کنید" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="NONE">بدون برچسب</SelectItem>
+                    {DEFENSE_STANCES.map((s) => (
+                      <SelectItem key={s.value} value={s.value}>{s.label}</SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </div>
+            ) : null}
+            <div className="space-y-2">
+              <Label htmlFor="launch-title">عنوان</Label>
+              <Input
+                id="launch-title"
+                value={launchForm.title}
+                onChange={(e) => setLaunchForm((p) => ({ ...p, title: e.target.value }))}
+                required
+              />
+            </div>
+            <div className="space-y-2">
+              <Label htmlFor="launch-detail">توضیح</Label>
+              <Textarea
+                id="launch-detail"
+                value={launchForm.detail}
+                onChange={(e) => setLaunchForm((p) => ({ ...p, detail: e.target.value }))}
+                rows={2}
+              />
+            </div>
+            <div className="space-y-2">
+              <Label htmlFor="launch-action">{dialogActionLabel}</Label>
+              <Textarea
+                id="launch-action"
+                value={launchForm.action}
+                onChange={(e) => setLaunchForm((p) => ({ ...p, action: e.target.value }))}
+                rows={2}
+                placeholder="چطور انجامش می‌دهی؟ گام مشخص بنویس."
+              />
+              <p className="text-xs text-muted-foreground">
+                قانون «هیچ‌چیز بی‌جواب نمی‌ماند»: ضعف، تهدید و پرسشِ بدون پاسخ در فهرست با نشان «بی‌پاسخ» پرچم می‌شوند.
+              </p>
+            </div>
+            <div className="space-y-2">
+              <Label htmlFor="launch-url">لینک منبع (اختیاری)</Label>
+              <Input
+                id="launch-url"
+                dir="ltr"
+                value={launchForm.sourceUrl}
+                onChange={(e) => setLaunchForm((p) => ({ ...p, sourceUrl: e.target.value }))}
+                placeholder="https://..."
+              />
+              <p className="text-xs text-muted-foreground">
+                لینک را فقط وقتی بگذار که خودت محتوایش را دیده‌ای؛ خالی یعنی صادقانه بررسی‌نشده.
+              </p>
+            </div>
+            <DialogFooter>
+              <Button type="button" variant="outline" onClick={() => setLaunchDialogKind(null)}>
+                انصراف
+              </Button>
+              <Button type="submit" disabled={launchBusy} className="h-11">
+                {launchBusy ? <Loader2 className="size-4 animate-spin" aria-hidden="true" /> : null}
+                ثبت
+              </Button>
+            </DialogFooter>
+          </form>
+        </DialogContent>
+      </Dialog>
+
+      {/* Wave #65 — complete-the-build from inside the post-launch tab */}
+      <Dialog open={tabCompleteOpen} onOpenChange={setTabCompleteOpen}>
+        <DialogContent className="sm:max-w-md">
+          <DialogHeader>
+            <DialogTitle className="flex flex-wrap items-center gap-2">
+              پایان ساخت پروژه
+              <VoiceGuide clip="projects" compact />
+            </DialogTitle>
+            <DialogDescription>
+              دلیل پایان ساخت در دفتر تصمیم‌ها با نوع EXIT ثبت می‌شود؛ پروژه وارد فاز پس از انتشار می‌شود و جای پروژهٔ اصلی آزاد می‌شود.
+            </DialogDescription>
+          </DialogHeader>
+          <form onSubmit={submitTabComplete} className="space-y-4">
+            <div className="space-y-2">
+              <Label htmlFor="tab-complete-reason">دلیل پایان ساخت</Label>
+              <Textarea
+                id="tab-complete-reason"
+                value={tabCompleteReason}
+                onChange={(e) => setTabCompleteReason(e.target.value)}
+                rows={3}
+                placeholder="چرا اکنون فاز ساخت را کامل‌شده اعلام می‌کنید؟ (حداقل ۵ نویسه)"
+              />
+            </div>
+            <DialogFooter>
+              <Button type="button" variant="outline" onClick={() => setTabCompleteOpen(false)}>
+                انصراف
+              </Button>
+              <Button type="submit" disabled={tabCompleteBusy} className="h-11">
+                {tabCompleteBusy ? <Loader2 className="size-4 animate-spin" aria-hidden="true" /> : <Rocket className="size-4" aria-hidden="true" />}
+                ورود به فاز پس از انتشار
+              </Button>
+            </DialogFooter>
+          </form>
+        </DialogContent>
+      </Dialog>
 
       {/* Milestone dialog */}
       <Dialog open={milestoneOpen} onOpenChange={setMilestoneOpen}>

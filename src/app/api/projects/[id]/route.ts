@@ -15,7 +15,7 @@ export const GET = withApi<{ id: string }>({ auth: true }, async ({ params, user
   const { id } = params;
   const project = await db.project.findFirst({ where: { id, userId: user.id } });
   if (!project) throw new ApiError(404, "PROJECT_NOT_FOUND", "پروژه یافت نشد.");
-  const [goals, milestones, phases, deliverables, tasks, evidence] = await Promise.all([
+  const [goals, milestones, phases, deliverables, tasks, evidence, launchItems] = await Promise.all([
     db.projectGoal.findMany({
       where: { projectId: id, userId: user.id },
       orderBy: { createdAt: "asc" },
@@ -51,8 +51,12 @@ export const GET = withApi<{ id: string }>({ auth: true }, async ({ params, user
       orderBy: { createdAt: "desc" },
       take: 100,
     }),
+    db.launchItem.findMany({
+      where: { projectId: id, userId: user.id },
+      orderBy: { createdAt: "asc" },
+    }),
   ]);
-  return jsonOk({ project, goals, milestones, phases, deliverables, tasks, evidence });
+  return jsonOk({ project, goals, milestones, phases, deliverables, tasks, evidence, launchItems });
 });
 
 export const PATCH = withApi<{ id: string }>(

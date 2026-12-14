@@ -55,6 +55,7 @@ model User {
   notifications     Notification[]
   radarAnalyses     RadarAnalysis[]
   researchRuns      ResearchRun[]
+  launchItems       LaunchItem[]
 }
 
 model UserSettings {
@@ -191,6 +192,10 @@ model Project {
   targetMetric      String    @default("")
   reviewDeadline    DateTime?
   activatedAt       DateTime?
+  // Wave #65 — «بعد از ساخت» (post-launch): set by completeProject (the only
+  // code path that ever sets status="COMPLETED") with a mandatory reason
+  // journaled as a Decision(kind EXIT). Null = the build phase never ended.
+  launchedAt        DateTime?
   createdAt         DateTime  @default(now())
   updatedAt         DateTime  @updatedAt
 
@@ -206,6 +211,7 @@ model Project {
   risks        Risk[]
   transactions FinancialTransaction[]
   decisions    Decision[]
+  launchItems  LaunchItem[]
 
   @@index([userId, status])
   @@index([userId, role])
@@ -744,4 +750,43 @@ model ResearchRun {
   idea Idea? @relation(fields: [ideaId], references: [id], onDelete: SetNull)
 
   @@index([userId, createdAt])
+}
+
+// Post-launch items (wave #65 — «بعد از ساخت»). The philosophy stays intact:
+// the execution system does not end when the build ends — income & sales,
+// marketing, critique & the defense-meeting structure, the continue/stop
+// question, defect-fixing & efficiency work and the honest competitive
+// strategy all become small, recorded, answerable items on ONE project.
+// Three laws enforced structurally:
+//  - تک‌پروژه‌ای: every item hangs off exactly one Project (Cascade).
+//  - بر داده تصمیم بگیرید: the defense agenda card aggregates ONLY real
+//    numbers already in the ledger (tasks/finance/evidence/risks) — the
+//    module never invents a metric.
+//  - هیچ‌چیز بی‌جواب نمی‌ماند: weakness/stop-question items carry an
+//    «action» (the fix path); the UI flags unanswered ones loudly.
+// sourceUrl is optional and honestly nullable — a filled URL means the user
+// vouched for it; empty means unverified. No AI, no fabricated data.
+model LaunchItem {
+  id        String   @id @default(cuid())
+  projectId String
+  userId    String
+  // SALES | MARKETING | ROADMAP | CRITIQUE | DEFENSE | IMPROVEMENT | COMPETITOR
+  kind      String   @default("ROADMAP")
+  // Only meaningful for CRITIQUE (STRENGTH|WEAKNESS|OPPORTUNITY|THREAT)
+  // and DEFENSE (WHY_CONTINUE|WHY_STOP|QUESTION); empty for the rest.
+  stance    String   @default("")
+  title     String
+  detail    String   @default("")
+  // The «چه‌طور» — fix path / next step. The nothing-unanswered law lives here.
+  action    String   @default("")
+  status    String   @default("OPEN") // OPEN | DONE
+  // Optional link the user vouched for; null = honestly unverified.
+  sourceUrl String?
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  project Project @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  user    User    @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([projectId, kind])
 }

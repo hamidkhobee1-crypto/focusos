@@ -276,6 +276,75 @@ export const deliverableSchema = z.object({
   status: z.enum(["PENDING", "DELIVERED"]).optional(),
 });
 
+// ---------- post-launch (wave #65 «بعد از ساخت») ----------
+// The execution system does not end when the build ends: income & sales,
+// marketing, critique & the defense-meeting structure, the continue/stop
+// question, defect-fixing & efficiency and the honest competitive strategy —
+// all small recorded items on the same single project.
+export const launchItemKind = z.enum([
+  "SALES",
+  "MARKETING",
+  "ROADMAP",
+  "CRITIQUE",
+  "DEFENSE",
+  "IMPROVEMENT",
+  "COMPETITOR",
+]);
+
+// stance is kind-specific: CRITIQUE uses the SWOT quadrants, DEFENSE uses the
+// continue/stop/question triple. Any other kind keeps it empty — a mixed
+// stance would blur «چرا ادامه» / «چرا توقف» into noise.
+export const critiqueStance = z.enum(["STRENGTH", "WEAKNESS", "OPPORTUNITY", "THREAT"]);
+export const defenseStance = z.enum(["WHY_CONTINUE", "WHY_STOP", "QUESTION"]);
+
+export function stanceKindError(kind: string, stance: string): string | null {
+  if (kind === "CRITIQUE") {
+    return stance === "" || critiqueStance.safeParse(stance).success
+      ? null
+      : "برای نقد، وضعیت باید یکی از قوت/ضعف/فرصت/تهدید باشد.";
+  }
+  if (kind === "DEFENSE") {
+    return stance === "" || defenseStance.safeParse(stance).success
+      ? null
+      : "برای دفاع، وضعیت باید یکی از چرا-ادامه/چرا-توقف/پرسش باشد.";
+  }
+  return stance === "" ? null : "وضعیت فقط برای نقد و دفاع معنا دارد.";
+}
+
+const launchItemCreateBase = z.object({
+  kind: launchItemKind.default("ROADMAP"),
+  stance: z.string().trim().max(20).default(""),
+  title: z.string().trim().min(2, "عنوان الزامی است").max(200),
+  detail: z.string().max(4000).default(""),
+  action: z.string().max(2000).default(""),
+  sourceUrl: z.string().max(2048).optional().nullable(),
+});
+
+export const launchItemCreateSchema = launchItemCreateBase.superRefine((v, ctx) => {
+  const err = stanceKindError(v.kind, v.stance);
+  if (err) ctx.addIssue({ code: "custom", path: ["stance"], message: err });
+});
+
+// PATCH stays partial (module-schemas contract: absent field must stay
+// undefined, never flipped); the route re-validates the kind/stance pair on
+// the merged result.
+export const launchItemUpdateSchema = z.object({
+  kind: launchItemKind.optional(),
+  stance: z.string().trim().max(20).optional(),
+  title: z.string().trim().min(2).max(200).optional(),
+  detail: z.string().max(4000).optional(),
+  action: z.string().max(2000).optional(),
+  status: z.enum(["OPEN", "DONE"]).optional(),
+  sourceUrl: z.string().max(2048).optional().nullable(),
+});
+
+// «پایان ساخت» — completing a project is a real lifecycle decision, so the
+// reason is mandatory and journaled as Decision(kind EXIT) (law: هیچ‌چیز
+// بی‌جواب نمی‌ماند).
+export const projectCompleteSchema = z.object({
+  reason: z.string().trim().min(5, "ثبت دلیل پایان ساخت الزامی است").max(1000),
+});
+
 // ---------- tasks ----------
 export const taskPriority = z.enum(["LOW", "MEDIUM", "HIGH", "CRITICAL"]);
 export const taskStatus = z.enum([

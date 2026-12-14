@@ -3,7 +3,7 @@
 import * as React from "react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
-import { Eye, Loader2, PauseCircle, PlayCircle, Archive, Trash2 } from "lucide-react";
+import { Eye, Loader2, PauseCircle, PlayCircle, Archive, Trash2, Rocket } from "lucide-react";
 import { toast } from "@/lib/toast";
 import { Button } from "@/components/ui/button";
 import {
@@ -34,6 +34,9 @@ function extractActiveTitle(details: unknown): string {
 
 const NO_ACTIVATE_STATUSES = ["ACTIVE", "COMPLETED", "CANCELLED", "ARCHIVED"];
 const PAUSABLE_STATUSES = ["ACTIVE", "BLOCKED"];
+// Wave #65 — «پایان ساخت و ورود به فاز پس از انتشار»: offered while the build
+// is still the working phase; once COMPLETED the post-launch tab takes over.
+const COMPLETABLE_STATUSES = ["PLANNED", "ACTIVE", "BLOCKED", "PAUSED"];
 
 interface ProjectActionButtonsProps {
   project: Project;
@@ -55,6 +58,9 @@ export function ProjectActionButtons({ project, onChanged, compact = false }: Pr
   const [busy, setBusy] = React.useState(false);
   const [archiveOpen, setArchiveOpen] = React.useState(false);
   const [deleteOpen, setDeleteOpen] = React.useState(false);
+  const [completeOpen, setCompleteOpen] = React.useState(false);
+  const [completeReason, setCompleteReason] = React.useState("");
+  const [completeBusy, setCompleteBusy] = React.useState(false);
 
   const activate = async (confirmSwitch: boolean) => {
     setBusy(true);
@@ -123,6 +129,31 @@ export function ProjectActionButtons({ project, onChanged, compact = false }: Pr
     await onChanged();
   };
 
+  // Wave #65 — «پایان ساخت و ورود به فاز پس از انتشار». The reason is
+  // mandatory (nothing stays unanswered) and is journaled server-side as a
+  // Decision(kind EXIT); COMPLETED releases the single primary slot.
+  const complete = async () => {
+    if (completeReason.trim().length < 5) {
+      toast.error("ثبت دلیل پایان ساخت الزامی است.");
+      return;
+    }
+    setCompleteBusy(true);
+    try {
+      await api(`/api/projects/${project.id}/complete`, {
+        method: "POST",
+        body: JSON.stringify({ reason: completeReason.trim() }),
+      });
+      toast.success("پروژه وارد فاز پس از انتشار شد — بخش «بعد از ساخت» آماده است");
+      setCompleteOpen(false);
+      setCompleteReason("");
+      await onChanged();
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "خطای شبکه — دوباره تلاش کنید");
+    } finally {
+      setCompleteBusy(false);
+    }
+  };
+
   const deleteProject = async () => {
     await api(`/api/projects/${project.id}`, { method: "DELETE" });
     toast.success("پروژه برای همیشه حذف شد");
@@ -157,6 +188,12 @@ export function ProjectActionButtons({ project, onChanged, compact = false }: Pr
           >
             <PauseCircle className="size-4" aria-hidden="true" />
             توقف
+          </Button>
+        ) : null}
+        {project.role === "MAIN" && COMPLETABLE_STATUSES.includes(project.status) ? (
+          <Button onClick={() => setCompleteOpen(true)} variant="outline" className={sizeClass}>
+            <Rocket className="size-4" aria-hidden="true" />
+            پایان ساخت
           </Button>
         ) : null}
         {project.status !== "ARCHIVED" ? (
@@ -220,6 +257,40 @@ export function ProjectActionButtons({ project, onChanged, compact = false }: Pr
         confirmLabel="توقف و فعال‌سازی"
         onConfirm={confirmSwitchActivate}
       />
+
+      {/* Wave #65 — complete-the-build dialog with the mandatory reason. */}
+      <Dialog open={completeOpen} onOpenChange={setCompleteOpen}>
+        <DialogContent className="sm:max-w-md">
+          <DialogHeader>
+            <DialogTitle className="flex flex-wrap items-center gap-2">
+              پایان ساخت پروژه
+              <VoiceGuide clip="projects" compact />
+            </DialogTitle>
+            <DialogDescription>
+              پروژه «{project.title}» وارد فاز پس از انتشار می‌شود: درآمد و فروش، معرفی و تبلیغات، نقد و جلسه‌ی دفاع و تصمیم ادامه/توقف در بخش «بعد از ساخت» پیگیری می‌شود. دلیل پایان ساخت در دفتر تصمیم‌ها با نوع EXIT ثبت می‌شود و جای پروژه‌ی اصلی آزاد می‌شود.
+            </DialogDescription>
+          </DialogHeader>
+          <div className="space-y-2">
+            <Label htmlFor={`complete-reason-${project.id}`}>دلیل پایان ساخت</Label>
+            <Textarea
+              id={`complete-reason-${project.id}`}
+              value={completeReason}
+              onChange={(e) => setCompleteReason(e.target.value)}
+              rows={3}
+              placeholder="چرا اکنون فاز ساخت را کامل‌شده اعلام می‌کنید؟ (حداقل ۵ نویسه)"
+            />
+          </div>
+          <DialogFooter>
+            <Button variant="outline" onClick={() => setCompleteOpen(false)} disabled={completeBusy}>
+              انصراف
+            </Button>
+            <Button onClick={() => void complete()} disabled={completeBusy} className="h-11">
+              {completeBusy ? <Loader2 className="size-4 animate-spin" aria-hidden="true" /> : <Rocket className="size-4" aria-hidden="true" />}
+              ورود به فاز پس از انتشار
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
 
       <ConfirmDialog
         open={archiveOpen}

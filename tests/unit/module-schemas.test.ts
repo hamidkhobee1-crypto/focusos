@@ -10,6 +10,9 @@ import {
   experimentUpdateSchema,
   financeTxCreateSchema,
   financeTxUpdateSchema,
+  launchItemCreateSchema,
+  launchItemUpdateSchema,
+  projectCompleteSchema,
   requiredDate,
   riskCreateSchema,
   riskUpdateSchema,
@@ -134,5 +137,68 @@ describe("decision schemas", () => {
   it("requiredDate rejects garbage and accepts ISO", () => {
     expect(() => requiredDate.parse("yesterday-ish")).toThrow();
     expect(requiredDate.parse("2026-01-15T00:00:00.000Z")).toBe("2026-01-15T00:00:00.000Z");
+  });
+});
+
+describe("launchItemCreateSchema (wave #65 — «بعد از ساخت»)", () => {
+  const valid = {
+    kind: "CRITIQUE",
+    stance: "WEAKNESS",
+    title: "صفحهٔ قیمت‌گذاری هنوز ساخته نشده",
+    detail: "بدون قیمت‌گذاری، درآمد فروش گره می‌خورد.",
+    action: "طراحی صفحهٔ قیمت‌گذاری در وظایف ثبت شد.",
+  };
+
+  it("accepts a valid critique item with a stance", () => {
+    const parsed = launchItemCreateSchema.parse(valid);
+    expect(parsed.kind).toBe("CRITIQUE");
+    expect(parsed.stance).toBe("WEAKNESS");
+    expect(parsed.sourceUrl).toBeUndefined(); // optional — absent stays absent
+  });
+
+  it("defaults kind to ROADMAP and stance to empty", () => {
+    const parsed = launchItemCreateSchema.parse({ title: "قدم بعدی واقعی" });
+    expect(parsed.kind).toBe("ROADMAP");
+    expect(parsed.stance).toBe("");
+  });
+
+  it("rejects an unknown kind and a foreign stance", () => {
+    expect(() => launchItemCreateSchema.parse({ title: "بدون نوع", kind: "MOOD" })).toThrow();
+    expect(() => launchItemCreateSchema.parse({ ...valid, stance: "GENIUS" })).toThrow();
+  });
+
+  it("stance is only meaningful for CRITIQUE and DEFENSE", () => {
+    expect(() => launchItemCreateSchema.parse({ title: "قدم بعدی", kind: "ROADMAP", stance: "WEAKNESS" })).toThrow();
+    expect(() => launchItemCreateSchema.parse({ title: "قدم بعدی", kind: "DEFENSE", stance: "STRENGTH" })).toThrow();
+    expect(() => launchItemCreateSchema.parse({ title: "قدم بعدی", kind: "DEFENSE", stance: "WHY_STOP" })).not.toThrow();
+  });
+
+  it("rejects too-short titles and overly long details", () => {
+    expect(() => launchItemCreateSchema.parse({ title: "ا" })).toThrow();
+    expect(() => launchItemCreateSchema.parse({ ...valid, detail: "x".repeat(4001) })).toThrow();
+  });
+});
+
+describe("launchItemUpdateSchema (wave #65)", () => {
+  it("is partial — absent fields must stay undefined (PATCH contract)", () => {
+    const parsed = launchItemUpdateSchema.parse({ status: "DONE" });
+    expect(parsed.status).toBe("DONE");
+    expect(parsed.title).toBeUndefined();
+    expect(parsed.kind).toBeUndefined();
+    expect(parsed.action).toBeUndefined();
+  });
+
+  it("rejects an unknown status and kind", () => {
+    expect(() => launchItemUpdateSchema.parse({ status: "FROZEN" })).toThrow();
+    expect(() => launchItemUpdateSchema.parse({ kind: "MOOD" })).toThrow();
+  });
+});
+
+describe("projectCompleteSchema (wave #65 — پایان ساخت)", () => {
+  it("requires a reason of at least 5 characters", () => {
+    expect(() => projectCompleteSchema.parse({ reason: "" })).toThrow();
+    expect(() => projectCompleteSchema.parse({ reason: "abcd" })).toThrow();
+    const parsed = projectCompleteSchema.parse({ reason: "مستندات کامل شد و نسخه عمومی منتشر شد" });
+    expect(parsed.reason.length).toBeGreaterThanOrEqual(5);
   });
 });

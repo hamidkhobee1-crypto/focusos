@@ -49,6 +49,7 @@ export interface DemoSeedCounts {
   decisions: number;
   finance: number;
   experiments: number;
+  launchItems: number;
 }
 
 export interface DemoClearCounts {
@@ -63,6 +64,7 @@ export interface DemoClearCounts {
   decisions: number;
   finance: number;
   experiments: number;
+  launchItems: number;
   notifications: number;
 }
 
@@ -449,6 +451,90 @@ export async function seedDemoWorkspace(userId: string): Promise<DemoSeedCounts>
     },
   });
 
+  /* ── Post-launch items (wave #65) — the zero-to-hundred story does not end
+     at the build: the same «بعد از ساخت» sections the owner asked for, on the
+     same demo project, with the DEMO_PREFIX marker and NO invented money —
+     the real demo finance rows above are what the defense agenda shows. ── */
+  const launchRows: Array<{ kind: string; stance: string; title: string; detail: string; action: string; sourceUrl?: string }> = [
+    {
+      kind: "DEFENSE",
+      stance: "WHY_CONTINUE",
+      title: `${DEMO_PREFIX}چرا ادامه می‌دهیم — شرط ادامهٔ ثبت‌شده در حال تحقق است`,
+      detail: "پروژه فعال ماند و بازخورد واقعی اولین کاربران در حال جمع‌شدن است؛ ادامه با هدف «۱۰۰ کاربر فعال» معنا دارد.",
+      action: "ماهانه با گزارش واقعی داشبورد بازبینی می‌شود؛ اگر شرط ادامه نقض شد، همین‌جا تصمیم ثبت می‌شود.",
+    },
+    {
+      kind: "DEFENSE",
+      stance: "WHY_STOP",
+      title: `${DEMO_PREFIX}چرا ممکن است توقف منطقی باشد`,
+      detail: "اگر ۹۰ روز پس از عرضه هیچ ماندگاری‌ای نبود، ادامه فقط هزینه است.",
+      action: "شرط توقف در استراتژی خروج ثبت شده؛ هر بازنگری هفتگی با اعداد واقعی پاسخ می‌دهد — نه با احساس.",
+    },
+    {
+      kind: "DEFENSE",
+      stance: "QUESTION",
+      title: `${DEMO_PREFIX}پرسش بحرانی دفاع — چرا کسی این را از ابزارهای عمومی بخرد؟`,
+      detail: "سؤالی که در هر جلسه دفاعی پرسیده می‌شود.",
+      action: "پاسخ: موتور امتیازدهی، تحقیق بازار از وب واقعی و تقویم جلالی — ترکیبی که ابزارهای عمومی ندارند؛ با دمو زنده نشان داده می‌شود.",
+    },
+    {
+      kind: "CRITIQUE",
+      stance: "WEAKNESS",
+      title: `${DEMO_PREFIX}ضعف — صفحهٔ قیمت‌گذاری هنوز ساخته نشده`,
+      detail: "بدون صفحهٔ قیمت‌گذاری، بازدیدکننده به اشتراک نمی‌رسد و درآمد فروش گره می‌خورد.",
+      action: "«طراحی صفحهٔ قیمت‌گذاری» در وظایف پروژه ثبت شده؛ پس از انتشار، نرخ تبدیل با عدد سنجیده می‌شود.",
+    },
+    {
+      kind: "CRITIQUE",
+      stance: "STRENGTH",
+      title: `${DEMO_PREFIX}قوت — هزینهٔ زیرساخت صفر ماند`,
+      detail: "Cloudflare Workers + Turso روی پلن رایگان، بیش از ۶۰ موج نشر را تحمل کرد.",
+      action: "پایش سلامت در هر موج ادامه می‌یابد؛ رفتار افت صادقانه مستند است.",
+    },
+    {
+      kind: "MARKETING",
+      stance: "",
+      title: `${DEMO_PREFIX}کمپین معرفی مرحلهٔ دوم`,
+      detail: "معرفی محصول با پیام «از ایده تا درآمد» که آزمون A/B آن تأیید شد.",
+      action: "در دو کانال واقعی منتشر می‌شود؛ واکنش‌ها در بخش نقد ثبت و با عدد سنجیده می‌شود.",
+    },
+    {
+      kind: "COMPETITOR",
+      stance: "",
+      title: `${DEMO_PREFIX}تمایز در برابر ValidatorAI و ابزارهای عمومی`,
+      detail: "رقبا یا گزارش یک‌بارِه می‌دهند یا فقط وظیفه مدیریت می‌کنند؛ هیچ‌کدام موتور اجرا با تقویم جلالی ندارند.",
+      action: "مزیت اصلی در پیام‌ها: «امتیاز شفاف تا اقدام روزانه» — مقایسهٔ صادقانه با لینک، بدون ادعای بی‌منبع.",
+    },
+    {
+      kind: "IMPROVEMENT",
+      stance: "",
+      title: `${DEMO_PREFIX}بهبود — سرعت پاسخ در پنجره‌های کندی دیتابیس`,
+      detail: "پنجره‌های موقت Turso گاهی ۵۰۳ صادقانه می‌دهند؛ تجربهٔ کاربر در همان پنجره‌ها باید شفاف بماند.",
+      action: "پیام‌های فارسی شفاف و retry صادقانه حفظ می‌شود؛ مانیتور Sentinel هر موج بازبینی می‌کند.",
+    },
+    {
+      kind: "ROADMAP",
+      stance: "",
+      title: `${DEMO_PREFIX}قدم بعدی — نسخهٔ موبایل آفلاین‌پذیر (FocusOS Lite)`,
+      detail: "ایدهٔ دوم ثبت‌شده؛ PWA سبک برای ثبت ایده و اقدام روزانه بدون اینترنت.",
+      action: "پس از پایدارشدن درآمد اشتراک، پروژهٔ جداگانه‌ای تعریف می‌شود — قانون تک‌پروژه‌ای حفظ می‌ماند.",
+    },
+  ];
+  for (const l of launchRows) {
+    await db.launchItem.create({
+      data: {
+        userId,
+        projectId: project.id,
+        kind: l.kind,
+        stance: l.stance,
+        title: l.title,
+        detail: l.detail,
+        action: l.action,
+        sourceUrl: l.sourceUrl ?? null,
+      },
+    });
+  }
+
   return {
     ideas: 2,
     ideasScored: 1,
@@ -462,6 +548,7 @@ export async function seedDemoWorkspace(userId: string): Promise<DemoSeedCounts>
     decisions: 2,
     finance: financeRows.length,
     experiments: 2,
+    launchItems: launchRows.length,
   };
 }
 
@@ -487,6 +574,9 @@ export async function clearDemoWorkspace(userId: string): Promise<DemoClearCount
   const decisions = await db.decision.deleteMany({ where: { userId, title: { startsWith: DEMO_PREFIX } } });
   const finance = await db.financialTransaction.deleteMany({ where: { userId, description: { startsWith: DEMO_PREFIX } } });
   const experiments = await db.experiment.deleteMany({ where: { userId, title: { startsWith: DEMO_PREFIX } } });
+  // Wave #65 — post-launch items are marker-scoped too; deleting them before
+  // the project row keeps the count honest even though the FK would cascade.
+  const launchItems = await db.launchItem.deleteMany({ where: { userId, title: { startsWith: DEMO_PREFIX } } });
   const projects = await db.project.deleteMany({ where: { userId, title: { startsWith: DEMO_PREFIX } } });
   const ideas = await db.idea.deleteMany({ where: { userId, title: { startsWith: DEMO_PREFIX } } });
 
@@ -526,6 +616,7 @@ export async function clearDemoWorkspace(userId: string): Promise<DemoClearCount
     decisions: decisions.count,
     finance: finance.count,
     experiments: experiments.count,
+    launchItems: launchItems.count,
     notifications,
   };
 }

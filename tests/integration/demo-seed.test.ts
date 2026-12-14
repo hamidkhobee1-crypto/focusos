@@ -45,6 +45,8 @@ describe("seedDemoWorkspace", () => {
     expect(counts.risks).toBe(3);
     expect(counts.finance).toBe(6);
     expect(counts.experiments).toBe(2);
+    // Wave #65 — the zero-to-hundred story now includes the post-launch phase.
+    expect(counts.launchItems).toBe(9);
 
     const ideas = await db.idea.findMany({ where: { userId } });
     expect(ideas.length).toBe(2);
@@ -90,6 +92,22 @@ describe("seedDemoWorkspace", () => {
     for (const t of [...dueSoon, ...overdue]) {
       expect(["TODO", "IN_PROGRESS", "BLOCKED", "REVIEW"]).toContain(t.status);
     }
+
+    // Wave #65 — the post-launch sample: every row marker-scoped, the defense
+    // triple present (why-continue / why-stop / question), weaknesses carry a
+    // fix path, and NO invented money (the real demo finance rows above are
+    // what the defense agenda shows).
+    const launchItems = await db.launchItem.findMany({ where: { userId } });
+    expect(launchItems.length).toBe(9);
+    for (const item of launchItems) {
+      expect(item.title.startsWith(DEMO_PREFIX)).toBe(true);
+    }
+    expect(launchItems.filter((i) => i.kind === "DEFENSE").length).toBe(3);
+    expect(launchItems.filter((i) => i.stance === "WHY_CONTINUE").length).toBe(1);
+    expect(launchItems.filter((i) => i.stance === "WHY_STOP").length).toBe(1);
+    const weaknesses = launchItems.filter((i) => i.kind === "CRITIQUE" && i.stance === "WEAKNESS");
+    expect(weaknesses.length).toBeGreaterThanOrEqual(1);
+    for (const w of weaknesses) expect(w.action.trim().length).toBeGreaterThan(0);
   });
 
   it("refuses a second seed with the honest 409", async () => {
@@ -119,6 +137,7 @@ describe("clearDemoWorkspace", () => {
     expect(counts.ideas).toBe(2);
     expect(counts.tasks).toBe(8);
     expect(counts.projects).toBe(1);
+    expect(counts.launchItems).toBe(9);
 
     expect(await db.idea.count({ where: { userId } })).toBe(0);
     expect(await db.task.count({ where: { userId } })).toBe(1);

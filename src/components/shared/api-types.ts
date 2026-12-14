@@ -297,6 +297,8 @@ export interface Project {
   reviewDeadline: string | null;
   ideaId: string | null;
   activatedAt: string | null;
+  /** Wave #65 — set when the project enters the post-launch phase. */
+  launchedAt?: string | null;
   createdAt: string;
   updatedAt: string;
   _count?: { tasks: number };
@@ -345,6 +347,63 @@ export interface Deliverable {
   taskId: string | null;
 }
 
+/* --------------------- Post-launch («بعد از ساخت», wave #65) --------------------- */
+
+export type LaunchItemKind =
+  | "SALES"
+  | "MARKETING"
+  | "ROADMAP"
+  | "CRITIQUE"
+  | "DEFENSE"
+  | "IMPROVEMENT"
+  | "COMPETITOR";
+
+export type LaunchStance =
+  | "STRENGTH"
+  | "WEAKNESS"
+  | "OPPORTUNITY"
+  | "THREAT"
+  | "WHY_CONTINUE"
+  | "WHY_STOP"
+  | "QUESTION";
+
+export interface LaunchItem {
+  id: string;
+  projectId: string;
+  kind: LaunchItemKind;
+  stance: string;
+  title: string;
+  detail: string;
+  action: string;
+  status: "OPEN" | "DONE";
+  sourceUrl: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+/** Ledger-only numbers for the defense-meeting agenda — never invented. */
+export interface LaunchStats {
+  tasksTotal: number;
+  tasksDone: number;
+  evidenceCount: number;
+  openRisks: number;
+  openCritiques: number;
+  unanswered: number;
+  receivedRevenue: number;
+  pendingReceivables: number;
+  estimatedRevenue: number;
+  potentialRevenue: number;
+  actualExpenses: number;
+  netProfit: number;
+  ideaScore: number | null;
+  ideaTitle: string | null;
+}
+
+export interface LaunchOverview {
+  items: LaunchItem[];
+  stats: LaunchStats;
+}
+
 export interface ProjectBundle {
   project: Project;
   goals: ProjectGoal[];
@@ -353,6 +412,7 @@ export interface ProjectBundle {
   deliverables: Deliverable[];
   tasks: Task[];
   evidence: EvidenceItem[];
+  launchItems: LaunchItem[];
 }
 
 export interface ActivateResponse {

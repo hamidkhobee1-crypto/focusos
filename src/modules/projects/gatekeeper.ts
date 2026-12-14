@@ -148,7 +148,7 @@ export async function startResearch(
   userId: string,
   projectId: string
 ): Promise<void> {
-  return db.$transaction(async (tx) => {
+  await db.$transaction(async (tx) => {
     const project = await tx.project.findFirst({
       where: { id: projectId, userId },
       select: { id: true, title: true, role: true, status: true },
@@ -165,5 +165,67 @@ export async function startResearch(
     }
     await tx.project.update({ where: { id: projectId }, data: { role: "RESEARCH", status: "RESEARCH" } });
   });
+  // Audit AFTER the transaction commits (SQLite write-lock friendly — an
+  // in-transaction audit write deadlocks the single writer). The original
+  // line here sat after a `return db.$transaction(...)` and was unreachable
+  // dead code; this restores the audit for real.
   await writeAudit({ userId, action: "project.research_started", entity: "Project", entityId: projectId });
+}
+
+/**
+ * «پایان ساخت و ورود به فاز پس از انتشار» — the ONLY code path that ever sets
+ * status="COMPLETED" (wave #65). The reason is mandatory and journaled as
+ * Decision(kind EXIT): finishing the build is a real, answerable decision,
+ * never a silent disappearance. By gatekeeper design COMPLETED releases the
+ * primary slot — the owner may start the next single project.
+ */
+export async function completeProject(
+  userId: string,
+  projectId: string,
+  reason: string,
+  ip?: string
+): Promise<{ project: { id: string; title: string; launchedAt: Date | null } }> {
+  if (!reason.trim() || reason.trim().length < 5) {
+    throw new ApiError(400, "REASON_REQUIRED", "ثبت دلیل پایان ساخت الزامی است.");
+  }
+  let auditMeta: Record<string, unknown> = {};
+  const outcome = await db.$transaction(async (tx) => {
+    const project = await tx.project.findFirst({
+      where: { id: projectId, userId },
+      select: { id: true, title: true, status: true, role: true },
+    });
+    if (!project) throw new ApiError(404, "PROJECT_NOT_FOUND", "پروژه یافت نشد.");
+    if (project.role !== "MAIN") {
+      throw new ApiError(400, "ROLE_MISMATCH", "فقط پروژه‌ی اصلی وارد فاز پس از انتشار می‌شود.");
+    }
+    if (project.status === "COMPLETED") {
+      throw new ApiError(409, "ALREADY_COMPLETED", "این پروژه از قبل به فاز پس از انتشار رفته است.");
+    }
+    const launchedAt = new Date();
+    await tx.project.update({
+      where: { id: projectId },
+      data: { status: "COMPLETED", launchedAt, pauseReason: null },
+    });
+    await tx.decision.create({
+      data: {
+        userId,
+        projectId,
+        kind: "EXIT",
+        title: `پایان ساخت پروژه‌ی «${project.title}» و ورود به فاز پس از انتشار`,
+        reason: reason.trim(),
+        expectedOutcome: "درآمد و فروش، معرفی و تبلیغات، نقد و جلسه‌ی دفاع و تصمیم ادامه/توقف در بخش «بعد از ساخت» پیگیری می‌شود.",
+      },
+    });
+    auditMeta = { previousStatus: project.status, launchedAt: launchedAt.toISOString() };
+    return { project: { id: project.id, title: project.title, launchedAt } };
+  });
+  await writeAudit({
+    userId,
+    action: "project.completed",
+    entity: "Project",
+    entityId: projectId,
+    meta: auditMeta,
+    ip,
+  });
+  return outcome;
 }
