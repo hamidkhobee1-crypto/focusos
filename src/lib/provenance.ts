@@ -159,6 +159,12 @@ export const AI_TRACKED_FIELDS = [
   "revenuePaths",
   "features",
   "competitors",
+  // Wave 67 — the comprehensive profile arrays ride the same ledger too.
+  "strengths",
+  "weaknesses",
+  "productionSteps",
+  "advertisingChannels",
+  "acquisitionChannels",
   "category",
   "tags",
 ] as const;

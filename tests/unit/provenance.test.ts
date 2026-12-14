@@ -49,6 +49,12 @@ describe("composeFieldSources (create path)", () => {
         "riskNotes",
         "tags",
         "targetCustomer",
+        // Wave 67 — the five comprehensive families ride the tracked set.
+        "strengths",
+        "weaknesses",
+        "productionSteps",
+        "advertisingChannels",
+        "acquisitionChannels",
       ].sort()
     );
   });
@@ -90,7 +96,8 @@ describe("composeFieldSources (create path)", () => {
     expect(ledger["hackerField"]).toBeUndefined();
     expect(ledger["evil"]).toBeUndefined();
     expect(ledger["title"]).toBeUndefined();
-    expect(Object.keys(ledger)).toHaveLength(12);
+    // 12 tracked fields (wave #57) + 5 comprehensive families (wave #67) = 17.
+    expect(Object.keys(ledger)).toHaveLength(17);
   });
 });
 

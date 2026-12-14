@@ -240,11 +240,39 @@ export interface DeepCompetitorView {
   pros: string;
   cons: string;
 }
+/** Wave 67 — the comprehensive registration profile families. */
+export interface DeepStrengthView {
+  point: string;
+  why: string;
+}
+export interface DeepWeaknessView {
+  point: string;
+  fix: string;
+}
+export interface DeepProductionStepView {
+  stage: string;
+  detail: string;
+}
+export interface DeepAdvertisingChannelView {
+  channel: string;
+  tactic: string;
+  notes: string;
+}
+export interface DeepAcquisitionChannelView {
+  channel: string;
+  approach: string;
+  notes: string;
+}
 
 export interface DeepProfileArrays {
   revenuePaths: DeepRevenuePathView[];
   features: DeepFeatureView[];
   competitors: DeepCompetitorView[];
+  strengths: DeepStrengthView[];
+  weaknesses: DeepWeaknessView[];
+  productionSteps: DeepProductionStepView[];
+  advertisingChannels: DeepAdvertisingChannelView[];
+  acquisitionChannels: DeepAcquisitionChannelView[];
 }
 
 export interface DeepProfileIdeaInput extends DeepProfileArrays {
@@ -264,7 +292,15 @@ export interface DeepProfileEntry {
 }
 
 export interface DeepProfileRow {
-  key: "revenuePaths" | "features" | "competitors";
+  key:
+    | "revenuePaths"
+    | "features"
+    | "competitors"
+    | "strengths"
+    | "weaknesses"
+    | "productionSteps"
+    | "advertisingChannels"
+    | "acquisitionChannels";
   label: string;
   cells: DeepProfileEntry[];
 }
@@ -291,6 +327,11 @@ export function parseStoredDeepProfile(raw: {
   revenuePaths?: unknown;
   features?: unknown;
   competitors?: unknown;
+  strengths?: unknown;
+  weaknesses?: unknown;
+  productionSteps?: unknown;
+  advertisingChannels?: unknown;
+  acquisitionChannels?: unknown;
 }): DeepProfileArrays {
   const parseArray = (value: unknown): Record<string, unknown>[] => {
     if (!Array.isArray(value)) return [];
@@ -328,7 +369,55 @@ export function parseStoredDeepProfile(raw: {
     }))
     .filter((x) => x.name.length > 0);
 
-  return { revenuePaths, features, competitors };
+  // Wave 67 — the comprehensive families, same defensive clamp + filter.
+  const strengths = parseArray(raw.strengths)
+    .slice(0, DEEP_ARRAY_CAP)
+    .map((x) => ({
+      point: clampStr(x["point"], 120),
+      why: clampStr(x["why"], 600),
+    }))
+    .filter((x) => x.point.length > 0);
+  const weaknesses = parseArray(raw.weaknesses)
+    .slice(0, DEEP_ARRAY_CAP)
+    .map((x) => ({
+      point: clampStr(x["point"], 120),
+      fix: clampStr(x["fix"], 600),
+    }))
+    .filter((x) => x.point.length > 0);
+  const productionSteps = parseArray(raw.productionSteps)
+    .slice(0, DEEP_ARRAY_CAP)
+    .map((x) => ({
+      stage: clampStr(x["stage"], 120),
+      detail: clampStr(x["detail"], 600),
+    }))
+    .filter((x) => x.stage.length > 0);
+  const advertisingChannels = parseArray(raw.advertisingChannels)
+    .slice(0, DEEP_ARRAY_CAP)
+    .map((x) => ({
+      channel: clampStr(x["channel"], 120),
+      tactic: clampStr(x["tactic"], 600),
+      notes: clampStr(x["notes"], 600),
+    }))
+    .filter((x) => x.channel.length > 0);
+  const acquisitionChannels = parseArray(raw.acquisitionChannels)
+    .slice(0, DEEP_ARRAY_CAP)
+    .map((x) => ({
+      channel: clampStr(x["channel"], 120),
+      approach: clampStr(x["approach"], 600),
+      notes: clampStr(x["notes"], 600),
+    }))
+    .filter((x) => x.channel.length > 0);
+
+  return {
+    revenuePaths,
+    features,
+    competitors,
+    strengths,
+    weaknesses,
+    productionSteps,
+    advertisingChannels,
+    acquisitionChannels,
+  };
 }
 
 const faDigits = (n: number): string =>
@@ -406,23 +495,77 @@ export function buildDeepProfileComparison(
     })),
   };
 
+  // Wave 67 — the comprehensive families as board rows. Same display rule:
+  // stored content verbatim, capped, never ranked.
+  const strengthsRow: DeepProfileRow = {
+    key: "strengths",
+    label: "مزیت‌های ایده",
+    cells: normalized.map((idea) => cellFor(idea, idea.strengths.map((s) => s.point))),
+  };
+  const weaknessesRow: DeepProfileRow = {
+    key: "weaknesses",
+    label: "معایب و راه رفع",
+    cells: normalized.map((idea) =>
+      cellFor(idea, idea.weaknesses.map((w) => (w.fix ? `${w.point} (${w.fix})` : w.point)))
+    ),
+  };
+  const productionRow: DeepProfileRow = {
+    key: "productionSteps",
+    label: "ساختار تولید",
+    cells: normalized.map((idea) => cellFor(idea, idea.productionSteps.map((p) => p.stage))),
+  };
+  const advertisingRow: DeepProfileRow = {
+    key: "advertisingChannels",
+    label: "راه‌های تبلیغات",
+    cells: normalized.map((idea) => cellFor(idea, idea.advertisingChannels.map((a) => a.channel))),
+  };
+  const acquisitionRow: DeepProfileRow = {
+    key: "acquisitionChannels",
+    label: "راه‌های مشتری‌گیری",
+    cells: normalized.map((idea) => cellFor(idea, idea.acquisitionChannels.map((a) => a.channel))),
+  };
+
   const summaries = normalized.map((idea) => {
     const nRev = idea.revenuePaths.length;
     const nFeat = idea.features.length;
     const nComp = idea.competitors.length;
+    const nStr = idea.strengths.length;
+    const nWeak = idea.weaknesses.length;
+    const nProd = idea.productionSteps.length;
+    const nAdv = idea.advertisingChannels.length;
+    const nAcq = idea.acquisitionChannels.length;
     const nRes = idea.competitors.filter((c) => c.url.length > 0).length;
-    const text =
-      nRev === 0 && nFeat === 0 && nComp === 0
-        ? "پروفایل عمیق ثبت نشده"
-        : `${faDigits(nRev)} راه درآمد، ${faDigits(nFeat)} امکان، ${faDigits(nComp)} رقیب${
-            nRes > 0 ? ` (${faDigits(nRes)} تحقیق‌شده)` : ""
-          }`;
+    const isEmpty =
+      nRev === 0 &&
+      nFeat === 0 &&
+      nComp === 0 &&
+      nStr === 0 &&
+      nWeak === 0 &&
+      nProd === 0 &&
+      nAdv === 0 &&
+      nAcq === 0;
+    const text = isEmpty
+      ? "پروفایل عمیق ثبت نشده"
+      : `${faDigits(nRev)} راه درآمد، ${faDigits(nFeat)} امکان، ${faDigits(nComp)} رقیب${
+          nRes > 0 ? ` (${faDigits(nRes)} تحقیق‌شده)` : ""
+        }، ${faDigits(nStr)} مزیت، ${faDigits(nWeak)} عیب، ${faDigits(nProd)} مرحلهٔ تولید، ${faDigits(
+          nAdv
+        )} تبلیغ، ${faDigits(nAcq)} مشتری‌گیری`;
     return { id: idea.id, text };
   });
 
   return {
     columns: normalized.map((i) => ({ id: i.id, title: i.title })),
-    rows: [revenueRow, featureRow, competitorRow],
+    rows: [
+      revenueRow,
+      featureRow,
+      competitorRow,
+      strengthsRow,
+      weaknessesRow,
+      productionRow,
+      advertisingRow,
+      acquisitionRow,
+    ],
     summaries,
     advisory: ADVISORY_DEEP,
   };

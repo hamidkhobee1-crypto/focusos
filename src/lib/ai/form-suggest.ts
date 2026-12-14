@@ -27,6 +27,7 @@ export const FORM_SUGGEST_KINDS = [
   "experiment",
   "exit-strategy",
   "weekly-review",
+  "opportunity",
 ] as const;
 
 export type FormSuggestKind = (typeof FORM_SUGGEST_KINDS)[number];
@@ -39,6 +40,7 @@ export const FORM_SUGGEST_KIND_LABELS: Record<FormSuggestKind, string> = {
   experiment: "تعریف آزمایش",
   "exit-strategy": "استراتژی خروج",
   "weekly-review": "بازنگری هفتگی",
+  opportunity: "فرصت جدید",
 };
 
 /* ------------------------------- contracts ------------------------------- */
@@ -99,6 +101,16 @@ export const weeklyReviewSuggestSchema = z.object({
   nextKeyAction: z.string().min(10).max(500),
 });
 
+/** Wave 67 — the «ثبت فرصت جدید» form carries the button too. */
+export const opportunitySuggestSchema = z.object({
+  title: z.string().min(2).max(160),
+  description: z.string().max(1000).default(""),
+  pros: z.array(z.string().min(2).max(120)).max(5).default([]),
+  cons: z.array(z.string().min(2).max(120)).max(5).default([]),
+  suggestedAction: z.string().max(300).default(""),
+  notes: z.string().max(500).default(""),
+});
+
 export const FORM_SUGGEST_SCHEMAS: Record<FormSuggestKind, z.ZodType> = {
   task: taskSuggestSchema,
   risk: riskSuggestSchema,
@@ -107,6 +119,7 @@ export const FORM_SUGGEST_SCHEMAS: Record<FormSuggestKind, z.ZodType> = {
   experiment: experimentSuggestSchema,
   "exit-strategy": exitStrategySuggestSchema,
   "weekly-review": weeklyReviewSuggestSchema,
+  opportunity: opportunitySuggestSchema,
 };
 
 /* ------------------------------ input context ----------------------------- */
@@ -134,6 +147,7 @@ const KIND_CONTRACT: Record<FormSuggestKind, string> = {
   experiment: '{"title":"...","hypothesis":"...","method":"...","metricTarget":"...","costNotes":"..."}',
   "exit-strategy": '{"continueCondition":"...","reviseCondition":"...","stopCondition":"...","targetMetric":"..."}',
   "weekly-review": '{"builtWhat":"...","evidenceSummary":"...","hypothesesConfirmed":"...","hypothesesRejected":"...","blockers":"...","nextKeyAction":"..."}',
+  opportunity: '{"title":"...","description":"...","pros":["..."],"cons":["..."],"suggestedAction":"...","notes":"..."}',
 };
 
 const KIND_GUIDE: Record<FormSuggestKind, string> = {
@@ -144,6 +158,7 @@ const KIND_GUIDE: Record<FormSuggestKind, string> = {
   experiment: "کوچک‌ترین آزمایشِ واقعی برای اعتبارسنجی فرض کلیدی پروژهٔ زیر پیشنهاد بده؛ فرضیه، روش اجرا و معیار موفقیت عددی و قابل‌سنجش.",
   "exit-strategy": "سه شرط استراتژی خروج پروژهٔ زیر را پیشنهاد بده: چه زمانی ادامه دهم، چه زمانی مسیر را بازنگری کنم، چه زمانی متوقف کنم — هر شرط قابل‌اندازه‌گیری و صادقانه.",
   "weekly-review": "پیش‌نویس بازنگری هفتگی بر پایهٔ اعداد واقعی هفتهٔ زیر پیشنهاد بده؛ چه ساخته شد، کدام فرض‌ها تأیید/رد شد، موانع و اقدام کلیدی هفتهٔ بعد.",
+  opportunity: "یک فرصت واقع‌بینانهٔ مرتبط با ایده/پروژهٔ زیر پیشنهاد بده (کانال فروش، بازار، همکاری یا راه توزیع)؛ توضیح کوتاه، حداکثر سه امتیاز و سه محدودیت، و یک اقدام مشخصِ همین‌هفته‌قابل‌انجام برای سنجشش.",
 };
 
 function sanitizeCtx(value: string | undefined, maxLen: number): string {

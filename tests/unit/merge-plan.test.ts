@@ -29,6 +29,11 @@ function row(overrides: Partial<MergeIdeaRow>): MergeIdeaRow {
     features: "[]",
     competitors: "[]",
     revenuePaths: "[]",
+    strengths: "[]",
+    weaknesses: "[]",
+    productionSteps: "[]",
+    advertisingChannels: "[]",
+    acquisitionChannels: "[]",
     ...overrides,
   };
 }

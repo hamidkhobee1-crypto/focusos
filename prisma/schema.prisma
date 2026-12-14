@@ -107,9 +107,23 @@ model Idea {
   // competitors:  [{name, url, capabilities, pros, cons}] — competitor
   //               analysis; a non-empty `url` backs RESEARCHED provenance,
   //               an empty one means the entry stays unverified.
+  // Wave 67 — the registration profile goes comprehensive (owner request):
+  // strengths:          [{point, why}]  — the idea's positive parameters.
+  // weaknesses:         [{point, fix}]  — each drawback WITH its fix path
+  //                                     («در ایدهٔ جدید تقویت گردد»).
+  // productionSteps:    [{stage, detail}] — the probable production-entry
+  //                                     structure (از ساخت تا تحویل).
+  // advertisingChannels:[{channel, tactic, notes}] — probable advertising.
+  // acquisitionChannels:[{channel, approach, notes}] — probable customer
+  //                                     acquisition ways.
   revenuePaths      String    @default("[]")
   features          String    @default("[]")
   competitors       String    @default("[]")
+  strengths          String    @default("[]")
+  weaknesses         String    @default("[]")
+  productionSteps    String    @default("[]")
+  advertisingChannels String  @default("[]")
+  acquisitionChannels String  @default("[]")
   category          String    @default("")
   tags              String    @default("[]") // JSON: string[]
   status            String    @default("BACKLOG") // BACKLOG | ARCHIVED

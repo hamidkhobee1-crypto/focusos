@@ -6,6 +6,10 @@
  * tighter than the scoring table, it has NO winner logic at all: a
  * qualitative list is displayed, never ranked. Empty means «not recorded»,
  * never «does not exist».
+ * Wave #67 — the profile goes comprehensive: the five new families
+ * (strengths / weaknesses with fix paths / production steps / advertising /
+ * acquisition) ride the SAME defensive parse, the SAME caps and the SAME
+ * no-ranking rule — eight rows, one honest display.
  */
 import { describe, expect, it } from "vitest";
 import {
@@ -21,8 +25,25 @@ const makeIdea = (overrides: Partial<DeepProfileIdeaInput> & { id: string }): De
   revenuePaths: [],
   features: [],
   competitors: [],
+  strengths: [],
+  weaknesses: [],
+  productionSteps: [],
+  advertisingChannels: [],
+  acquisitionChannels: [],
   ...overrides,
 });
+
+/** The full honest-empties shape the defensive parser always returns. */
+const EMPTY_DEEP = {
+  revenuePaths: [],
+  features: [],
+  competitors: [],
+  strengths: [],
+  weaknesses: [],
+  productionSteps: [],
+  advertisingChannels: [],
+  acquisitionChannels: [],
+};
 
 describe("parseStoredDeepProfile — the defensive wire truth", () => {
   it("round-trips valid stored arrays verbatim (clamped to the form caps)", () => {
@@ -32,19 +53,34 @@ describe("parseStoredDeepProfile — the defensive wire truth", () => {
       competitors: [{ name: "رقیب نمونه", url: "https://example.com", capabilities: "", pros: "سریع", cons: "گران" }],
     });
     expect(parsed).toEqual({
+      ...EMPTY_DEEP,
       revenuePaths: [{ model: "اشتراک ماهانه", pricing: "۲۰۰ هزار تومان", notes: "شرط: ۵۰ کاربر" }],
       features: [{ title: "رادار فرصت", detail: "تحلیل خودکار" }],
       competitors: [{ name: "رقیب نمونه", url: "https://example.com", capabilities: "", pros: "سریع", cons: "گران" }],
     });
   });
 
+  it("wave #67 — round-trips the five comprehensive families with their fix paths", () => {
+    const parsed = parseStoredDeepProfile({
+      strengths: [{ point: "تولید بدون کارخانه", why: "سرمایهٔ اولیه نصف می‌شود" }],
+      weaknesses: [{ point: "وابسته به تأمین‌کنندهٔ واحد", fix: "قرارداد با تأمین‌کنندهٔ دوم" }],
+      productionSteps: [{ stage: "نمونهٔ اولیه", detail: "سه نمونه تا پایان ماه" }],
+      advertisingChannels: [{ channel: "اینستاگرام", tactic: "ویدیو کوتاه", notes: "" }],
+      acquisitionChannels: [{ channel: "پیش‌فروش", approach: "کد تخفیف برای ۱۰ خرید اول", notes: "" }],
+    });
+    expect(parsed).toEqual({
+      ...EMPTY_DEEP,
+      strengths: [{ point: "تولید بدون کارخانه", why: "سرمایهٔ اولیه نصف می‌شود" }],
+      weaknesses: [{ point: "وابسته به تأمین‌کنندهٔ واحد", fix: "قرارداد با تأمین‌کنندهٔ دوم" }],
+      productionSteps: [{ stage: "نمونهٔ اولیه", detail: "سه نمونه تا پایان ماه" }],
+      advertisingChannels: [{ channel: "اینستاگرام", tactic: "ویدیو کوتاه", notes: "" }],
+      acquisitionChannels: [{ channel: "پیش‌فروش", approach: "کد تخفیف برای ۱۰ خرید اول", notes: "" }],
+    });
+  });
+
   it("degrades honestly on non-array / non-JSON-ish input — never a crash", () => {
     for (const bad of [null, undefined, 42, "متن خام", { nope: true }]) {
-      expect(parseStoredDeepProfile({ revenuePaths: bad, features: bad, competitors: bad })).toEqual({
-        revenuePaths: [],
-        features: [],
-        competitors: [],
-      });
+      expect(parseStoredDeepProfile({ revenuePaths: bad, features: bad, competitors: bad })).toEqual(EMPTY_DEEP);
     }
   });
 
@@ -53,10 +89,20 @@ describe("parseStoredDeepProfile — the defensive wire truth", () => {
       revenuePaths: [{ pricing: "بدون نام" }, { model: "راه درست" }, 42, "خام"],
       features: [{ title: "" }, { detail: "بدون عنوان" }, { title: "امکان درست" }],
       competitors: [{ url: "https://example.com" }, { name: "رقیب درست" }],
+      strengths: [{ why: "بدون نقطه" }, { point: "مزیت درست" }],
+      weaknesses: [{ fix: "بدون عیب" }, { point: "عیب درست" }],
+      productionSteps: [{ detail: "بدون مرحله" }, { stage: "مرحلهٔ درست" }],
+      advertisingChannels: [{ tactic: "بدون کانال" }, { channel: "کانال درست" }],
+      acquisitionChannels: [{ approach: "بدون کانال" }, { channel: "کانال درست" }],
     });
     expect(parsed.revenuePaths).toEqual([{ model: "راه درست", pricing: "", notes: "" }]);
     expect(parsed.features).toEqual([{ title: "امکان درست", detail: "" }]);
     expect(parsed.competitors).toEqual([{ name: "رقیب درست", url: "", capabilities: "", pros: "", cons: "" }]);
+    expect(parsed.strengths).toEqual([{ point: "مزیت درست", why: "" }]);
+    expect(parsed.weaknesses).toEqual([{ point: "عیب درست", fix: "" }]);
+    expect(parsed.productionSteps).toEqual([{ stage: "مرحلهٔ درست", detail: "" }]);
+    expect(parsed.advertisingChannels).toEqual([{ channel: "کانال درست", tactic: "", notes: "" }]);
+    expect(parsed.acquisitionChannels).toEqual([{ channel: "کانال درست", approach: "", notes: "" }]);
   });
 
   it("clamps every string to the same caps the form schema enforces", () => {
@@ -147,7 +193,9 @@ describe("buildDeepProfileComparison — stored content, never ranked", () => {
     const cell = result?.rows.find((r) => r.key === "competitors")?.cells[0];
     expect(cell?.total).toBe(3);
     expect(cell?.researched).toBe(2);
-    expect(result?.summaries.find((s) => s.id === "a")?.text).toBe("۰ راه درآمد، ۰ امکان، ۳ رقیب (۲ تحقیق‌شده)");
+    expect(result?.summaries.find((s) => s.id === "a")?.text).toBe(
+      "۰ راه درآمد، ۰ امکان، ۳ رقیب (۲ تحقیق‌شده)، ۰ مزیت، ۰ عیب، ۰ مرحلهٔ تولید، ۰ تبلیغ، ۰ مشتری‌گیری"
+    );
     expect(result?.summaries.find((s) => s.id === "b")?.text).toBe("پروفایل عمیق ثبت نشده");
   });
 
@@ -174,7 +222,63 @@ describe("buildDeepProfileComparison — stored content, never ranked", () => {
       { id: "a", title: "اول" },
       { id: "b", title: "دوم" },
     ]);
-    expect(result?.rows.map((r) => r.label)).toEqual(["راه‌های درآمدی", "امکانات ایده", "رقبا"]);
+    // Wave #67 — eight rows now: the three #57 families + the five
+    // comprehensive families, stored order preserved.
+    expect(result?.rows.map((r) => r.key)).toEqual([
+      "revenuePaths",
+      "features",
+      "competitors",
+      "strengths",
+      "weaknesses",
+      "productionSteps",
+      "advertisingChannels",
+      "acquisitionChannels",
+    ]);
+    expect(result?.rows.map((r) => r.label)).toEqual([
+      "راه‌های درآمدی",
+      "امکانات ایده",
+      "رقبا",
+      "مزیت‌های ایده",
+      "معایب و راه رفع",
+      "ساختار تولید",
+      "راه‌های تبلیغات",
+      "راه‌های مشتری‌گیری",
+    ]);
     expect(result?.summaries.map((s) => s.id)).toEqual(["a", "b"]);
+  });
+
+  it("wave #67 — renders the comprehensive families verbatim, weaknesses with their fix", () => {
+    const result = buildDeepProfileComparison([
+      makeIdea({
+        id: "a",
+        strengths: [
+          { point: "تولید بدون کارخانه", why: "" },
+          { point: "مزیت دوم", why: "" },
+          { point: "مزیت سوم", why: "" },
+          { point: "مزیت چهارم", why: "" },
+        ],
+        weaknesses: [{ point: "وابستگی به تأمین‌کننده", fix: "تأمین‌کنندهٔ دوم" }],
+        productionSteps: [{ stage: "نمونه‌سازی", detail: "" }],
+        advertisingChannels: [{ channel: "اینستاگرام", tactic: "", notes: "" }],
+        acquisitionChannels: [{ channel: "پیش‌فروش", approach: "", notes: "" }],
+      }),
+      makeIdea({ id: "b" }),
+    ]);
+    expect(result).not.toBeNull();
+    const strengthsCell = result?.rows.find((r) => r.key === "strengths")?.cells[0];
+    expect(strengthsCell?.items).toEqual(["تولید بدون کارخانه", "مزیت دوم", "مزیت سوم"]);
+    expect(strengthsCell?.overflow).toBe(1);
+    const weaknessesCell = result?.rows.find((r) => r.key === "weaknesses")?.cells[0];
+    expect(weaknessesCell?.items).toEqual(["وابستگی به تأمین‌کننده (تأمین‌کنندهٔ دوم)"]);
+    const productionCell = result?.rows.find((r) => r.key === "productionSteps")?.cells[0];
+    expect(productionCell?.items).toEqual(["نمونه‌سازی"]);
+    const advertisingCell = result?.rows.find((r) => r.key === "advertisingChannels")?.cells[0];
+    expect(advertisingCell?.items).toEqual(["اینستاگرام"]);
+    const acquisitionCell = result?.rows.find((r) => r.key === "acquisitionChannels")?.cells[0];
+    expect(acquisitionCell?.items).toEqual(["پیش‌فروش"]);
+    // The summary counts every family — comprehensiveness is visible, never ranked.
+    expect(result?.summaries.find((s) => s.id === "a")?.text).toContain("۴ مزیت");
+    expect(result?.summaries.find((s) => s.id === "a")?.text).toContain("۱ عیب");
+    expect(result?.summaries.find((s) => s.id === "a")?.text).toContain("۱ مرحلهٔ تولید");
   });
 });

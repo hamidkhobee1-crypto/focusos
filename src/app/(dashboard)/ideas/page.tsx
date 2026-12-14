@@ -110,6 +110,9 @@ function parseLinks(idea: Pick<Idea, "researchLinks">): ResearchLink[] {
 }
 
 /* ── Wave 57 — the deep idea profile (revenue paths / features / competitors).
+   Wave 67 — the profile goes COMPREHENSIVE: idea-level strengths and
+   weaknesses (each drawback with its fix path), the probable production
+   structure and the probable advertising / customer-acquisition ways.
    Stored as JSON in DB; the API may return the raw string or a parsed array —
    these defensive readers degrade to an empty array, never a guess. ── */
 
@@ -128,6 +131,28 @@ interface IdeaCompetitorRow {
   capabilities: string;
   pros: string;
   cons: string;
+}
+interface IdeaStrengthRow {
+  point: string;
+  why: string;
+}
+interface IdeaWeaknessRow {
+  point: string;
+  fix: string;
+}
+interface IdeaProductionStepRow {
+  stage: string;
+  detail: string;
+}
+interface IdeaAdvertisingChannelRow {
+  channel: string;
+  tactic: string;
+  notes: string;
+}
+interface IdeaAcquisitionChannelRow {
+  channel: string;
+  approach: string;
+  notes: string;
 }
 
 function parseDeepRows(value: unknown, key: string): Array<Record<string, string>> {
@@ -157,6 +182,12 @@ function parseDeepRows(value: unknown, key: string): Array<Record<string, string
 const parseFeatureRows = (v: unknown) => parseDeepRows(v, "title") as unknown as IdeaFeatureRow[];
 const parseRevenuePathRows = (v: unknown) => parseDeepRows(v, "model") as unknown as IdeaRevenuePathRow[];
 const parseCompetitorRows = (v: unknown) => parseDeepRows(v, "name") as unknown as IdeaCompetitorRow[];
+// Wave 67 — the comprehensive families use the same defensive reader.
+const parseStrengthRows = (v: unknown) => parseDeepRows(v, "point") as unknown as IdeaStrengthRow[];
+const parseWeaknessRows = (v: unknown) => parseDeepRows(v, "point") as unknown as IdeaWeaknessRow[];
+const parseProductionStepRows = (v: unknown) => parseDeepRows(v, "stage") as unknown as IdeaProductionStepRow[];
+const parseAdvertisingRows = (v: unknown) => parseDeepRows(v, "channel") as unknown as IdeaAdvertisingChannelRow[];
+const parseAcquisitionRows = (v: unknown) => parseDeepRows(v, "channel") as unknown as IdeaAcquisitionChannelRow[];
 
 interface IdeaFormState {
   title: string;
@@ -174,6 +205,12 @@ interface IdeaFormState {
   revenuePaths: IdeaRevenuePathRow[];
   features: IdeaFeatureRow[];
   competitors: IdeaCompetitorRow[];
+  // Wave 67 — the comprehensive profile rows (same manual cap 8).
+  strengths: IdeaStrengthRow[];
+  weaknesses: IdeaWeaknessRow[];
+  productionSteps: IdeaProductionStepRow[];
+  advertisingChannels: IdeaAdvertisingChannelRow[];
+  acquisitionChannels: IdeaAcquisitionChannelRow[];
 }
 
 /** AI intake proposal — everything here is EXTRACTED until user-confirmed. */
@@ -192,12 +229,46 @@ interface IntakeProposal {
   revenuePaths: Array<{ model: string; pricing: string; notes: string }>;
   features: Array<{ title: string; detail: string }>;
   competitors: Array<{ name: string; url: string; capabilities: string; pros: string; cons: string }>;
+  // Wave 67 — the comprehensive-profile drafts (same honest-optional shape).
+  strengths: Array<{ point: string; why: string }>;
+  weaknesses: Array<{ point: string; fix: string }>;
+  productionSteps: Array<{ stage: string; detail: string }>;
+  advertisingChannels: Array<{ channel: string; tactic: string; notes: string }>;
+  acquisitionChannels: Array<{ channel: string; approach: string; notes: string }>;
   unknowns: string[];
   questions: string[];
   confidence: number;
 }
 
-const INTAKE_FIELD_LABELS: { key: keyof Omit<IntakeProposal, "tags" | "unknowns" | "questions" | "confidence" | "revenuePaths" | "features" | "competitors">; label: string }[] = [
+/** The deep-profile array keys that appear in the intake review as sections. */
+type DeepProfileKey =
+  | "revenuePaths"
+  | "features"
+  | "competitors"
+  | "strengths"
+  | "weaknesses"
+  | "productionSteps"
+  | "advertisingChannels"
+  | "acquisitionChannels";
+
+const INTAKE_FIELD_LABELS: {
+  key: keyof Omit<
+    IntakeProposal,
+    | "tags"
+    | "unknowns"
+    | "questions"
+    | "confidence"
+    | "revenuePaths"
+    | "features"
+    | "competitors"
+    | "strengths"
+    | "weaknesses"
+    | "productionSteps"
+    | "advertisingChannels"
+    | "acquisitionChannels"
+  >;
+  label: string;
+}[] = [
   { key: "description", label: "توضیح" },
   { key: "problem", label: "مسئله" },
   { key: "targetCustomer", label: "مشتری هدف" },
@@ -218,6 +289,11 @@ const UNKNOWN_LABELS: Record<string, string> = {
   features: "امکانات ایده",
   competitors: "رقبا",
   revenuePaths: "راه‌های درآمدی",
+  strengths: "مزیت‌های ایده",
+  weaknesses: "معایب و راه رفع",
+  production: "ساختار تولید",
+  advertising: "راه‌های تبلیغات",
+  acquisition: "راه‌های مشتری‌گیری",
 };
 
 /** Provenance tags the reviewer can assign per field beyond the confirm
@@ -246,6 +322,11 @@ const emptyForm: IdeaFormState = {
   revenuePaths: [],
   features: [],
   competitors: [],
+  strengths: [],
+  weaknesses: [],
+  productionSteps: [],
+  advertisingChannels: [],
+  acquisitionChannels: [],
 };
 
 function ideaToForm(idea: Idea): IdeaFormState {
@@ -264,6 +345,11 @@ function ideaToForm(idea: Idea): IdeaFormState {
     revenuePaths: parseRevenuePathRows(idea.revenuePaths),
     features: parseFeatureRows(idea.features),
     competitors: parseCompetitorRows(idea.competitors),
+    strengths: parseStrengthRows(idea.strengths),
+    weaknesses: parseWeaknessRows(idea.weaknesses),
+    productionSteps: parseProductionStepRows(idea.productionSteps),
+    advertisingChannels: parseAdvertisingRows(idea.advertisingChannels),
+    acquisitionChannels: parseAcquisitionRows(idea.acquisitionChannels),
   };
 }
 
@@ -340,6 +426,13 @@ export default function IdeasPage() {
           revenuePaths: i.deepProfile?.revenuePaths ?? [],
           features: i.deepProfile?.features ?? [],
           competitors: i.deepProfile?.competitors ?? [],
+          // Wave 67 — the comprehensive families ride the deep board too
+          // (old responses without them degrade to honest empties).
+          strengths: i.deepProfile?.strengths ?? [],
+          weaknesses: i.deepProfile?.weaknesses ?? [],
+          productionSteps: i.deepProfile?.productionSteps ?? [],
+          advertisingChannels: i.deepProfile?.advertisingChannels ?? [],
+          acquisitionChannels: i.deepProfile?.acquisitionChannels ?? [],
         })
       )
   );
@@ -546,6 +639,12 @@ export default function IdeasPage() {
           revenuePaths: p.revenuePaths ?? [],
           features: p.features ?? [],
           competitors: p.competitors ?? [],
+          // Wave 67 — the comprehensive profile rides the AI intake save too.
+          strengths: p.strengths ?? [],
+          weaknesses: p.weaknesses ?? [],
+          productionSteps: p.productionSteps ?? [],
+          advertisingChannels: p.advertisingChannels ?? [],
+          acquisitionChannels: p.acquisitionChannels ?? [],
           researchLinks: [],
           intakeSource: "AI_INTAKE",
           confirmedFields: Array.from(confirmed),
@@ -761,6 +860,22 @@ export default function IdeasPage() {
           pros: r.pros.trim(),
           cons: r.cons.trim(),
         })),
+      // Wave 67 — the comprehensive profile rows (same empty-row drop).
+      strengths: form.strengths
+        .filter((r) => r.point.trim())
+        .map((r) => ({ point: r.point.trim(), why: r.why.trim() })),
+      weaknesses: form.weaknesses
+        .filter((r) => r.point.trim())
+        .map((r) => ({ point: r.point.trim(), fix: r.fix.trim() })),
+      productionSteps: form.productionSteps
+        .filter((r) => r.stage.trim())
+        .map((r) => ({ stage: r.stage.trim(), detail: r.detail.trim() })),
+      advertisingChannels: form.advertisingChannels
+        .filter((r) => r.channel.trim())
+        .map((r) => ({ channel: r.channel.trim(), tactic: r.tactic.trim(), notes: r.notes.trim() })),
+      acquisitionChannels: form.acquisitionChannels
+        .filter((r) => r.channel.trim())
+        .map((r) => ({ channel: r.channel.trim(), approach: r.approach.trim(), notes: r.notes.trim() })),
     };
     setSaving(true);
     try {
@@ -819,11 +934,21 @@ export default function IdeasPage() {
 
   const setField = (
     key: keyof IdeaFormState,
-    value: string | ResearchLink[] | IdeaFeatureRow[] | IdeaRevenuePathRow[] | IdeaCompetitorRow[]
+    value: string | ResearchLink[] | IdeaFeatureRow[] | IdeaRevenuePathRow[] | IdeaCompetitorRow[] | IdeaStrengthRow[] | IdeaWeaknessRow[] | IdeaProductionStepRow[] | IdeaAdvertisingChannelRow[] | IdeaAcquisitionChannelRow[]
   ) => setForm((prev) => ({ ...prev, [key]: value }));
 
-  /* ── Wave 57 — structured row editors for the deep profile ── */
-  const addDeepRow = (kind: "revenuePaths" | "features" | "competitors") =>
+  /* ── Wave 57+67 — structured row editors for the deep profile ── */
+  type DeepKind =
+    | "revenuePaths"
+    | "features"
+    | "competitors"
+    | "strengths"
+    | "weaknesses"
+    | "productionSteps"
+    | "advertisingChannels"
+    | "acquisitionChannels";
+
+  const addDeepRow = (kind: DeepKind) =>
     setForm((prev) => {
       if (kind === "revenuePaths") {
         if (prev.revenuePaths.length >= 8) return prev;
@@ -833,12 +958,32 @@ export default function IdeasPage() {
         if (prev.features.length >= 8) return prev;
         return { ...prev, features: [...prev.features, { title: "", detail: "" }] };
       }
-      if (prev.competitors.length >= 8) return prev;
-      return { ...prev, competitors: [...prev.competitors, { name: "", url: "", capabilities: "", pros: "", cons: "" }] };
+      if (kind === "competitors") {
+        if (prev.competitors.length >= 8) return prev;
+        return { ...prev, competitors: [...prev.competitors, { name: "", url: "", capabilities: "", pros: "", cons: "" }] };
+      }
+      if (kind === "strengths") {
+        if (prev.strengths.length >= 8) return prev;
+        return { ...prev, strengths: [...prev.strengths, { point: "", why: "" }] };
+      }
+      if (kind === "weaknesses") {
+        if (prev.weaknesses.length >= 8) return prev;
+        return { ...prev, weaknesses: [...prev.weaknesses, { point: "", fix: "" }] };
+      }
+      if (kind === "productionSteps") {
+        if (prev.productionSteps.length >= 8) return prev;
+        return { ...prev, productionSteps: [...prev.productionSteps, { stage: "", detail: "" }] };
+      }
+      if (kind === "advertisingChannels") {
+        if (prev.advertisingChannels.length >= 8) return prev;
+        return { ...prev, advertisingChannels: [...prev.advertisingChannels, { channel: "", tactic: "", notes: "" }] };
+      }
+      if (prev.acquisitionChannels.length >= 8) return prev;
+      return { ...prev, acquisitionChannels: [...prev.acquisitionChannels, { channel: "", approach: "", notes: "" }] };
     });
 
   const updateDeepRow = (
-    kind: "revenuePaths" | "features" | "competitors",
+    kind: DeepKind,
     index: number,
     patch: Record<string, string>
   ) =>
@@ -849,10 +994,25 @@ export default function IdeasPage() {
       if (kind === "features") {
         return { ...prev, features: prev.features.map((r, i) => (i === index ? { ...r, ...patch } : r)) };
       }
-      return { ...prev, competitors: prev.competitors.map((r, i) => (i === index ? { ...r, ...patch } : r)) };
+      if (kind === "competitors") {
+        return { ...prev, competitors: prev.competitors.map((r, i) => (i === index ? { ...r, ...patch } : r)) };
+      }
+      if (kind === "strengths") {
+        return { ...prev, strengths: prev.strengths.map((r, i) => (i === index ? { ...r, ...patch } : r)) };
+      }
+      if (kind === "weaknesses") {
+        return { ...prev, weaknesses: prev.weaknesses.map((r, i) => (i === index ? { ...r, ...patch } : r)) };
+      }
+      if (kind === "productionSteps") {
+        return { ...prev, productionSteps: prev.productionSteps.map((r, i) => (i === index ? { ...r, ...patch } : r)) };
+      }
+      if (kind === "advertisingChannels") {
+        return { ...prev, advertisingChannels: prev.advertisingChannels.map((r, i) => (i === index ? { ...r, ...patch } : r)) };
+      }
+      return { ...prev, acquisitionChannels: prev.acquisitionChannels.map((r, i) => (i === index ? { ...r, ...patch } : r)) };
     });
 
-  const removeDeepRow = (kind: "revenuePaths" | "features" | "competitors", index: number) =>
+  const removeDeepRow = (kind: DeepKind, index: number) =>
     setForm((prev) => {
       if (kind === "revenuePaths") {
         return { ...prev, revenuePaths: prev.revenuePaths.filter((_, i) => i !== index) };
@@ -860,7 +1020,22 @@ export default function IdeasPage() {
       if (kind === "features") {
         return { ...prev, features: prev.features.filter((_, i) => i !== index) };
       }
-      return { ...prev, competitors: prev.competitors.filter((_, i) => i !== index) };
+      if (kind === "competitors") {
+        return { ...prev, competitors: prev.competitors.filter((_, i) => i !== index) };
+      }
+      if (kind === "strengths") {
+        return { ...prev, strengths: prev.strengths.filter((_, i) => i !== index) };
+      }
+      if (kind === "weaknesses") {
+        return { ...prev, weaknesses: prev.weaknesses.filter((_, i) => i !== index) };
+      }
+      if (kind === "productionSteps") {
+        return { ...prev, productionSteps: prev.productionSteps.filter((_, i) => i !== index) };
+      }
+      if (kind === "advertisingChannels") {
+        return { ...prev, advertisingChannels: prev.advertisingChannels.filter((_, i) => i !== index) };
+      }
+      return { ...prev, acquisitionChannels: prev.acquisitionChannels.filter((_, i) => i !== index) };
     });
 
   /** AI-completes every idea field from the title (+ optional description).
@@ -891,6 +1066,11 @@ export default function IdeasPage() {
         ...(f.features.length > 0 ? { features: f.features } : {}),
         ...(f.revenuePaths.length > 0 ? { revenuePaths: f.revenuePaths } : {}),
         ...(f.competitors.length > 0 ? { competitors: f.competitors } : {}),
+        ...(f.strengths.length > 0 ? { strengths: f.strengths } : {}),
+        ...(f.weaknesses.length > 0 ? { weaknesses: f.weaknesses } : {}),
+        ...(f.productionSteps.length > 0 ? { productionSteps: f.productionSteps } : {}),
+        ...(f.advertisingChannels.length > 0 ? { advertisingChannels: f.advertisingChannels } : {}),
+        ...(f.acquisitionChannels.length > 0 ? { acquisitionChannels: f.acquisitionChannels } : {}),
       }));
       const keys = [
         "description",
@@ -905,6 +1085,11 @@ export default function IdeasPage() {
         ...(f.features.length > 0 ? ["features"] : []),
         ...(f.revenuePaths.length > 0 ? ["revenuePaths"] : []),
         ...(f.competitors.length > 0 ? ["competitors"] : []),
+        ...(f.strengths.length > 0 ? ["strengths"] : []),
+        ...(f.weaknesses.length > 0 ? ["weaknesses"] : []),
+        ...(f.productionSteps.length > 0 ? ["productionSteps"] : []),
+        ...(f.advertisingChannels.length > 0 ? ["advertisingChannels"] : []),
+        ...(f.acquisitionChannels.length > 0 ? ["acquisitionChannels"] : []),
       ];
       setAutofilled(new Set(keys));
       window.setTimeout(() => setAutofilled(new Set()), 5000);
@@ -1066,7 +1251,7 @@ export default function IdeasPage() {
           title={ideas.length === 0 ? "هیچ ایده‌ای ثبت نشده است" : "نتیجه‌ای برای فیلترهای فعلی نیست"}
           hint={
             ideas.length === 0
-              ? "هر ایده را با مسئله، مشتری هدف، راه‌های درآمدی، امکانات و تحلیل رقبا ثبت کنید تا بعدا قابل تحلیل باشد."
+              ? "هر ایده را با مسئله، مشتری هدف، راه‌های درآمدی، امکانات، تحلیل رقبا، مزایا و معایب، ساختار تولید، تبلیغات و مشتری‌گیری ثبت کنید تا بعدا قابل تحلیل باشد."
               : "فیلترهای جستجو یا دسته‌بندی را تغییر دهید."
           }
           action={
@@ -1404,7 +1589,38 @@ export default function IdeasPage() {
                       emptyHint: "از جملهٔ شما معلوم نشد — با تحقیق واقعی در ویرایش ایده تکمیلش کنید.",
                       rows: intake.proposal.competitors.map((e) => [e.name, [e.capabilities, e.pros, e.cons].filter(Boolean).join(" — ")] as const),
                     },
-                  ] as Array<{ key: "revenuePaths" | "features" | "competitors"; label: string; emptyHint: string; rows: ReadonlyArray<readonly [string, string]> }>
+                    // Wave 67 — the comprehensive families join the review.
+                    {
+                      key: "strengths" as const,
+                      label: "مزیت‌های ایده",
+                      emptyHint: "از جملهٔ شما معلوم نشد — بعداً در ویرایش ایده تکمیلش کنید.",
+                      rows: intake.proposal.strengths.map((e) => [e.point, e.why] as const),
+                    },
+                    {
+                      key: "weaknesses" as const,
+                      label: "معایب و راه رفع",
+                      emptyHint: "از جملهٔ شما معلوم نشد — بعداً در ویرایش ایده تکمیلش کنید.",
+                      rows: intake.proposal.weaknesses.map((e) => [e.point, e.fix] as const),
+                    },
+                    {
+                      key: "productionSteps" as const,
+                      label: "ساختار احتمالی تولید",
+                      emptyHint: "از جملهٔ شما معلوم نشد — بعداً در ویرایش ایده تکمیلش کنید.",
+                      rows: intake.proposal.productionSteps.map((e) => [e.stage, e.detail] as const),
+                    },
+                    {
+                      key: "advertisingChannels" as const,
+                      label: "راه‌های تبلیغات احتمالی",
+                      emptyHint: "از جملهٔ شما معلوم نشد — بعداً در ویرایش ایده تکمیلش کنید.",
+                      rows: intake.proposal.advertisingChannels.map((e) => [e.channel, [e.tactic, e.notes].filter(Boolean).join(" — ")] as const),
+                    },
+                    {
+                      key: "acquisitionChannels" as const,
+                      label: "راه‌های مشتری‌گیری احتمالی",
+                      emptyHint: "از جملهٔ شما معلوم نشد — بعداً در ویرایش ایده تکمیلش کنید.",
+                      rows: intake.proposal.acquisitionChannels.map((e) => [e.channel, [e.approach, e.notes].filter(Boolean).join(" — ")] as const),
+                    },
+                  ] as Array<{ key: DeepProfileKey; label: string; emptyHint: string; rows: ReadonlyArray<readonly [string, string]> }>
                 ).map((sec) => {
                   const confirmed = intakeConfirmed.has(sec.key);
                   const tag = intakeFieldTags[sec.key] ?? "DEFAULT";
@@ -2290,6 +2506,270 @@ export default function IdeasPage() {
                       className="h-9"
                     />
                   </div>
+                </div>
+              ))}
+            </div>
+            {/* Wave 67 — مزیت‌های ایده: پارامترهای مثبت با چرایی */}
+            <div className="space-y-2">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <Label htmlFor="idea-strengths">مزیت‌های ایده</Label>
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  className="h-7 gap-1 text-xs"
+                  onClick={() => addDeepRow("strengths")}
+                  disabled={form.strengths.length >= 8}
+                >
+                  <Plus className="size-3" aria-hidden="true" />
+                  افزودن مزیت
+                </Button>
+              </div>
+              <p className="text-xs text-muted-foreground">
+                پارامترهای مثبت این ایده را استخراج و فهرست کنید؛ هر مزیت یک ردیف است: نقطهٔ قوت + چرایی اثرگذارش. این فهرست مبنای معیار «مزیت رقابتی» در امتیازدهی است.
+              </p>
+              {form.strengths.map((s, i) => (
+                <div key={i} className={`space-y-2 rounded-lg border p-2.5 ${hl("strengths")}`}>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <Input
+                      value={s.point}
+                      onChange={(e) => updateDeepRow("strengths", i, { point: e.target.value })}
+                      placeholder="نقطهٔ قوت (مثلاً: تولید بدون کارخانه)"
+                      aria-label={`مزیت ${formatFa(i + 1)}`}
+                      className="h-9 flex-1"
+                    />
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="sm"
+                      className="h-9 w-9 shrink-0 p-0 text-muted-foreground"
+                      onClick={() => removeDeepRow("strengths", i)}
+                      aria-label={`حذف مزیت ${formatFa(i + 1)}`}
+                    >
+                      <X className="size-4" aria-hidden="true" />
+                    </Button>
+                  </div>
+                  <Input
+                    value={s.why}
+                    onChange={(e) => updateDeepRow("strengths", i, { why: e.target.value })}
+                    placeholder="چرایی (مثلاً: سرمایهٔ اولیه را نصف می‌کند و ریسک را کم می‌کند)"
+                    aria-label={`چرایی مزیت ${formatFa(i + 1)}`}
+                    className="h-9"
+                  />
+                </div>
+              ))}
+            </div>
+            {/* Wave 67 — معایب + راه رفع: هر عیب با مسیر تقویت ثبت می‌شود */}
+            <div className="space-y-2">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <Label htmlFor="idea-weaknesses">معایب و راه تقویت</Label>
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  className="h-7 gap-1 text-xs"
+                  onClick={() => addDeepRow("weaknesses")}
+                  disabled={form.weaknesses.length >= 8}
+                >
+                  <Plus className="size-3" aria-hidden="true" />
+                  افزودن عیب
+                </Button>
+              </div>
+              <p className="text-xs text-muted-foreground">
+                هر عیب صادقانه یک ردیف است — ولی هیچ عیبی بی‌جواب نمی‌ماند: در ستون دوم راهِ رفع یا تقویت همان عیب را بنویسید.
+              </p>
+              {form.weaknesses.map((w, i) => (
+                <div key={i} className={`space-y-2 rounded-lg border p-2.5 ${hl("weaknesses")}`}>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <Input
+                      value={w.point}
+                      onChange={(e) => updateDeepRow("weaknesses", i, { point: e.target.value })}
+                      placeholder="عیب (مثلاً: وابسته به تأمین‌کنندهٔ واحد)"
+                      aria-label={`عیب ${formatFa(i + 1)}`}
+                      className="h-9 min-w-40 flex-1"
+                    />
+                    <Input
+                      value={w.fix}
+                      onChange={(e) => updateDeepRow("weaknesses", i, { fix: e.target.value })}
+                      placeholder="راه رفع (مثلاً: قرارداد با تأمین‌کنندهٔ دوم از ماه سوم)"
+                      aria-label={`راه رفع عیب ${formatFa(i + 1)}`}
+                      className="h-9 min-w-40 flex-1"
+                    />
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="sm"
+                      className="h-9 w-9 shrink-0 p-0 text-muted-foreground"
+                      onClick={() => removeDeepRow("weaknesses", i)}
+                      aria-label={`حذف عیب ${formatFa(i + 1)}`}
+                    >
+                      <X className="size-4" aria-hidden="true" />
+                    </Button>
+                  </div>
+                </div>
+              ))}
+            </div>
+            {/* Wave 67 — ساختار احتمالی وارد تولید */}
+            <div className="space-y-2">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <Label htmlFor="idea-production">ساختار احتمالی وارد تولید</Label>
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  className="h-7 gap-1 text-xs"
+                  onClick={() => addDeepRow("productionSteps")}
+                  disabled={form.productionSteps.length >= 8}
+                >
+                  <Plus className="size-3" aria-hidden="true" />
+                  افزودن مرحله
+                </Button>
+              </div>
+              <p className="text-xs text-muted-foreground">
+                از فکر تا تحویل به مشتری چه مراحلی دارد؟ هر مرحله یک ردیف است: مرحله (مثلاً نمونه‌سازی، تأمین، بسته‌بندی) + توضیح کوتاه.
+              </p>
+              {form.productionSteps.map((p, i) => (
+                <div key={i} className={`space-y-2 rounded-lg border p-2.5 ${hl("productionSteps")}`}>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <Input
+                      value={p.stage}
+                      onChange={(e) => updateDeepRow("productionSteps", i, { stage: e.target.value })}
+                      placeholder="مرحله (مثلاً: نمونهٔ اولیه)"
+                      aria-label={`مرحلهٔ تولید ${formatFa(i + 1)}`}
+                      className="h-9 flex-1"
+                    />
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="sm"
+                      className="h-9 w-9 shrink-0 p-0 text-muted-foreground"
+                      onClick={() => removeDeepRow("productionSteps", i)}
+                      aria-label={`حذف مرحلهٔ تولید ${formatFa(i + 1)}`}
+                    >
+                      <X className="size-4" aria-hidden="true" />
+                    </Button>
+                  </div>
+                  <Input
+                    value={p.detail}
+                    onChange={(e) => updateDeepRow("productionSteps", i, { detail: e.target.value })}
+                    placeholder="توضیح کوتاه (مثلاً: سه نمونه با مواد واقعی تا پایان ماه اول)"
+                    aria-label={`توضیح مرحلهٔ تولید ${formatFa(i + 1)}`}
+                    className="h-9"
+                  />
+                </div>
+              ))}
+            </div>
+            {/* Wave 67 — راه‌های تبلیغات احتمالی */}
+            <div className="space-y-2">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <Label htmlFor="idea-advertising">راه‌های تبلیغات احتمالی</Label>
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  className="h-7 gap-1 text-xs"
+                  onClick={() => addDeepRow("advertisingChannels")}
+                  disabled={form.advertisingChannels.length >= 8}
+                >
+                  <Plus className="size-3" aria-hidden="true" />
+                  افزودن کانال تبلیغ
+                </Button>
+              </div>
+              <p className="text-xs text-muted-foreground">
+                با این ایده چطور می‌شود تبلیغ کرد؟ هر کانال یک ردیف است: کانال (مثلاً اینستاگرام، دیوار، اسنپ‌فود) + تاکتیک مشخص.
+              </p>
+              {form.advertisingChannels.map((a, i) => (
+                <div key={i} className={`space-y-2 rounded-lg border p-2.5 ${hl("advertisingChannels")}`}>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <Input
+                      value={a.channel}
+                      onChange={(e) => updateDeepRow("advertisingChannels", i, { channel: e.target.value })}
+                      placeholder="کانال (مثلاً: تبلیغ هدفمند اینستاگرام)"
+                      aria-label={`کانال تبلیغ ${formatFa(i + 1)}`}
+                      className="h-9 min-w-40 flex-1"
+                    />
+                    <Input
+                      value={a.tactic}
+                      onChange={(e) => updateDeepRow("advertisingChannels", i, { tactic: e.target.value })}
+                      placeholder="تاکتیک (مثلاً: ویدیو کوتاه قبل از غروب برای مشتری تهران)"
+                      aria-label={`تاکتیک کانال تبلیغ ${formatFa(i + 1)}`}
+                      className="h-9 min-w-40 flex-1"
+                    />
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="sm"
+                      className="h-9 w-9 shrink-0 p-0 text-muted-foreground"
+                      onClick={() => removeDeepRow("advertisingChannels", i)}
+                      aria-label={`حذف کانال تبلیغ ${formatFa(i + 1)}`}
+                    >
+                      <X className="size-4" aria-hidden="true" />
+                    </Button>
+                  </div>
+                  <Input
+                    value={a.notes}
+                    onChange={(e) => updateDeepRow("advertisingChannels", i, { notes: e.target.value })}
+                    placeholder="شرط جواب دادن یا هزینهٔ تقریبی (اختیاری)"
+                    aria-label={`یادداشت کانال تبلیغ ${formatFa(i + 1)}`}
+                    className="h-9"
+                  />
+                </div>
+              ))}
+            </div>
+            {/* Wave 67 — راه‌های مشتری‌گیری احتمالی */}
+            <div className="space-y-2">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <Label htmlFor="idea-acquisition">راه‌های مشتری‌گیری احتمالی</Label>
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  className="h-7 gap-1 text-xs"
+                  onClick={() => addDeepRow("acquisitionChannels")}
+                  disabled={form.acquisitionChannels.length >= 8}
+                >
+                  <Plus className="size-3" aria-hidden="true" />
+                  افزودن راه مشتری‌گیری
+                </Button>
+              </div>
+              <p className="text-xs text-muted-foreground">
+                مشتری اول و مشتری صد از کجا می‌آیند؟ هر راه یک ردیف است: کانال + روش دقیق گرفتن مشتری (مثلاً پیش‌فروش به ۲۰ دنبال‌کننده).
+              </p>
+              {form.acquisitionChannels.map((a, i) => (
+                <div key={i} className={`space-y-2 rounded-lg border p-2.5 ${hl("acquisitionChannels")}`}>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <Input
+                      value={a.channel}
+                      onChange={(e) => updateDeepRow("acquisitionChannels", i, { channel: e.target.value })}
+                      placeholder="کانال (مثلاً: پیشنهاد ویژه به خریداران فروشگاه‌های رقیب)"
+                      aria-label={`راه مشتری‌گیری ${formatFa(i + 1)}`}
+                      className="h-9 min-w-40 flex-1"
+                    />
+                    <Input
+                      value={a.approach}
+                      onChange={(e) => updateDeepRow("acquisitionChannels", i, { approach: e.target.value })}
+                      placeholder="روش دقیق (مثلاً: کد تخفیف ۲۰٪ برای ۱۰ خرید اول)"
+                      aria-label={`روش مشتری‌گیری ${formatFa(i + 1)}`}
+                      className="h-9 min-w-40 flex-1"
+                    />
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="sm"
+                      className="h-9 w-9 shrink-0 p-0 text-muted-foreground"
+                      onClick={() => removeDeepRow("acquisitionChannels", i)}
+                      aria-label={`حذف راه مشتری‌گیری ${formatFa(i + 1)}`}
+                    >
+                      <X className="size-4" aria-hidden="true" />
+                    </Button>
+                  </div>
+                  <Input
+                    value={a.notes}
+                    onChange={(e) => updateDeepRow("acquisitionChannels", i, { notes: e.target.value })}
+                    placeholder="یادداشت — شرط جواب دادن (اختیاری)"
+                    aria-label={`یادداشت راه مشتری‌گیری ${formatFa(i + 1)}`}
+                    className="h-9"
+                  />
                 </div>
               ))}
             </div>

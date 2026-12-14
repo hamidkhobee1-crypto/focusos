@@ -38,9 +38,15 @@ export const POST = withApi(
         difficultyNotes: true,
         riskNotes: true,
         // Wave 57 — the deep profile feeds competitiveEdge/revenue scoring.
+        // Wave 67 — the five comprehensive families feed it too.
         features: true,
         competitors: true,
         revenuePaths: true,
+        strengths: true,
+        weaknesses: true,
+        productionSteps: true,
+        advertisingChannels: true,
+        acquisitionChannels: true,
         category: true,
       },
     });
@@ -60,6 +66,11 @@ export const POST = withApi(
           features: idea.features,
           competitors: idea.competitors,
           revenuePaths: idea.revenuePaths,
+          strengths: idea.strengths,
+          weaknesses: idea.weaknesses,
+          productionSteps: idea.productionSteps,
+          advertisingChannels: idea.advertisingChannels,
+          acquisitionChannels: idea.acquisitionChannels,
         }),
         category: idea.category,
       }),

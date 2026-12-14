@@ -58,21 +58,51 @@ export type MergeableField = (typeof MERGEABLE_TEXT_FIELDS)[number];
  * NEVER overwritten or fill-if-empty: the merge is a UNION deduped by the
  * entry key (features→title, competitors→name, revenuePaths→model), so both
  * ideas' analyses survive the merge side by side.
+ * Wave 67 — five comprehensive families join the same union contract
+ * (strengths/weaknesses→point, productionSteps→stage, advertising and
+ * acquisition channels→channel).
  */
-export type DeepArrayField = "features" | "competitors" | "revenuePaths";
+export type DeepArrayField =
+  | "features"
+  | "competitors"
+  | "revenuePaths"
+  | "strengths"
+  | "weaknesses"
+  | "productionSteps"
+  | "advertisingChannels"
+  | "acquisitionChannels";
 
-export const MERGE_DEEP_ARRAY_FIELDS = ["features", "competitors", "revenuePaths"] as const satisfies readonly DeepArrayField[];
+export const MERGE_DEEP_ARRAY_FIELDS = [
+  "features",
+  "competitors",
+  "revenuePaths",
+  "strengths",
+  "weaknesses",
+  "productionSteps",
+  "advertisingChannels",
+  "acquisitionChannels",
+] as const satisfies readonly DeepArrayField[];
 
 export const MERGE_DEEP_ARRAY_LABELS: Record<DeepArrayField, string> = {
   features: "امکانات ایده",
   competitors: "رقبا",
   revenuePaths: "راه‌های درآمدی",
+  strengths: "مزیت‌های ایده",
+  weaknesses: "معایب و راه رفع",
+  productionSteps: "ساختار تولید",
+  advertisingChannels: "راه‌های تبلیغات",
+  acquisitionChannels: "راه‌های مشتری‌گیری",
 };
 
 const DEEP_ARRAY_KEY: Record<DeepArrayField, string> = {
   features: "title",
   competitors: "name",
   revenuePaths: "model",
+  strengths: "point",
+  weaknesses: "point",
+  productionSteps: "stage",
+  advertisingChannels: "channel",
+  acquisitionChannels: "channel",
 };
 
 function parseDeepArrayField(raw: string): Array<Record<string, string>> {
@@ -131,10 +161,15 @@ export type MergeIdeaRow = {
   tags: string;
   researchLinks: string;
   fieldSources: string;
-  /** Wave 57 — deep-profile JSON arrays (unioned, never overwritten). */
+  /** Wave 57+67 — deep-profile JSON arrays (unioned, never overwritten). */
   features: string;
   competitors: string;
   revenuePaths: string;
+  strengths: string;
+  weaknesses: string;
+  productionSteps: string;
+  advertisingChannels: string;
+  acquisitionChannels: string;
 } & Record<MergeableField, string>;
 
 export interface MergePlanField {
@@ -246,7 +281,7 @@ export function buildMergePlan(
       ? `از تحلیل عمیق ایدهٔ دوم این‌ها اجتماع می‌شوند: ${deepArraysToAdd
           .map((d) => `${formatFaDigits(d.addCount)} ${d.label}`)
           .join("، ")}.`
-      : "امکان، رقیب یا راه درآمد جدیدی از ایدهٔ دوم اضافه نمی‌شود."
+      : "مورد جدیدی از تحلیل عمیق ایدهٔ دوم اضافه نمی‌شود."
   );
   if (absorbHasScores) {
     parts.push(

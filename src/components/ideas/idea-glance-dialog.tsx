@@ -35,9 +35,14 @@ import { useSettings } from "@/components/shared/settings-context";
 import { BUCKET_LABELS } from "@/components/shared/scoring-criteria";
 import type {
   Idea,
+  IdeaAcquisitionChannelEntry,
+  IdeaAdvertisingChannelEntry,
   IdeaCompetitorEntry,
   IdeaFeatureEntry,
+  IdeaProductionStepEntry,
   IdeaRevenuePathEntry,
+  IdeaStrengthEntry,
+  IdeaWeaknessEntry,
   ResearchLink,
 } from "@/components/shared/api-types";
 
@@ -169,12 +174,36 @@ export function IdeaGlanceDialog({ idea, open, onOpenChange, onEdit }: IdeaGlanc
   const competitors = idea
     ? (glanceDeepRows(idea.competitors, "name") as unknown as IdeaCompetitorEntry[])
     : [];
+  // Wave 67 — the comprehensive profile families render here too.
+  const strengths = idea
+    ? (glanceDeepRows(idea.strengths, "point") as unknown as IdeaStrengthEntry[])
+    : [];
+  const weaknesses = idea
+    ? (glanceDeepRows(idea.weaknesses, "point") as unknown as IdeaWeaknessEntry[])
+    : [];
+  const productionSteps = idea
+    ? (glanceDeepRows(idea.productionSteps, "stage") as unknown as IdeaProductionStepEntry[])
+    : [];
+  const advertisingChannels = idea
+    ? (glanceDeepRows(idea.advertisingChannels, "channel") as unknown as IdeaAdvertisingChannelEntry[])
+    : [];
+  const acquisitionChannels = idea
+    ? (glanceDeepRows(idea.acquisitionChannels, "channel") as unknown as IdeaAcquisitionChannelEntry[])
+    : [];
   const tags = idea ? glanceTags(idea.tags) : [];
   const links = idea ? glanceLinks(idea.researchLinks) : [];
 
   if (!idea) return null;
 
-  const deepTotal = revenuePaths.length + features.length + competitors.length;
+  const deepTotal =
+    revenuePaths.length +
+    features.length +
+    competitors.length +
+    strengths.length +
+    weaknesses.length +
+    productionSteps.length +
+    advertisingChannels.length +
+    acquisitionChannels.length;
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
@@ -313,6 +342,91 @@ export function IdeaGlanceDialog({ idea, open, onOpenChange, onEdit }: IdeaGlanc
             )}
           </Section>
 
+          {/* Wave 67 — the comprehensive profile: strengths, weaknesses with
+              fix paths, production structure, advertising and acquisition. */}
+          <Section title="مزیت‌های ایده" count={strengths.length}>
+            {strengths.length === 0 ? (
+              <EmptyHint text="هیچ مزیتی ثبت نشده — در فرم ویرایش، هر مزیت یک ردیف است: نقطهٔ قوت + چرایی اثرگذارش." />
+            ) : (
+              <ul className="space-y-2">
+                {strengths.map((row, i) => (
+                  <li key={i} className="rounded-lg border p-2.5">
+                    <p className="text-sm font-medium">{row.point}</p>
+                    {row.why ? <p className="mt-0.5 text-xs leading-5 text-muted-foreground">چرایی: {row.why}</p> : null}
+                  </li>
+                ))}
+              </ul>
+            )}
+          </Section>
+
+          <Section title="معایب و راه تقویت" count={weaknesses.length}>
+            {weaknesses.length === 0 ? (
+              <EmptyHint text="هیچ عیبی ثبت نشده — در فرم ویرایش، هر عیب یک ردیف است: عیب صادقانه + راهِ رفع یا تقویت آن." />
+            ) : (
+              <ul className="space-y-2">
+                {weaknesses.map((row, i) => (
+                  <li key={i} className="rounded-lg border p-2.5">
+                    <p className="text-sm font-medium">{row.point}</p>
+                    {row.fix ? (
+                      <p className="mt-0.5 text-xs leading-5 text-muted-foreground">راه رفع: {row.fix}</p>
+                    ) : (
+                      <p className="mt-0.5 text-xs italic text-muted-foreground/70">راه رفع ثبت نشده</p>
+                    )}
+                  </li>
+                ))}
+              </ul>
+            )}
+          </Section>
+
+          <Section title="ساختار احتمالی وارد تولید" count={productionSteps.length}>
+            {productionSteps.length === 0 ? (
+              <EmptyHint text="ساختار تولید ثبت نشده — در فرم ویرایش، هر مرحله یک ردیف است: مرحله (نمونه‌سازی، تأمین، بسته‌بندی…) + توضیح کوتاه." />
+            ) : (
+              <ul className="space-y-2">
+                {productionSteps.map((row, i) => (
+                  <li key={i} className="rounded-lg border p-2.5">
+                    <p className="text-sm font-medium">
+                      {formatFa(i + 1)}. {row.stage}
+                    </p>
+                    {row.detail ? <p className="mt-0.5 text-xs leading-5 text-muted-foreground">{row.detail}</p> : null}
+                  </li>
+                ))}
+              </ul>
+            )}
+          </Section>
+
+          <Section title="راه‌های تبلیغات احتمالی" count={advertisingChannels.length}>
+            {advertisingChannels.length === 0 ? (
+              <EmptyHint text="راه تبلیغی ثبت نشده — در فرم ویرایش، هر کانال یک ردیف است: کانال + تاکتیک مشخص + شرط جواب دادن." />
+            ) : (
+              <ul className="space-y-2">
+                {advertisingChannels.map((row, i) => (
+                  <li key={i} className="rounded-lg border p-2.5">
+                    <p className="text-sm font-medium">{row.channel}</p>
+                    {row.tactic ? <p className="mt-0.5 text-xs leading-5 text-muted-foreground">تاکتیک: {row.tactic}</p> : null}
+                    {row.notes ? <p className="mt-1 text-xs leading-5 text-muted-foreground">{row.notes}</p> : null}
+                  </li>
+                ))}
+              </ul>
+            )}
+          </Section>
+
+          <Section title="راه‌های مشتری‌گیری احتمالی" count={acquisitionChannels.length}>
+            {acquisitionChannels.length === 0 ? (
+              <EmptyHint text="راه مشتری‌گیری ثبت نشده — در فرم ویرایش، هر راه یک ردیف است: کانال + روش دقیق گرفتن مشتری اول." />
+            ) : (
+              <ul className="space-y-2">
+                {acquisitionChannels.map((row, i) => (
+                  <li key={i} className="rounded-lg border p-2.5">
+                    <p className="text-sm font-medium">{row.channel}</p>
+                    {row.approach ? <p className="mt-0.5 text-xs leading-5 text-muted-foreground">روش: {row.approach}</p> : null}
+                    {row.notes ? <p className="mt-1 text-xs leading-5 text-muted-foreground">{row.notes}</p> : null}
+                  </li>
+                ))}
+              </ul>
+            )}
+          </Section>
+
           {tags.length > 0 || links.length > 0 ? (
             <Section title="برچسب‌ها و پیوندها">
               {tags.length > 0 ? (
@@ -346,8 +460,8 @@ export function IdeaGlanceDialog({ idea, open, onOpenChange, onEdit }: IdeaGlanc
 
           <p className="text-xs leading-5 text-muted-foreground">
             {deepTotal > 0
-              ? `پروفایل عمیق: ${formatFa(revenuePaths.length)} راه درآمد، ${formatFa(features.length)} امکان و ${formatFa(competitors.length)} رقیب ثبت شده است.`
-              : "پروفایل عمیق هنوز خالی است — راه‌های درآمدی، امکانات و تحلیل رقبا در فرم ویرایش اضافه می‌شوند و امتیازدهی را واقعی‌تر می‌کنند."}
+              ? `پروفایل عمیق: ${formatFa(revenuePaths.length)} راه درآمد، ${formatFa(features.length)} امکان، ${formatFa(competitors.length)} رقیب، ${formatFa(strengths.length)} مزیت، ${formatFa(weaknesses.length)} عیب، ${formatFa(productionSteps.length)} مرحلهٔ تولید، ${formatFa(advertisingChannels.length)} تبلیغ و ${formatFa(acquisitionChannels.length)} مشتری‌گیری ثبت شده است.`
+              : "پروفایل عمیق هنوز خالی است — راه‌های درآمدی، امکانات، تحلیل رقبا، مزایا و معایب، ساختار تولید، تبلیغات و مشتری‌گیری در فرم ویرایش اضافه می‌شوند و امتیازدهی را واقعی‌تر می‌کنند."}
           </p>
         </div>
 

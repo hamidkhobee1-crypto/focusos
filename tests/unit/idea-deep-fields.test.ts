@@ -38,6 +38,44 @@ describe("ideaCreateSchema — the deep profile arrays", () => {
     expect(parsed.competitors).toEqual([]);
   });
 
+  it("wave #67 — defaults the five comprehensive arrays to empty too", () => {
+    const parsed = ideaCreateSchema.parse({ title: "فروشگاه کیف دست‌دوز" });
+    expect(parsed.strengths).toEqual([]);
+    expect(parsed.weaknesses).toEqual([]);
+    expect(parsed.productionSteps).toEqual([]);
+    expect(parsed.advertisingChannels).toEqual([]);
+    expect(parsed.acquisitionChannels).toEqual([]);
+  });
+
+  it("wave #67 — accepts well-formed comprehensive rows", () => {
+    const parsed = ideaCreateSchema.parse({
+      title: "فروشگاه کیف دست‌دوز",
+      strengths: [{ point: "تولید بدون کارخانه", why: "سرمایهٔ اولیه نصف می‌شود" }],
+      weaknesses: [{ point: "وابسته به تأمین‌کنندهٔ واحد", fix: "قرارداد با تأمین‌کنندهٔ دوم" }],
+      productionSteps: [{ stage: "نمونه‌سازی", detail: "سه نمونه تا پایان ماه" }],
+      advertisingChannels: [{ channel: "اینستاگرام", tactic: "ویدیو کوتاه", notes: "" }],
+      acquisitionChannels: [{ channel: "پیش‌فروش", approach: "کد تخفیف برای ۱۰ خرید اول", notes: "" }],
+    });
+    expect(parsed.strengths).toHaveLength(1);
+    expect(parsed.weaknesses[0].fix).toContain("تأمین‌کنندهٔ دوم");
+    expect(parsed.productionSteps[0].stage).toBe("نمونه‌سازی");
+    expect(parsed.advertisingChannels[0].channel).toBe("اینستاگرام");
+    expect(parsed.acquisitionChannels[0].approach).toContain("کد تخفیف");
+  });
+
+  it("wave #67 — rejects a keyless row and an over-cap array", () => {
+    expect(() => ideaCreateSchema.parse({ title: "t", strengths: [{ point: "" }] })).toThrow();
+    expect(() =>
+      ideaCreateSchema.parse({ title: "t", weaknesses: [{ point: "", fix: "x" }] })
+    ).toThrow();
+    expect(() => ideaCreateSchema.parse({ title: "t", productionSteps: [{ stage: "" }] })).toThrow();
+    expect(() =>
+      ideaCreateSchema.parse({ title: "t", advertisingChannels: [{ channel: "x".repeat(121) }] })
+    ).toThrow();
+    const nine = Array.from({ length: 9 }, (_, i) => ({ point: `مزیت ${i}` }));
+    expect(() => ideaCreateSchema.parse({ title: "t", strengths: nine })).toThrow();
+  });
+
   it("accepts well-formed structured rows", () => {
     const parsed = ideaCreateSchema.parse({
       title: "فروشگاه کیف دست‌دوز",
@@ -124,6 +162,30 @@ describe("normalizeAutofill / normalizeIdeaIntake — deep profile clamps", () =
     expect(norm.features.every((f) => f.title.length > 0)).toBe(true);
   });
 
+  it("wave #67 — clamps the comprehensive families to their AI caps and drops empty keys", () => {
+    const parsed = ideaAutofillSchema.parse({
+      ...bulky,
+      strengths: [
+        ...Array.from({ length: 4 }, (_, i) => ({ point: `مزیت ${i}`, why: "چرایی" })),
+        { point: "", why: "خالی باید حذف شود" },
+      ],
+      weaknesses: [
+        ...Array.from({ length: 4 }, (_, i) => ({ point: `عیب ${i}`, fix: `رفع ${i}` })),
+        { point: "", fix: "" },
+      ],
+      productionSteps: Array.from({ length: 6 }, (_, i) => ({ stage: `مرحله ${i}`, detail: "" })),
+      advertisingChannels: Array.from({ length: 5 }, (_, i) => ({ channel: `کانال ${i}`, tactic: "", notes: "" })),
+      acquisitionChannels: Array.from({ length: 5 }, (_, i) => ({ channel: `راه ${i}`, approach: "", notes: "" })),
+    });
+    const norm = normalizeAutofill(parsed);
+    expect(norm.strengths).toHaveLength(3); // DEEP_PROFILE_AI_MAX.strengths
+    expect(norm.weaknesses).toHaveLength(3);
+    expect(norm.productionSteps).toHaveLength(4);
+    expect(norm.advertisingChannels).toHaveLength(3);
+    expect(norm.acquisitionChannels).toHaveLength(3);
+    expect(norm.strengths.every((s) => s.point.length > 0)).toBe(true);
+  });
+
   it("drops an implausible model-claimed URL at normalization (intake path)", () => {
     const parsed = ideaIntakeSchema.parse({
       ...bulky,
@@ -148,6 +210,18 @@ describe("normalizeAutofill / normalizeIdeaIntake — deep profile clamps", () =
 describe("provenance — the deep arrays ride the 7-tag ledger", () => {
   it("AI_TRACKED_FIELDS includes the three deep fields", () => {
     for (const f of ["revenuePaths", "features", "competitors"]) {
+      expect(AI_TRACKED_FIELDS).toContain(f);
+    }
+  });
+
+  it("wave #67 — AI_TRACKED_FIELDS includes the five comprehensive families", () => {
+    for (const f of [
+      "strengths",
+      "weaknesses",
+      "productionSteps",
+      "advertisingChannels",
+      "acquisitionChannels",
+    ]) {
       expect(AI_TRACKED_FIELDS).toContain(f);
     }
   });
@@ -198,6 +272,11 @@ function row(overrides: Partial<MergeIdeaRow>): MergeIdeaRow {
     features: "[]",
     competitors: "[]",
     revenuePaths: "[]",
+    strengths: "[]",
+    weaknesses: "[]",
+    productionSteps: "[]",
+    advertisingChannels: "[]",
+    acquisitionChannels: "[]",
     ...overrides,
   };
 }
@@ -240,10 +319,46 @@ describe("merge — deep arrays UNION by entry key, never overwritten", () => {
     expect(plan.summary).toContain("اجتماع می‌شوند");
   });
 
+  it("wave #67 — unions the comprehensive families by their entry keys", () => {
+    const plan = buildMergePlan(
+      row({
+        title: "اصلی",
+        strengths: JSON.stringify([{ point: "تولید بدون کارخانه" }]),
+        weaknesses: JSON.stringify([{ point: "وابستگی به تأمین‌کننده", fix: "راه اول" }]),
+        productionSteps: JSON.stringify([{ stage: "نمونه‌سازی" }]),
+      }),
+      row({
+        title: "دوم",
+        strengths: JSON.stringify([{ point: "تولید بدون کارخانه" }, { point: "مزیت دوم" }]),
+        // Same point → deduped (the primary's fix wins); a NEW point → added.
+        weaknesses: JSON.stringify([
+          { point: "وابستگی به تأمین‌کننده", fix: "راه دوم" },
+          { point: "عیب دوم" },
+        ]),
+        advertisingChannels: JSON.stringify([{ channel: "اینستاگرام" }]),
+        acquisitionChannels: JSON.stringify([{ channel: "پیش‌فروش" }]),
+      }),
+      false
+    );
+    const byField = Object.fromEntries(plan.deepArraysToAdd.map((d) => [d.field, d.addCount]));
+    expect(byField.strengths).toBe(1); // تولید بدون کارخانه deduped, مزیت دوم added
+    expect(byField.weaknesses).toBe(1); // shared point deduped (primary fix kept), عیب دوم added
+    expect(byField.advertisingChannels).toBe(1);
+    expect(byField.acquisitionChannels).toBe(1);
+    expect(byField.productionSteps).toBeUndefined(); // identical entry → nothing to add
+    const unionedWeakness = unionDeepArrays(
+      "weaknesses",
+      JSON.stringify([{ point: "عیب مشترک", fix: "راه اصلی" }]),
+      JSON.stringify([{ point: "عیب مشترک", fix: "راه دوم" }])
+    );
+    expect(unionedWeakness).toHaveLength(1);
+    expect(unionedWeakness[0].fix).toBe("راه اصلی"); // primary wins
+  });
+
   it("an all-empty deep profile reports honestly that nothing is added", () => {
     const plan = buildMergePlan(row({ title: "اصلی" }), row({ title: "دوم" }), false);
     expect(plan.deepArraysToAdd).toEqual([]);
-    expect(plan.summary).toContain("از ایدهٔ دوم اضافه نمی‌شود");
+    expect(plan.summary).toContain("اضافه نمی‌شود");
   });
 });
 
@@ -265,10 +380,62 @@ describe("renderDeepProfileText + score prompt wiring", () => {
     expect(text.revenuePaths).toContain("اشتراک");
 
     const empty = renderDeepProfileText({ features: "[]", competitors: "[]", revenuePaths: "[]" });
-    expect(empty).toEqual({ features: "", competitors: "", revenuePaths: "" });
+    expect(empty).toEqual({
+      features: "",
+      competitors: "",
+      revenuePaths: "",
+      strengths: "",
+      weaknesses: "",
+      productionSteps: "",
+      advertisingChannels: "",
+      acquisitionChannels: "",
+    });
 
     const garbage = renderDeepProfileText({ features: "not-json", competitors: "[]", revenuePaths: "[]" });
     expect(garbage.features).toBe("");
+  });
+
+  it("wave #67 — renders the comprehensive families and feeds the score prompt", () => {
+    const text = renderDeepProfileText({
+      features: "[]",
+      competitors: "[]",
+      revenuePaths: "[]",
+      strengths: JSON.stringify([{ point: "تولید بدون کارخانه", why: "سرمایه کمتر" }]),
+      weaknesses: JSON.stringify([{ point: "وابستگی", fix: "تأمین‌کنندهٔ دوم" }]),
+      productionSteps: JSON.stringify([{ stage: "نمونه‌سازی", detail: "" }]),
+      advertisingChannels: JSON.stringify([{ channel: "اینستاگرام", tactic: "ویدیو", notes: "" }]),
+      acquisitionChannels: JSON.stringify([{ channel: "پیش‌فروش", approach: "کد تخفیف", notes: "" }]),
+    });
+    expect(text.strengths).toContain("تولید بدون کارخانه");
+    expect(text.weaknesses).toContain("تأمین‌کنندهٔ دوم");
+    expect(text.productionSteps).toContain("نمونه‌سازی");
+    expect(text.advertisingChannels).toContain("اینستاگرام");
+    expect(text.acquisitionChannels).toContain("پیش‌فروش");
+
+    const prompt = buildScoreSuggestionMessages({
+      title: "کیف دست‌دوز",
+      description: "",
+      problem: "",
+      targetCustomer: "",
+      revenueModel: "",
+      capitalNotes: "",
+      difficultyNotes: "",
+      riskNotes: "",
+      features: "",
+      competitors: "",
+      revenuePaths: "",
+      strengths: text.strengths,
+      weaknesses: text.weaknesses,
+      productionSteps: text.productionSteps,
+      advertisingChannels: text.advertisingChannels,
+      acquisitionChannels: text.acquisitionChannels,
+      category: "",
+    });
+    expect(prompt[1].content).toContain("مزیت‌های ثبت‌شدهٔ ایده:");
+    expect(prompt[1].content).toContain("معایب ثبت‌شدهٔ ایده");
+    expect(prompt[1].content).toContain("ساختار تولید ثبت‌شده:");
+    expect(prompt[1].content).toContain("راه‌های تبلیغات ثبت‌شده:");
+    expect(prompt[1].content).toContain("راه‌های مشتری‌گیری ثبت‌شده:");
   });
 
   it("the prompt includes deep lines only when the idea actually has them", () => {

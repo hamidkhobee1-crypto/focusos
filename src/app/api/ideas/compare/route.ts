@@ -74,10 +74,16 @@ export const GET = withApi({ auth: true }, async ({ user }) => {
         evidence: score.evidenceScore,
         // Wave #59 — stored deep rows, defensively parsed (corrupt → empty,
         // never a guess). The raw columns are JSON strings on the Idea row.
+        // Wave #67 — the five comprehensive families ride the same parse.
         deepProfile: parseStoredDeepProfile({
           revenuePaths: parseJsonColumn(row.revenuePaths),
           features: parseJsonColumn(row.features),
           competitors: parseJsonColumn(row.competitors),
+          strengths: parseJsonColumn(row.strengths),
+          weaknesses: parseJsonColumn(row.weaknesses),
+          productionSteps: parseJsonColumn(row.productionSteps),
+          advertisingChannels: parseJsonColumn(row.advertisingChannels),
+          acquisitionChannels: parseJsonColumn(row.acquisitionChannels),
         }),
       };
     })

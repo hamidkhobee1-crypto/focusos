@@ -190,6 +190,46 @@ export const ideaAutofillSchema = z.object({
     .max(6)
     .optional()
     .default([]),
+  // Wave 67 — the comprehensive registration profile. All optional: a model
+  // that cannot draft them must not fail the whole suggestion; the
+  // normalizer clamps counts and drops empty-keyed rows.
+  strengths: z
+    .array(z.object({ point: z.string().max(80), why: z.string().max(300).optional().default("") }))
+    .max(6)
+    .optional()
+    .default([]),
+  weaknesses: z
+    .array(z.object({ point: z.string().max(80), fix: z.string().max(300).optional().default("") }))
+    .max(6)
+    .optional()
+    .default([]),
+  productionSteps: z
+    .array(z.object({ stage: z.string().max(80), detail: z.string().max(300).optional().default("") }))
+    .max(6)
+    .optional()
+    .default([]),
+  advertisingChannels: z
+    .array(
+      z.object({
+        channel: z.string().max(80),
+        tactic: z.string().max(300).optional().default(""),
+        notes: z.string().max(300).optional().default(""),
+      })
+    )
+    .max(6)
+    .optional()
+    .default([]),
+  acquisitionChannels: z
+    .array(
+      z.object({
+        channel: z.string().max(80),
+        approach: z.string().max(300).optional().default(""),
+        notes: z.string().max(300).optional().default(""),
+      })
+    )
+    .max(6)
+    .optional()
+    .default([]),
 });
 
 export type IdeaAutofill = z.infer<typeof ideaAutofillSchema>;
@@ -201,12 +241,22 @@ export const DEEP_PROFILE_AI_MAX = {
   features: 4,
   revenuePaths: 3,
   competitors: 3,
+  strengths: 3,
+  weaknesses: 3,
+  productionSteps: 4,
+  advertisingChannels: 3,
+  acquisitionChannels: 3,
 } as const;
 
 export interface NormalizedDeepProfile {
   features: Array<{ title: string; detail: string }>;
   revenuePaths: Array<{ model: string; pricing: string; notes: string }>;
   competitors: Array<{ name: string; url: string; capabilities: string; pros: string; cons: string }>;
+  strengths: Array<{ point: string; why: string }>;
+  weaknesses: Array<{ point: string; fix: string }>;
+  productionSteps: Array<{ stage: string; detail: string }>;
+  advertisingChannels: Array<{ channel: string; tactic: string; notes: string }>;
+  acquisitionChannels: Array<{ channel: string; approach: string; notes: string }>;
 }
 
 function cleanAiText(v: string | undefined, max: number): string {
@@ -224,6 +274,11 @@ export function normalizeDeepProfileArrays(raw: {
   features?: Array<{ title: string; detail?: string }>;
   revenuePaths?: Array<{ model: string; pricing?: string; notes?: string }>;
   competitors?: Array<{ name: string; url?: string; capabilities?: string; pros?: string; cons?: string }>;
+  strengths?: Array<{ point: string; why?: string }>;
+  weaknesses?: Array<{ point: string; fix?: string }>;
+  productionSteps?: Array<{ stage: string; detail?: string }>;
+  advertisingChannels?: Array<{ channel: string; tactic?: string; notes?: string }>;
+  acquisitionChannels?: Array<{ channel: string; approach?: string; notes?: string }>;
 }): NormalizedDeepProfile {
   const features = (raw.features ?? [])
     .map((f) => ({ title: cleanAiText(f.title, 120), detail: cleanAiText(f.detail, 600) }))
@@ -248,7 +303,46 @@ export function normalizeDeepProfileArrays(raw: {
     }))
     .filter((c) => c.name.length > 0)
     .slice(0, DEEP_PROFILE_AI_MAX.competitors);
-  return { features, revenuePaths, competitors };
+  // Wave 67 — the comprehensive profile families, same honest clamp:
+  // empty-keyed rows are dropped, strings cleaned and length-clamped.
+  const strengths = (raw.strengths ?? [])
+    .map((s) => ({ point: cleanAiText(s.point, 120), why: cleanAiText(s.why, 600) }))
+    .filter((s) => s.point.length > 0)
+    .slice(0, DEEP_PROFILE_AI_MAX.strengths);
+  const weaknesses = (raw.weaknesses ?? [])
+    .map((w) => ({ point: cleanAiText(w.point, 120), fix: cleanAiText(w.fix, 600) }))
+    .filter((w) => w.point.length > 0)
+    .slice(0, DEEP_PROFILE_AI_MAX.weaknesses);
+  const productionSteps = (raw.productionSteps ?? [])
+    .map((p) => ({ stage: cleanAiText(p.stage, 120), detail: cleanAiText(p.detail, 600) }))
+    .filter((p) => p.stage.length > 0)
+    .slice(0, DEEP_PROFILE_AI_MAX.productionSteps);
+  const advertisingChannels = (raw.advertisingChannels ?? [])
+    .map((a) => ({
+      channel: cleanAiText(a.channel, 120),
+      tactic: cleanAiText(a.tactic, 600),
+      notes: cleanAiText(a.notes, 600),
+    }))
+    .filter((a) => a.channel.length > 0)
+    .slice(0, DEEP_PROFILE_AI_MAX.advertisingChannels);
+  const acquisitionChannels = (raw.acquisitionChannels ?? [])
+    .map((a) => ({
+      channel: cleanAiText(a.channel, 120),
+      approach: cleanAiText(a.approach, 600),
+      notes: cleanAiText(a.notes, 600),
+    }))
+    .filter((a) => a.channel.length > 0)
+    .slice(0, DEEP_PROFILE_AI_MAX.acquisitionChannels);
+  return {
+    features,
+    revenuePaths,
+    competitors,
+    strengths,
+    weaknesses,
+    productionSteps,
+    advertisingChannels,
+    acquisitionChannels,
+  };
 }
 
 /**
@@ -273,7 +367,7 @@ const AUTOFILL_SYSTEM = `تو دستیار تکمیل فرم ایده در بر�
 
 قواعد:
 - خروجی فقط یک JSON معتبر باشد؛ هیچ متن اضافه‌ای ننویس و از \`\`\` استفاده نکن.
-- ساختار JSON دقیقاً این باشد: {"description":"...","problem":"...","targetCustomer":"...","revenueModel":"...","capitalNotes":"...","difficultyNotes":"...","riskNotes":"...","category":"...","tags":["..."],"features":[{"title":"...","detail":"..."}],"revenuePaths":[{"model":"...","pricing":"...","notes":"..."}],"competitors":[{"name":"...","url":"","capabilities":"...","pros":"...","cons":"..."}]}
+- ساختار JSON دقیقاً این باشد: {"description":"...","problem":"...","targetCustomer":"...","revenueModel":"...","capitalNotes":"...","difficultyNotes":"...","riskNotes":"...","category":"...","tags":["..."],"features":[{"title":"...","detail":"..."}],"revenuePaths":[{"model":"...","pricing":"...","notes":"..."}],"competitors":[{"name":"...","url":"","capabilities":"...","pros":"...","cons":"..."}],"strengths":[{"point":"...","why":"..."}],"weaknesses":[{"point":"...","fix":"..."}],"productionSteps":[{"stage":"...","detail":"..."}],"advertisingChannels":[{"channel":"...","tactic":"...","notes":"..."}],"acquisitionChannels":[{"channel":"...","approach":"...","notes":"..."}]}
 - همه‌ی متن‌ها فارسی، مشخص و عملی باشند (۱ تا ۳ جمله)؛ کلی‌گویی و جمله‌های بازشده ممنوع.
 - problem: چه درد واقعی‌ای را حل می‌کند و برای کی دردآور است.
 - targetCustomer: گروه مشخص مشتری با سن/موقعیت (مثلاً «خانم‌های ۲۵ تا ۴۵ سال اهل استایل در شهرهای بزرگ»).
@@ -281,6 +375,11 @@ const AUTOFILL_SYSTEM = `تو دستیار تکمیل فرم ایده در بر�
 - features: ۲ تا ۴ امکان مشخصِ محصول/خدمت؛ هر مورد یک عنوان کوتاه + یک جمله توضیح واقعی.
 - revenuePaths: ۱ تا ۳ راه درآمدی جدا از هم؛ pricing مدل قیمت‌گذاری یا عدد تقریبی به تومان و notes شرط واقعی‌شدن آن درآمد.
 - competitors: ۱ تا ۳ رقیب یا جایگزینِ فعلیِ مشتری؛ capabilities امکانات اصلی آن، pros مزیت‌ها و cons ضعف‌هایش. نام برند جعلی ممنوع است: اگر نام رقیب واقعی مطمئن نیستی، نوعِ جایگزین فعلی را بنویس (مثلاً «فروشگاه‌های حضوری کیف») و url را خالی بگذار؛ url فقط وقتی پر شود که نشانی واقعی و مطمئن است. این‌ها حدسِ اولیه برای تحقیق کاربرند.
+- strengths: ۱ تا ۳ پارامتر مثبتِ واقعی این ایده؛ هر مورد یک نقطهٔ کوتاه + چرایی اثرگذارش (نه تعریف کلی).
+- weaknesses: ۱ تا ۳ عیب صادقانه؛ هر عیب با مسیر رفع یا تقویت آن در فیلد fix — عیب بدون راهِ رفع ننویس.
+- productionSteps: ۲ تا ۴ مرحلهٔ ساختار احتمالی وارد تولید تا تحویل به مشتری؛ هر مرحله کوتاه و مشخص (مثلاً نمونه‌سازی، تأمین مواد، بسته‌بندی).
+- advertisingChannels: ۱ تا ۳ راه تبلیغات واقع‌بینانه برای همین ایده؛ tactic تاکتیک مشخص و notes شرط جواب دادن یا هزینهٔ تقریبی.
+- acquisitionChannels: ۱ تا ۳ راه مشتری‌گیری احتمالی؛ approach روش دقیق گرفتن مشتری اول (مثلاً پیش‌فروش به ۲۰ دنبال‌کنندهٔ اینستاگرام).
 - capitalNotes: برای شروع چقدر سرمایه لازم است (عدد تقریبی به تومان).
 - difficultyNotes: سخت‌ترین بخش اجرا چیست.
 - riskNotes: مهم‌ترین ریسک‌ها (حداکثر ۳ مورد).
@@ -345,17 +444,38 @@ function renderEntries(entries: DeepEntry[], fields: string[], cap: number): str
 /**
  * Render the stored deep-profile JSON columns into compact Persian text for
  * the score-suggestion prompt. Empty columns render as "" — the prompt line
- * is omitted entirely, never replaced by a guess.
+ * is omitted entirely, never replaced by a guess. Wave 67 adds the five
+ * comprehensive families (strengths / weaknesses with fix paths / production
+ * steps / advertising / acquisition).
  */
 export function renderDeepProfileText(raw: {
   features: string;
   competitors: string;
   revenuePaths: string;
-}): { features: string; competitors: string; revenuePaths: string } {
+  strengths?: string;
+  weaknesses?: string;
+  productionSteps?: string;
+  advertisingChannels?: string;
+  acquisitionChannels?: string;
+}): {
+  features: string;
+  competitors: string;
+  revenuePaths: string;
+  strengths: string;
+  weaknesses: string;
+  productionSteps: string;
+  advertisingChannels: string;
+  acquisitionChannels: string;
+} {
   return {
     features: renderEntries(parseDeepEntries(raw.features), ["title", "detail"], 8),
     competitors: renderEntries(parseDeepEntries(raw.competitors), ["name", "capabilities", "pros", "cons"], 8),
     revenuePaths: renderEntries(parseDeepEntries(raw.revenuePaths), ["model", "pricing", "notes"], 8),
+    strengths: renderEntries(parseDeepEntries(raw.strengths), ["point", "why"], 8),
+    weaknesses: renderEntries(parseDeepEntries(raw.weaknesses), ["point", "fix"], 8),
+    productionSteps: renderEntries(parseDeepEntries(raw.productionSteps), ["stage", "detail"], 8),
+    advertisingChannels: renderEntries(parseDeepEntries(raw.advertisingChannels), ["channel", "tactic", "notes"], 8),
+    acquisitionChannels: renderEntries(parseDeepEntries(raw.acquisitionChannels), ["channel", "approach", "notes"], 8),
   };
 }
 
@@ -503,9 +623,15 @@ export interface ScoreSuggestionIdeaInput {
   riskNotes: string;
   // Wave 57 — the deep profile as pre-rendered text (caller serializes the
   // stored JSON arrays); empty string means "not filled", never a guess.
+  // Wave 67 — the five comprehensive families ride the same contract.
   features: string;
   competitors: string;
   revenuePaths: string;
+  strengths?: string;
+  weaknesses?: string;
+  productionSteps?: string;
+  advertisingChannels?: string;
+  acquisitionChannels?: string;
   category: string;
 }
 
@@ -523,6 +649,11 @@ export function buildScoreSuggestionMessages(
     idea.features ? `امکانات ایده: ${clean(idea.features)}` : "",
     idea.competitors ? `تحلیل رقبا (امکانات/مزایا/معایب): ${clean(idea.competitors)}` : "",
     idea.revenuePaths ? `راه‌های درآمدی: ${clean(idea.revenuePaths)}` : "",
+    idea.strengths ? `مزیت‌های ثبت‌شدهٔ ایده: ${clean(idea.strengths)}` : "",
+    idea.weaknesses ? `معایب ثبت‌شدهٔ ایده (با راه رفع): ${clean(idea.weaknesses)}` : "",
+    idea.productionSteps ? `ساختار تولید ثبت‌شده: ${clean(idea.productionSteps)}` : "",
+    idea.advertisingChannels ? `راه‌های تبلیغات ثبت‌شده: ${clean(idea.advertisingChannels)}` : "",
+    idea.acquisitionChannels ? `راه‌های مشتری‌گیری ثبت‌شده: ${clean(idea.acquisitionChannels)}` : "",
     idea.capitalNotes ? `سرمایه: ${clean(idea.capitalNotes, 300)}` : "",
     idea.difficultyNotes ? `دشواری: ${clean(idea.difficultyNotes, 300)}` : "",
     idea.riskNotes ? `ریسک: ${clean(idea.riskNotes)}` : "",
@@ -640,6 +771,45 @@ export const ideaIntakeSchema = z.object({
     .max(6)
     .optional()
     .default([]),
+  // Wave 67 — comprehensive-profile drafts, same optional honesty: a sentence
+  // that says nothing about advertising yields an empty array, never a guess.
+  strengths: z
+    .array(z.object({ point: z.string().max(80), why: z.string().max(300).optional().default("") }))
+    .max(6)
+    .optional()
+    .default([]),
+  weaknesses: z
+    .array(z.object({ point: z.string().max(80), fix: z.string().max(300).optional().default("") }))
+    .max(6)
+    .optional()
+    .default([]),
+  productionSteps: z
+    .array(z.object({ stage: z.string().max(80), detail: z.string().max(300).optional().default("") }))
+    .max(6)
+    .optional()
+    .default([]),
+  advertisingChannels: z
+    .array(
+      z.object({
+        channel: z.string().max(80),
+        tactic: z.string().max(300).optional().default(""),
+        notes: z.string().max(300).optional().default(""),
+      })
+    )
+    .max(6)
+    .optional()
+    .default([]),
+  acquisitionChannels: z
+    .array(
+      z.object({
+        channel: z.string().max(80),
+        approach: z.string().max(300).optional().default(""),
+        notes: z.string().max(300).optional().default(""),
+      })
+    )
+    .max(6)
+    .optional()
+    .default([]),
   /** Fields that could NOT be extracted from the sentence — honest gaps. */
   unknowns: z
     .array(
@@ -653,9 +823,14 @@ export const ideaIntakeSchema = z.object({
         "features",
         "competitors",
         "revenuePaths",
+        "strengths",
+        "weaknesses",
+        "production",
+        "advertising",
+        "acquisition",
       ])
     )
-    .max(9),
+    .max(14),
   /** Only the questions whose answers materially change the analysis. */
   questions: z.array(z.string().min(5).max(200)).max(3),
   /** Self-reported extraction confidence 0..100 (advisory, shown to user). */
@@ -686,11 +861,11 @@ const INTAKE_SYSTEM = `تو موتور پذیرش هوشمند ایده در Foc
 
 قواعد:
 - خروجی فقط JSON معتبر، بدون \`\`\` و متن اضافه، دقیقاً این ساختار:
-{"title":"...","description":"...","problem":"...","targetCustomer":"...","revenueModel":"...","capitalNotes":"...","difficultyNotes":"...","riskNotes":"...","category":"...","tags":["..."],"features":[{"title":"...","detail":"..."}],"revenuePaths":[{"model":"...","pricing":"...","notes":"..."}],"competitors":[{"name":"...","url":"","capabilities":"...","pros":"...","cons":"..."}],"unknowns":["..."],"questions":["..."],"confidence":60}
+{"title":"...","description":"...","problem":"...","targetCustomer":"...","revenueModel":"...","capitalNotes":"...","difficultyNotes":"...","riskNotes":"...","category":"...","tags":["..."],"features":[{"title":"...","detail":"..."}],"revenuePaths":[{"model":"...","pricing":"...","notes":"..."}],"competitors":[{"name":"...","url":"","capabilities":"...","pros":"...","cons":"..."}],"strengths":[{"point":"...","why":"..."}],"weaknesses":[{"point":"...","fix":"..."}],"productionSteps":[{"stage":"...","detail":"..."}],"advertisingChannels":[{"channel":"...","tactic":"...","notes":"..."}],"acquisitionChannels":[{"channel":"...","approach":"...","notes":"..."}],"unknowns":["..."],"questions":["..."],"confidence":60}
 - title کوتاه و قابل تشخیص (حداکثر ~۸ کلمه)؛ اگر کاربر خودش عنوان گفته همان را به‌کار ببر.
 - همه‌ی متن‌ها فارسی، مشخص و عملی؛ فقط چیزهایی که از جمله‌ی کاربر قابل استنباط است را بنویس، نه حدس‌های نمایشی.
-- features/revenuePaths/competitors: فقط اگر از جمله‌ی کاربر معلوم بود پر کن؛ وگرنه آرایهٔ خالی بده و همان فیلد را در unknowns بگذار. در competitors نام برند جعلی ممنوع است — جایگزین فعلی را بنویس و url را خالی بگذار.
-- unknowns: فیلدهایی که از جمله معلوم نشدند؛ فقط می‌توانی از این‌ها را بگذاری: "problem","targetCustomer","revenueModel","capital","risk","difficulty","features","competitors","revenuePaths".
+- features/revenuePaths/competitors/strengths/weaknesses/productionSteps/advertisingChannels/acquisitionChannels: فقط اگر از جمله‌ی کاربر معلوم بود پر کن؛ وگرنه آرایهٔ خالی بده و همان فیلد را در unknowns بگذار. در competitors نام برند جعلی ممنوع است — جایگزین فعلی را بنویس و url را خالی بگذار. در weaknesses هر عیب باید با راهِ رفعش (fix) ثبت شود.
+- unknowns: فیلدهایی که از جمله معلوم نشدند؛ فقط می‌توانی از این‌ها را بگذاری: "problem","targetCustomer","revenueModel","capital","risk","difficulty","features","competitors","revenuePaths","strengths","weaknesses","production","advertising","acquisition".
 - questions: حداکثر ۲ پرسش کوتاه فارسی — فقط پرسش‌هایی که جوابشان تحلیل را عوض می‌کند (مثلاً مدل درآمد مشخص نیست). اگر همه‌چیز روشن است، آرایه خالی باشد.
 - confidence: عدد ۰ تا ۱۰۰ برای اطمینان خودت از استخراج.
 - category باید دقیقاً یکی از این‌ها باشد: ${IDEA_CATEGORIES.join("، ")}.

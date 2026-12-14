@@ -60,6 +60,12 @@ export const PATCH = withApi<{ id: string }>(
       ...(body.revenuePaths !== undefined ? { revenuePaths: JSON.stringify(body.revenuePaths) } : {}),
       ...(body.features !== undefined ? { features: JSON.stringify(body.features) } : {}),
       ...(body.competitors !== undefined ? { competitors: JSON.stringify(body.competitors) } : {}),
+      // Wave 67 — the comprehensive registration profile.
+      ...(body.strengths !== undefined ? { strengths: JSON.stringify(body.strengths) } : {}),
+      ...(body.weaknesses !== undefined ? { weaknesses: JSON.stringify(body.weaknesses) } : {}),
+      ...(body.productionSteps !== undefined ? { productionSteps: JSON.stringify(body.productionSteps) } : {}),
+      ...(body.advertisingChannels !== undefined ? { advertisingChannels: JSON.stringify(body.advertisingChannels) } : {}),
+      ...(body.acquisitionChannels !== undefined ? { acquisitionChannels: JSON.stringify(body.acquisitionChannels) } : {}),
       ...(body.status !== undefined ? { status: body.status } : {}),
       ...(hasProvenanceIntent ? { fieldSources: serializeFieldSources(ledger) } : {}),
     },

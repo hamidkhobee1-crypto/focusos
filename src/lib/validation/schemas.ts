@@ -44,6 +44,34 @@ export const ideaCompetitorSchema = z.object({
   cons: z.string().trim().max(600).default(""),
 });
 
+// Wave 67 — the registration profile goes comprehensive: idea-level
+// strengths/weaknesses (each drawback carries its own fix path —
+// «در ایدهٔ جدید تقویت گردد»), the probable production-entry structure and
+// the probable advertising / customer-acquisition ways. Same honesty shape:
+// one small claim per row, arrays capped at 8, empty = honestly empty.
+export const ideaStrengthSchema = z.object({
+  point: z.string().trim().min(1, "مزیت الزامی است").max(120),
+  why: z.string().trim().max(600).default(""),
+});
+export const ideaWeaknessSchema = z.object({
+  point: z.string().trim().min(1, "عیب الزامی است").max(120),
+  fix: z.string().trim().max(600).default(""),
+});
+export const ideaProductionStepSchema = z.object({
+  stage: z.string().trim().min(1, "مرحلهٔ تولید الزامی است").max(120),
+  detail: z.string().trim().max(600).default(""),
+});
+export const ideaAdvertisingChannelSchema = z.object({
+  channel: z.string().trim().min(1, "کانال تبلیغ الزامی است").max(120),
+  tactic: z.string().trim().max(600).default(""),
+  notes: z.string().trim().max(600).default(""),
+});
+export const ideaAcquisitionChannelSchema = z.object({
+  channel: z.string().trim().min(1, "راه مشتری‌گیری الزامی است").max(120),
+  approach: z.string().trim().max(600).default(""),
+  notes: z.string().trim().max(600).default(""),
+});
+
 // ---------- auth ----------
 export const registerSchema = z.object({
   name: z.string().trim().min(1, "نام الزامی است").max(80),
@@ -85,6 +113,12 @@ export const ideaCreateSchema = z.object({
   revenuePaths: z.array(revenuePathSchema).max(8).default([]),
   features: z.array(ideaFeatureSchema).max(8).default([]),
   competitors: z.array(ideaCompetitorSchema).max(8).default([]),
+  // Wave 67 — the comprehensive profile arrays (see the schemas above).
+  strengths: z.array(ideaStrengthSchema).max(8).default([]),
+  weaknesses: z.array(ideaWeaknessSchema).max(8).default([]),
+  productionSteps: z.array(ideaProductionStepSchema).max(8).default([]),
+  advertisingChannels: z.array(ideaAdvertisingChannelSchema).max(8).default([]),
+  acquisitionChannels: z.array(ideaAcquisitionChannelSchema).max(8).default([]),
   // Provenance — AI extraction ≠ user confirmation. Fields listed here were
   // shown to the user and explicitly confirmed/edited after AI extraction.
   confirmedFields: z.array(z.string().trim().max(40)).max(30).default([]),

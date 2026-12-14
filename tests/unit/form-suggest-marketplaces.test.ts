@@ -16,11 +16,41 @@ import {
 } from "@/modules/opportunities/marketplaces";
 
 describe("formSuggestSchemas", () => {
-  it("has a schema for every kind (7 forms)", () => {
-    expect(FORM_SUGGEST_KINDS).toHaveLength(7);
+  it("has a schema for every kind (8 forms — wave 67 added the opportunity form)", () => {
+    expect(FORM_SUGGEST_KINDS).toHaveLength(8);
+    expect(FORM_SUGGEST_KINDS).toContain("opportunity");
     for (const kind of FORM_SUGGEST_KINDS) {
       expect(FORM_SUGGEST_SCHEMAS[kind]).toBeDefined();
     }
+  });
+
+  it("opportunity (wave 67): caps pros/cons and clamps field lengths", () => {
+    const schema = FORM_SUGGEST_SCHEMAS.opportunity!;
+    const base = {
+      title: "فروش عمده به بوتیک‌های تهران",
+      description: "کانال توزیع دوم برای رسیدن به مشتری حضوری",
+      pros: ["پرداخت نقدی", "حجم بالاتر"],
+      cons: ["حاشیهٔ سود کمتر"],
+      suggestedAction: "تماس با ۵ بوتیک تا پایان هفته",
+      notes: "",
+    };
+    expect(schema.safeParse(base).success).toBe(true);
+    expect(schema.safeParse({ ...base, pros: ["x".repeat(121)] }).success).toBe(false);
+    expect(
+      schema.safeParse({
+        ...base,
+        pros: Array.from({ length: 6 }, (_, i) => `مزیت ${i}`),
+      }).success
+    ).toBe(false);
+    expect(schema.safeParse({ ...base, title: "" }).success).toBe(false);
+    // Prompt contract: the guide never asks the model to invent market data.
+    const msgs = buildFormSuggestMessages("opportunity", {
+      projectTitle: "پروژهٔ واقعی",
+      ideaTitle: "ایدهٔ واقعی",
+    });
+    expect(msgs[0].content).toContain("فرصت جدید");
+    expect(msgs[0].content).toContain("فقط به داده‌های واقعی ارائه‌شده تکیه کن");
+    expect(msgs[1].content).toContain("پروژه: پروژهٔ واقعی");
   });
 
   it("task: rejects out-of-range minutes and priority", () => {

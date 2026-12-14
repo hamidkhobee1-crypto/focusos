@@ -1,6 +1,6 @@
 // POST /api/ai/form-suggest — «دریافت هوشمند» for every creation form
 // (decision #40): وظیفهٔ جدید، ریسک جدید، مدرک جدید، تصمیم جدید، تعریف
-// آزمایش، استراتژی خروج و بازنگری هفتگی.
+// آزمایش، استراتژی خروج، بازنگری هفتگی و ثبت فرصت جدید (wave 67).
 //
 // The route resolves REAL context server-side (the selected project, its
 // linked idea, and for the weekly review the week's real numbers), runs the

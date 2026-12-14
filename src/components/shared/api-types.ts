@@ -95,6 +95,12 @@ export interface Idea {
   revenuePaths: string | Array<{ model: string; pricing: string; notes: string }>;
   features: string | Array<{ title: string; detail: string }>;
   competitors: string | Array<{ name: string; url: string; capabilities: string; pros: string; cons: string }>;
+  // Wave 67 — the comprehensive registration profile (JSON arrays).
+  strengths: string | Array<{ point: string; why: string }>;
+  weaknesses: string | Array<{ point: string; fix: string }>;
+  productionSteps: string | Array<{ stage: string; detail: string }>;
+  advertisingChannels: string | Array<{ channel: string; tactic: string; notes: string }>;
+  acquisitionChannels: string | Array<{ channel: string; approach: string; notes: string }>;
   category: string;
   tags: string | string[];
   status: "BACKLOG" | "ARCHIVED";
@@ -116,6 +122,13 @@ export type IdeaCompetitorEntry = {
   pros: string;
   cons: string;
 };
+
+// Wave 67 — the comprehensive registration profile entry types.
+export type IdeaStrengthEntry = { point: string; why: string };
+export type IdeaWeaknessEntry = { point: string; fix: string };
+export type IdeaProductionStepEntry = { stage: string; detail: string };
+export type IdeaAdvertisingChannelEntry = { channel: string; tactic: string; notes: string };
+export type IdeaAcquisitionChannelEntry = { channel: string; approach: string; notes: string };
 
 export type IdeaBucket =
   | "EXECUTE_FIRST"
@@ -256,10 +269,38 @@ export interface IdeaDeepCompetitorView {
   pros: string;
   cons: string;
 }
+// Wave 67 — the comprehensive registration profile views.
+export interface IdeaDeepStrengthView {
+  point: string;
+  why: string;
+}
+export interface IdeaDeepWeaknessView {
+  point: string;
+  fix: string;
+}
+export interface IdeaDeepProductionStepView {
+  stage: string;
+  detail: string;
+}
+export interface IdeaDeepAdvertisingChannelView {
+  channel: string;
+  tactic: string;
+  notes: string;
+}
+export interface IdeaDeepAcquisitionChannelView {
+  channel: string;
+  approach: string;
+  notes: string;
+}
 export interface IdeaDeepProfileArrays {
   revenuePaths: IdeaDeepRevenuePathView[];
   features: IdeaDeepFeatureView[];
   competitors: IdeaDeepCompetitorView[];
+  strengths: IdeaDeepStrengthView[];
+  weaknesses: IdeaDeepWeaknessView[];
+  productionSteps: IdeaDeepProductionStepView[];
+  advertisingChannels: IdeaDeepAdvertisingChannelView[];
+  acquisitionChannels: IdeaDeepAcquisitionChannelView[];
 }
 
 export interface IdeaCompareItem {

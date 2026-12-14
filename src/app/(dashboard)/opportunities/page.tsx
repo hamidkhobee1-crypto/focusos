@@ -29,6 +29,7 @@ import { ConfirmDialog } from "@/components/shared/confirm-dialog";
 import { EmptyState } from "@/components/shared/empty-state";
 import { PageHeader } from "@/components/shared/page-header";
 import { VoiceGuide } from "@/components/shared/voice-guide";
+import { SmartFillButton } from "@/components/shared/smart-fill-button";
 import { Pager, type PagerInfo } from "@/components/shared/pager";
 import { api } from "@/components/shared/api-client";
 import { formatDateTimeFa, formatFa } from "@/components/shared/format";
@@ -1243,6 +1244,38 @@ export default function OpportunitiesPage() {
             </DialogDescription>
           </DialogHeader>
           <form onSubmit={save} className="space-y-4">
+            {/* Wave #67 — the shared «دریافت هوشمند» (decision #40) reaches the
+                opportunity form: a REAL-context draft (the user's own project
+                + idea), fully editable, never auto-saved. An empty AI field
+                never wipes what the user already typed. */}
+            <SmartFillButton
+              kind="opportunity"
+              formHint={form.title}
+              onApply={(fields) =>
+                setForm((p) => {
+                  const asList = (v: unknown): string[] =>
+                    Array.isArray(v)
+                      ? v.filter((x): x is string => typeof x === "string" && x.trim() !== "")
+                      : [];
+                  const pros = asList(fields.pros);
+                  const cons = asList(fields.cons);
+                  const str = (v: unknown): string => (typeof v === "string" && v.trim() ? v : "");
+                  return {
+                    ...p,
+                    title: str(fields.title) || p.title,
+                    description: str(fields.description) || p.description,
+                    prosInput: pros.length > 0 ? pros.join("، ") : p.prosInput,
+                    consInput: cons.length > 0 ? cons.join("، ") : p.consInput,
+                    suggestedAction: str(fields.suggestedAction) || p.suggestedAction,
+                    notes: str(fields.notes) || p.notes,
+                    // The AI draft keeps its honest provenance: when saving a
+                    // fresh draft the source type is AI + credibility UNKNOWN
+                    // until the user verifies it themselves.
+                    sourceType: p.sourceType === "MANUAL" ? "AI" : p.sourceType,
+                  };
+                })
+              }
+            />
             <div className="space-y-2">
               <Label htmlFor="opp-title">عنوان</Label>
               <Input

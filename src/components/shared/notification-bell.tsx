@@ -12,6 +12,11 @@
  *   to its in-app link; «علامت‌گذاری همه» bulk-reads; per-row delete works.
  * - Voice contract: action feedback goes through the app toast wrapper
  *   (announced), not raw sonner.
+ * - Wave 67 (owner request — mobile professionalism): on phones the panel is
+ *   a full-width bottom SHEET (near-viewport-width, larger rows, 44px+ touch
+ *   targets, safe-area padding) instead of a cramped 320px popover that
+ *   clipped at the screen edge; desktop keeps the anchored popover. One
+ *   <NotificationList> serves both presentations.
  */
 
 import * as React from "react";
@@ -20,6 +25,7 @@ import {
   AlarmClock,
   Bell,
   CalendarClock,
+  CheckCheck,
   Gauge,
   GitMerge,
   Radar,
@@ -32,8 +38,17 @@ import {
   PopoverContent,
   PopoverTrigger,
 } from "@/components/ui/popover";
+import {
+  Sheet,
+  SheetContent,
+  SheetDescription,
+  SheetHeader,
+  SheetTitle,
+  SheetTrigger,
+} from "@/components/ui/sheet";
 import { api } from "@/components/shared/api-client";
 import { toast } from "@/lib/toast";
+import { useIsMobile } from "@/hooks/use-mobile";
 import type { NotificationDto, NotificationsPageDto } from "@/components/shared/api-types";
 import { cn } from "@/lib/utils";
 import { useSettings } from "./settings-context";
@@ -66,14 +81,43 @@ function relativeTimeFa(iso: string, now: number): string {
   return new Date(iso).toLocaleDateString("fa-IR");
 }
 
+/**
+ * The shared bell trigger — identical markup on both presentations so the
+ * mobile/desktop switch never remounts a different-looking button.
+ */
+function BellTrigger({ unread, onOpen }: { unread: number; onOpen: () => void }) {
+  return (
+    <Button
+      variant="ghost"
+      size="icon"
+      className="relative"
+      aria-label={unread > 0 ? `نوتیفیکیشن‌ها — ${unread} خوانده‌نشده` : "نوتیفیکیشن‌ها"}
+      onClick={onOpen}
+    >
+      <Bell className="size-5" aria-hidden="true" />
+      {unread > 0 ? (
+        <span
+          aria-hidden="true"
+          className="absolute -top-0.5 right-0 flex h-4 min-w-4 items-center justify-center rounded-full bg-destructive px-1 text-[10px] font-bold leading-none text-destructive-foreground"
+        >
+          {unread > 99 ? "۹۹+" : unread.toLocaleString("fa-IR")}
+        </span>
+      ) : null}
+    </Button>
+  );
+}
+
 export function NotificationBell() {
   const router = useRouter();
   const { user } = useSettings();
+  const isMobile = useIsMobile();
   const [items, setItems] = React.useState<NotificationDto[]>([]);
   const [unread, setUnread] = React.useState(0);
   const [open, setOpen] = React.useState(false);
   const [busy, setBusy] = React.useState(false);
   const [now, setNow] = React.useState(() => Date.now());
+  // Wave 67 — phones read notifications in a bottom sheet, desktops in the
+  // anchored popover. `useIsMobile` is SSR-safe (undefined → desktop).
 
   const load = React.useCallback(async () => {
     try {
@@ -156,31 +200,70 @@ export function NotificationBell() {
     }
   };
 
+  const openPanel = () => {
+    setNow(Date.now());
+    void load();
+  };
+
+  // Wave 67 — one bell, two presentations: the bottom sheet on phones
+  // (full-width, 44px+ rows, safe-area aware) and the anchored popover on
+  // desktop. The shared BellTrigger keeps the header button identical.
+  if (isMobile) {
+    return (
+      <Sheet open={open} onOpenChange={setOpen}>
+        <SheetTrigger asChild>
+          <BellTrigger unread={unread} onOpen={openPanel} />
+        </SheetTrigger>
+        <SheetContent
+          side="bottom"
+          className="flex h-[85svh] flex-col gap-0 rounded-t-2xl p-0"
+          style={{ paddingBottom: "env(safe-area-inset-bottom)" }}
+        >
+          {/* Drag handle — the professional bottom-sheet affordance. */}
+          <div className="mx-auto mt-2.5 h-1 w-10 shrink-0 rounded-full bg-foreground/20" aria-hidden="true" />
+          <SheetHeader className="border-b px-4 pb-3 pt-2">
+            <SheetTitle className="flex items-center justify-between gap-2 text-base">
+              <span>
+                نوتیفیکیشن‌ها
+                {unread > 0 ? (
+                  <span className="ms-2 inline-flex h-5 min-w-5 items-center justify-center rounded-full bg-destructive px-1.5 text-[11px] font-bold leading-none text-destructive-foreground">
+                    {unread.toLocaleString("fa-IR")}
+                  </span>
+                ) : null}
+              </span>
+              <Button
+                variant="outline"
+                size="sm"
+                className="h-9 gap-1.5 text-xs"
+                disabled={busy || unread === 0}
+                onClick={() => void markAll()}
+              >
+                <CheckCheck className="size-4" aria-hidden="true" />
+                خواندن همه
+              </Button>
+            </SheetTitle>
+            <SheetDescription className="sr-only">
+              فهرست نوتیفیکیشن‌های شما — برای رفتن به بخش مربوط، روی هر مورد بزنید.
+            </SheetDescription>
+          </SheetHeader>
+          <NotificationList
+            items={items}
+            now={now}
+            onRowClick={(n) => {
+              void markRead(n, true);
+              setOpen(false);
+            }}
+            onDelete={(n) => void removeOne(n)}
+          />
+        </SheetContent>
+      </Sheet>
+    );
+  }
+
   return (
     <Popover open={open} onOpenChange={setOpen}>
       <PopoverTrigger asChild>
-        <Button
-          variant="ghost"
-          size="icon"
-          className="relative"
-          aria-label={
-            unread > 0 ? `نوتیفیکیشن‌ها — ${unread} خوانده‌نشده` : "نوتیفیکیشن‌ها"
-          }
-          onClick={() => {
-            setNow(Date.now());
-            void load();
-          }}
-        >
-          <Bell className="size-5" aria-hidden="true" />
-          {unread > 0 ? (
-            <span
-              aria-hidden="true"
-              className="absolute -top-0.5 right-0 flex h-4 min-w-4 items-center justify-center rounded-full bg-destructive px-1 text-[10px] font-bold leading-none text-destructive-foreground"
-            >
-              {unread > 99 ? "۹۹+" : unread.toLocaleString("fa-IR")}
-            </span>
-          ) : null}
-        </Button>
+        <BellTrigger unread={unread} onOpen={openPanel} />
       </PopoverTrigger>
       <PopoverContent align="end" className="w-80 p-0 sm:w-96">
         <div className="flex items-center justify-between border-b px-4 py-3">
@@ -188,79 +271,131 @@ export function NotificationBell() {
           <Button
             variant="ghost"
             size="sm"
-            className="h-8 text-xs"
+            className="h-8 gap-1 text-xs"
             disabled={busy || unread === 0}
             onClick={() => void markAll()}
           >
-            علامت‌گذاری همه به‌عنوان خوانده‌شده
+            <CheckCheck className="size-3.5" aria-hidden="true" />
+            علامت‌گذاری همه
           </Button>
         </div>
-        <div className="max-h-80 overflow-y-auto" role="list" aria-label="فهرست نوتیفیکیشن‌ها">
-          {items.length === 0 ? (
-            <div className="flex flex-col items-center gap-2 px-4 py-10 text-center">
-              <Bell className="size-8 text-muted-foreground/50" aria-hidden="true" />
-              <p className="text-sm text-muted-foreground">فعلاً خبری نیست.</p>
-              <p className="text-xs text-muted-foreground/70">
-                رویدادهای مهم — ادغام ایده، ثبت امتیاز و ثبت فرصت — اینجا اطلاع داده می‌شوند.
-              </p>
-            </div>
-          ) : (
-            items.map((n) => {
-              const meta = TYPE_META[n.type] ?? TYPE_META.SYSTEM;
-              const Icon = meta.icon;
-              return (
-                <div
-                  key={n.id}
-                  role="listitem"
-                  className={cn(
-                    "group relative flex cursor-pointer gap-3 border-b px-4 py-3 transition-colors last:border-b-0 hover:bg-accent/50",
-                    !n.readAt && "bg-primary/5"
-                  )}
-                  onClick={() => void markRead(n, true)}
-                >
-                  <Icon
-                    className={cn("mt-0.5 size-4 shrink-0", meta.tone)}
-                    aria-hidden="true"
-                  />
-                  <div className="min-w-0 flex-1">
-                    <div className="flex items-center gap-2">
-                      <p
-                        className={cn(
-                          "truncate text-sm",
-                          !n.readAt ? "font-semibold" : "font-medium text-foreground/80"
-                        )}
-                      >
-                        {n.title}
-                      </p>
-                      {!n.readAt ? (
-                        <span
-                          aria-label="خوانده‌نشده"
-                          className="size-2 shrink-0 rounded-full bg-destructive"
-                        />
-                      ) : null}
-                    </div>
-                    <p className="mt-0.5 line-clamp-2 text-xs text-muted-foreground">{n.body}</p>
-                    <p className="mt-1 text-[10px] text-muted-foreground/70">
-                      {relativeTimeFa(n.createdAt, now)}
-                    </p>
-                  </div>
-                  <button
-                    type="button"
-                    aria-label="حذف این نوتیفیکیشن"
-                    className="absolute left-2 top-2 rounded-md p-1 text-muted-foreground/0 transition-colors hover:bg-destructive/10 hover:text-destructive group-hover:text-muted-foreground/60"
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      void removeOne(n);
-                    }}
-                  >
-                    <Trash2 className="size-3.5" aria-hidden="true" />
-                  </button>
-                </div>
-              );
-            })
-          )}
-        </div>
+        <NotificationList
+          items={items}
+          now={now}
+          onRowClick={(n) => void markRead(n, true)}
+          onDelete={(n) => void removeOne(n)}
+          compact
+        />
       </PopoverContent>
     </Popover>
+  );
+}
+
+/**
+ * The shared notification rows — one list, two presentations. `compact` is
+ * the desktop popover density; the mobile sheet uses taller rows, a larger
+ * unread dot, no truncate on the title (long Persian titles wrap instead of
+ * losing their tail) and a visible 40px delete target.
+ */
+function NotificationList({
+  items,
+  now,
+  onRowClick,
+  onDelete,
+  compact,
+}: {
+  items: NotificationDto[];
+  now: number;
+  onRowClick: (n: NotificationDto) => void;
+  onDelete: (n: NotificationDto) => void;
+  compact?: boolean;
+}) {
+  return (
+    <div
+      className={compact ? "max-h-80 overflow-y-auto" : "min-h-0 flex-1 overflow-y-auto"}
+      role="list"
+      aria-label="فهرست نوتیفیکیشن‌ها"
+    >
+      {items.length === 0 ? (
+        <div className="flex flex-col items-center gap-2 px-4 py-10 text-center">
+          <Bell className="size-8 text-muted-foreground/50" aria-hidden="true" />
+          <p className="text-sm text-muted-foreground">فعلاً خبری نیست.</p>
+          <p className="text-xs text-muted-foreground/70">
+            رویدادهای مهم — ادغام ایده، ثبت امتیاز و ثبت فرصت — اینجا اطلاع داده می‌شوند.
+          </p>
+        </div>
+      ) : (
+        items.map((n) => {
+          const meta = TYPE_META[n.type] ?? TYPE_META.SYSTEM;
+          const Icon = meta.icon;
+          return (
+            <div
+              key={n.id}
+              role="listitem"
+              className={cn(
+                "group relative flex cursor-pointer gap-3 border-b transition-colors last:border-b-0 hover:bg-accent/50",
+                compact ? "px-4 py-3" : "min-h-[4.25rem] px-5 py-4",
+                !n.readAt && "bg-primary/5"
+              )}
+              onClick={() => onRowClick(n)}
+            >
+              <span
+                aria-hidden="true"
+                className={cn(
+                  "grid shrink-0 place-items-center rounded-lg bg-foreground/[0.04]",
+                  compact ? "size-8" : "size-9"
+                )}
+              >
+                <Icon className={cn("size-4", meta.tone)} aria-hidden="true" />
+              </span>
+              <div className="min-w-0 flex-1">
+                <div className="flex items-start gap-2">
+                  <p
+                    className={cn(
+                      !compact ? "leading-6" : "truncate",
+                      "text-sm",
+                      !n.readAt ? "font-semibold" : "font-medium text-foreground/80"
+                    )}
+                  >
+                    {n.title}
+                  </p>
+                  {!n.readAt ? (
+                    <span
+                      aria-label="خوانده‌نشده"
+                      className={cn(
+                        "mt-1.5 shrink-0 rounded-full bg-destructive",
+                        compact ? "size-2" : "size-2.5"
+                      )}
+                    />
+                  ) : null}
+                </div>
+                <p className="mt-0.5 line-clamp-2 text-xs leading-5 text-muted-foreground">
+                  {n.body}
+                </p>
+                <p className="mt-1 text-[10px] text-muted-foreground/70">
+                  {relativeTimeFa(n.createdAt, now)}
+                </p>
+              </div>
+              <button
+                type="button"
+                aria-label="حذف این نوتیفیکیشن"
+                className={cn(
+                  "grid shrink-0 place-items-center self-center rounded-lg text-muted-foreground/50 transition-colors hover:bg-destructive/10 hover:text-destructive",
+                  compact
+                    ? "absolute left-2 top-2 size-7 text-muted-foreground/0 group-hover:text-muted-foreground/60"
+                    : "size-10"
+                )}
+                onClick={(e) => {
+                  e.stopPropagation();
+                  onDelete(n);
+                }}
+              >
+                <Trash2 className={compact ? "size-3.5" : "size-4"} aria-hidden="true" />
+              </button>
+            </div>
+          );
+        })
+      )}
+    </div>
   );
 }

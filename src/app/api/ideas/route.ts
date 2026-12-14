@@ -147,6 +147,12 @@ export const POST = withApi(
       revenuePaths: JSON.stringify(body.revenuePaths),
       features: JSON.stringify(body.features),
       competitors: JSON.stringify(body.competitors),
+      // Wave 67 — the comprehensive registration profile.
+      strengths: JSON.stringify(body.strengths),
+      weaknesses: JSON.stringify(body.weaknesses),
+      productionSteps: JSON.stringify(body.productionSteps),
+      advertisingChannels: JSON.stringify(body.advertisingChannels),
+      acquisitionChannels: JSON.stringify(body.acquisitionChannels),
       intakeSource: body.intakeSource,
       fieldSources: serializeFieldSources(ledger),
       ...(body.intakeSource === "AI_INTAKE" ? { intakeConfirmedAt: new Date() } : {}),

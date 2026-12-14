@@ -3,7 +3,7 @@
 /**
  * SmartFillButton (decision #40) — the shared «دریافت هوشمند» control that
  * lives INSIDE creation forms: وظیفهٔ جدید، ریسک جدید، مدرک جدید، تصمیم جدید،
- * تعریف آزمایش، استراتژی خروج و بازنگری هفتگی.
+ * تعریف آزمایش، استراتژی خروج، بازنگری هفتگی و ثبت فرصت جدید (wave 67).
  *
  * One POST /api/ai/form-suggest call resolves REAL context server-side
  * (selected project + its idea + week's numbers) and returns an editable
@@ -24,7 +24,8 @@ type FormKind =
   | "decision"
   | "experiment"
   | "exit-strategy"
-  | "weekly-review";
+  | "weekly-review"
+  | "opportunity";
 
 interface SmartFillButtonProps {
   kind: FormKind;
