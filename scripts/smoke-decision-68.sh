@@ -178,9 +178,10 @@ PYEOF
   fi
 
   # D — bundle truth (decision #21: client-rendered pages → chunk truth)
+  # Fetch WITH the probe cookie: unauthenticated requests 307 to /login.
   local C1 C2
-  C1=$(curl -s --max-time 25 "$BASE/focus" | rg -o '/_next/static/chunks/[^"]+\.js' | sort -u | head -30)
-  C2=$(curl -s --max-time 25 "$BASE/settings" | rg -o '/_next/static/chunks/[^"]+\.js' | sort -u | head -30)
+  C1=$(curl -s -b "$COOKIE" --max-time 25 "$BASE/focus" | rg -o '/_next/static/chunks/[^"]+\.js' | sort -u | head -30)
+  C2=$(curl -s -b "$COOKIE" --max-time 25 "$BASE/settings" | rg -o '/_next/static/chunks/[^"]+\.js' | sort -u | head -30)
   local FOCUS_JS="/tmp/s68-focus-chunks-$TAG.txt"
   local SET_JS="/tmp/s68-set-chunks-$TAG.txt"
   : > "$FOCUS_JS"; : > "$SET_JS"
