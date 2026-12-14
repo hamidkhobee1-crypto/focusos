@@ -40,6 +40,7 @@ import { SmartFillButton } from "@/components/shared/smart-fill-button";
 import { VoiceGuide } from "@/components/shared/voice-guide";
 import { Pager, type PagerInfo } from "@/components/shared/pager";
 import { api } from "@/components/shared/api-client";
+import { JalaliDateInput } from "@/components/shared/jalali-date-input";
 import { formatDateFa } from "@/components/shared/format";
 import type { Decision, ProjectsListResponse } from "@/components/shared/api-types";
 
@@ -396,11 +397,13 @@ export default function DecisionsPage() {
               </div>
               <div className="space-y-2">
                 <Label htmlFor="dec-eval">تاریخ ارزیابی (اختیاری)</Label>
-                <Input
+                {/* Decision #64 — the user enters dates in the Jalali calendar. */}
+                <JalaliDateInput
                   id="dec-eval"
-                  type="date"
+                  mode="day"
+                  ariaLabel="تاریخ ارزیابی"
                   value={form.evaluateAt}
-                  onChange={(e) => setForm((f) => ({ ...f, evaluateAt: e.target.value }))}
+                  onChange={(v) => setForm((f) => ({ ...f, evaluateAt: v }))}
                 />
               </div>
             </div>

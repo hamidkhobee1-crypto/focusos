@@ -13,6 +13,7 @@ import {
   type Suggestion,
   type SuggestionTask,
 } from "@/modules/execution/daily-suggest";
+import { buildActionResources, type ActionResource } from "@/modules/execution/action-resources";
 import { writeAudit } from "@/lib/audit";
 
 async function getUserTz(userId: string): Promise<{ tz: string; capacity: number }> {
@@ -21,6 +22,47 @@ async function getUserTz(userId: string): Promise<{ tz: string; capacity: number
     tz: settings?.timezone ?? "Asia/Tehran",
     capacity: settings?.dailyCapacityMinutes ?? 180,
   };
+}
+
+/**
+ * Decision #64 — every serialized plan item carries the honest «why» reasons
+ * (persisted at generation) plus the read-time «راه انجام» approach and
+ * possible-resource links. Pure mapping; the DB shape is unchanged.
+ */
+type PlanItemRow = {
+  title: string;
+  reasonsJson: string;
+};
+
+interface PlanItemEnrichment {
+  reasons: string[];
+  approach: string[];
+  resources: ActionResource[];
+}
+
+function parseReasons(reasonsJson: string): string[] {
+  try {
+    const parsed: unknown = JSON.parse(reasonsJson);
+    return Array.isArray(parsed) ? parsed.filter((r): r is string => typeof r === "string") : [];
+  } catch {
+    return [];
+  }
+}
+
+function enrichItem<T extends PlanItemRow>(item: T): T & PlanItemEnrichment {
+  const r = buildActionResources({ title: item.title });
+  return {
+    ...item,
+    reasons: parseReasons(item.reasonsJson),
+    approach: r.approach,
+    resources: r.resources,
+  };
+}
+
+function enrichPlan<T extends { items: PlanItemRow[] }>(
+  plan: T
+): Omit<T, "items"> & { items: Array<T["items"][number] & PlanItemEnrichment> } {
+  return { ...plan, items: plan.items.map(enrichItem) };
 }
 
 async function ensurePlan(userId: string, tz: string, capacity: number, day: string) {
@@ -71,7 +113,7 @@ export async function getPlanForDay(userId: string, day?: string) {
   const { tz, capacity } = await getUserTz(userId);
   const target = day ?? dayStringInTz(new Date(), tz);
   const plan = await ensurePlan(userId, tz, capacity, target);
-  return plan;
+  return enrichPlan(plan);
 }
 
 export async function generatePlan(
@@ -83,7 +125,7 @@ export async function generatePlan(
   const target = opts.date ?? dayStringInTz(new Date(), tz);
   const plan = await ensurePlan(userId, tz, capacity, target);
   if (plan.isRestDay) {
-    return { plan, restDay: true as const, suggestions: [] as Suggestion[] };
+    return { plan: enrichPlan(plan), restDay: true as const, suggestions: [] as Suggestion[] };
   }
   const { result } = await openTaskSuggestions(userId, tz, capacity);
   if (opts.replacePending) {
@@ -101,6 +143,8 @@ export async function generatePlan(
         plannedMinutes: s.plannedMinutes,
         order: order++,
         suggestionScore: s.score,
+        // Decision #64 — the engine's honest reasons travel WITH the item.
+        reasonsJson: JSON.stringify(s.reasons ?? []),
         source: "SYSTEM",
       },
     });
@@ -117,7 +161,7 @@ export async function generatePlan(
     where: { userId_date: { userId, date: target } },
     include: { items: { orderBy: { order: "asc" } } },
   });
-  return { plan: updated, restDay: false as const, suggestions: result.suggestions };
+  return { plan: enrichPlan(updated), restDay: false as const, suggestions: result.suggestions };
 }
 
 export async function addManualItem(
@@ -141,7 +185,7 @@ export async function addManualItem(
       source: "USER",
     },
   });
-  return item;
+  return enrichItem(item);
 }
 
 export async function updatePlanItem(
@@ -161,7 +205,7 @@ export async function updatePlanItem(
       ...(patch.plannedMinutes !== undefined ? { plannedMinutes: patch.plannedMinutes } : {}),
     },
   });
-  return updated;
+  return enrichItem(updated);
 }
 
 export async function moveItemToTomorrow(userId: string, itemId: string, reason: string) {
@@ -203,7 +247,7 @@ export async function moveItemToTomorrow(userId: string, itemId: string, reason:
     entityId: itemId,
     meta: { to: nextDay, reason: reason.trim() },
   });
-  return created;
+  return enrichItem(created);
 }
 
 export async function setRestDay(userId: string, isRestDay: boolean, date?: string) {
@@ -218,7 +262,7 @@ export async function setRestDay(userId: string, isRestDay: boolean, date?: stri
     data: { isRestDay },
     include: { items: { orderBy: { order: "asc" } } },
   });
-  return updated;
+  return enrichPlan(updated);
 }
 
 export async function setReflection(userId: string, reflection: string, date?: string) {
@@ -229,7 +273,7 @@ export async function setReflection(userId: string, reflection: string, date?: s
     where: { id: plan.id },
     data: { reflection },
     include: { items: { orderBy: { order: "asc" } } },
-  });
+  }).then(enrichPlan);
 }
 
 export { startOfDayInTz };

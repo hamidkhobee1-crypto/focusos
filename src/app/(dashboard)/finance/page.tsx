@@ -48,6 +48,7 @@ import { VoiceGuide } from "@/components/shared/voice-guide";
 import { Pager, type PagerInfo } from "@/components/shared/pager";
 import { StatCard } from "@/components/shared/stat-card";
 import { api } from "@/components/shared/api-client";
+import { JalaliDateInput } from "@/components/shared/jalali-date-input";
 import { currencyLabel, formatDateTimeFa, formatFa } from "@/components/shared/format";
 import type {
   FinanceListResponse,
@@ -509,11 +510,13 @@ export default function FinancePage() {
               </div>
               <div className="space-y-2">
                 <Label htmlFor="tx-date">تاریخ وقوع</Label>
-                <Input
+                {/* Decision #64 — the user enters dates in the Jalali calendar. */}
+                <JalaliDateInput
                   id="tx-date"
-                  type="date"
+                  mode="day"
+                  ariaLabel="تاریخ وقوع"
                   value={form.occurredAt}
-                  onChange={(e) => setForm((f) => ({ ...f, occurredAt: e.target.value }))}
+                  onChange={(v) => setForm((f) => ({ ...f, occurredAt: v }))}
                 />
               </div>
             </div>

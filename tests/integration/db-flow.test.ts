@@ -209,6 +209,19 @@ describe("planner", () => {
     const items = await db.dailyPlanItem.count({ where: { planId: plan.id, source: "SYSTEM" } });
     expect(items).toBeLessThanOrEqual(3);
     expect(items).toBeGreaterThanOrEqual(1);
+    // Decision #64 — the engine's reasons are persisted and every serialized
+    // item carries the honest «چرا» + approach + possible-resource links.
+    // Reasons may be honestly empty for an unremarkable task, but the TOP
+    // suggestion (CRITICAL priority here) always has at least one reason.
+    const systemItems = plan.items.filter((it) => it.source === "SYSTEM");
+    expect(systemItems.length).toBeGreaterThan(0);
+    expect(systemItems[0]!.reasons!.length).toBeGreaterThan(0);
+    for (const it of systemItems) {
+      expect(Array.isArray(it.reasons)).toBe(true);
+      expect(it.approach!.length).toBeGreaterThanOrEqual(2);
+      expect(it.resources!.length).toBeGreaterThanOrEqual(3);
+      expect(it.resources!.every((r) => r.url.startsWith("https://"))).toBe(true);
+    }
     const firstItem = (await db.dailyPlanItem.findFirst({ where: { planId: plan.id, source: "SYSTEM" } }))!;
     await expect(moveItemToTomorrow(userA.id, firstItem.id, "")).rejects.toMatchObject({
       status: 400,
@@ -216,6 +229,9 @@ describe("planner", () => {
     } as ApiError);
     const moved = await moveItemToTomorrow(userA.id, firstItem.id, "وقت کافی نبود");
     expect(moved.movedReason).toBe("وقت کافی نبود");
+    // The moved item keeps the enrichment contract too.
+    expect(Array.isArray(moved.approach)).toBe(true);
+    expect(moved.resources!.every((r) => r.url.startsWith("https://"))).toBe(true);
   });
 
   it("rest day wipes pending items", async () => {

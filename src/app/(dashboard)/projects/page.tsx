@@ -20,6 +20,7 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
+import { JalaliDateInput } from "@/components/shared/jalali-date-input";
 import { Label } from "@/components/ui/label";
 import { Progress } from "@/components/ui/progress";
 import {
@@ -385,11 +386,13 @@ export default function ProjectsPage() {
                 </div>
                 <div className="space-y-2">
                   <Label htmlFor="project-reviewdeadline">مهلت بازنگری</Label>
-                  <Input
+                  {/* Decision #64 — the user enters dates in the Jalali calendar. */}
+                  <JalaliDateInput
                     id="project-reviewdeadline"
-                    type="datetime-local"
+                    mode="local"
+                    ariaLabel="مهلت بازنگری"
                     value={form.reviewDeadline}
-                    onChange={(e) => setField("reviewDeadline", e.target.value)}
+                    onChange={(v) => setField("reviewDeadline", v)}
                   />
                 </div>
               </div>

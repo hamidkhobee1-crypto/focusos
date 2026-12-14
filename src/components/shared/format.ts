@@ -39,7 +39,7 @@ export function formatDayStringFa(date: string, tz: string): string {
   return safeFormat(`${date}T12:00:00Z`, tz, { dateStyle: "full" });
 }
 
-/** ISO string -> value for <input type="datetime-local"> (browser-local time). */
+/** ISO string -> local «YYYY-MM-DDTHH:mm» value (browser-local time). */
 export function isoToLocalInput(iso: string | null | undefined): string {
   if (!iso) return "";
   const d = new Date(iso);
@@ -48,7 +48,7 @@ export function isoToLocalInput(iso: string | null | undefined): string {
   return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
 }
 
-/** <input type="datetime-local"> value -> ISO string, or null when empty/invalid. */
+/** Local «YYYY-MM-DDTHH:mm» value -> ISO string, or null when empty/invalid. */
 export function localInputToIso(value: string): string | null {
   if (!value) return null;
   const d = new Date(value);

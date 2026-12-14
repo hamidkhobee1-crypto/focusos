@@ -1,9 +1,12 @@
 /**
- * Demo workspace (decision #43) — one call that fills a brand-new account
- * with a coherent, LIVING sample workspace, so the user learns the product
- * on real-looking data instead of seven empty pages.
+ * Demo workspace (decision #43, rewritten by decision #64) — one call that
+ * fills a brand-new account with the sample project the owner asked for:
+ * FocusOS ITSELF, «از صفر تا صد», completely filled with every detail.
  *
- * Safety contract:
+ * Owner request (#64): «خود پروژه FocusOS را از صفر تا صد به عنوان پروژهٔ
+ * نمونه قرار بده با تمام جزئیاتش، کامل پر و کامل شده.»
+ *
+ * Safety contract (unchanged, non-negotiable):
  *  - Marker-scoped: EVERY created row carries the DEMO_PREFIX in its title
  *    (or description for finance rows). «پاک‌سازی دادهٔ نمونه» deletes exactly
  *    those rows — the user's own data is never touched, by construction.
@@ -14,6 +17,11 @@
  *  - Reminder-integrated: one sample task is due within hours and one is
  *    overdue, so the deadline-reminder flow demonstrates itself on the very
  *    first bell poll.
+ *  - Honesty on deep fields: the deep profile (revenue paths / features /
+ *    competitors) is filled COMPLETELY but marked as sample data; competitor
+ *    entries carry real, live URLs where verified and stay url-empty (=
+ *    honestly unverified provenance) where generic. fieldSources is left at
+ *    its honest default — the demo never fabricates provenance tags.
  */
 
 import { ApiError } from "@/lib/api/response";
@@ -77,23 +85,77 @@ export async function seedDemoWorkspace(userId: string): Promise<DemoSeedCounts>
     );
   }
 
-  /* ── Ideas ─────────────────────────────────────────────────────────── */
+  /* ── Ideas — FocusOS itself, from zero to hundred ──────────────────── */
   const mainIdea = await db.idea.create({
     data: {
       userId,
-      title: `${DEMO_PREFIX}بازار آنلاین محصولات دست‌ساز ایرانی`,
+      title: `${DEMO_PREFIX}FocusOS — پلتفرم اعتبارسنجی هوشمند ایده‌های استارتاپی`,
       description:
-        "پلتفرمی که سازندگان دست‌ساز ایرانی را مستقیم به خریداران وصل می‌کند؛ بدون واسطه‌های پر هزینهٔ سنتی.",
-      problem: "سازندگان ماهر مشتری پیدا نمی‌کنند و خریداران به فروشگاه‌های عمومی با کالای بی‌کیفیت محدودند.",
-      targetCustomer: "سازندگان ۲۵ تا ۴۵ ساله و خریداران دنبال‌کنندهٔ هدیه و دکور متمایز",
-      revenueModel: "کمیسیون ۸٪ هر فروش + اشتراک ویترین حرفه‌ای",
-      capitalNotes: "نیازمند سرمایهٔ کم؛ شروع با MVP بدون اپ موبایل",
-      difficultyNotes: "چالش اصلی کیفیت‌پذیری سازندگان و لجستیک",
-      riskNotes: "وابستگی به درگاه پرداخت و هزینهٔ جذب اولیه",
-      category: "مارکت‌پلیس",
-      tags: JSON.stringify([DEMO_TAG, "مارکت‌پلیس", "e-commerce"]),
+        "از جملهٔ ایده تا تصمیم: ثبت ایده با دو مسیر، امتیازدهی ۸ معیاره، تحقیق بازار از وب واقعی، برنامه‌ریز روزانه و مالی شش‌بخشی — همه با قرارداد صداقت AI و دادهٔ صادقانه.",
+      problem:
+        "بنیان‌گذاران ایده را با حس غریزی یا گزارش‌های ساختگی می‌سنجند و بدون موتور اجرا و اقدام روزانه رها می‌کنند.",
+      targetCustomer: "بنیان‌گذاران فارسی‌زبان و تیم‌های کوچک در فاز صفر تا عرضهٔ محصول",
+      revenueModel: "اشتراک ماهانهٔ SaaS + لایهٔ مصرفی هوش مصنوعی",
+      capitalNotes:
+        "بدون سرمایهٔ خارجی؛ زیرساخت روی پلن‌های رایگان (Cloudflare Workers/Turso) و هزینه فقط دامنه و بازاریابی",
+      difficultyNotes: "چالش اصلی صحت خروجی AI (هالوسینیشن) و ماندگاری کاربر در ماه‌های اول",
+      riskNotes: "وابستگی به سرویس‌های بیرونی (دیتابیس/AI gateway) و رقابت با ابزارهای عمومی مدیریت پروژه",
+      category: "SaaS هوشمند",
+      tags: JSON.stringify([DEMO_TAG, "AI", "SaaS", "اعتبارسنجی ایده"]),
       researchLinks: JSON.stringify([
-        { title: "اندازهٔ بازار هدیه در ایران (نمونهٔ آموزشی)", url: "https://example.com/gift-market" },
+        { title: "مخزن عمومی FocusOS", url: "https://github.com/hamidkhobee1-crypto/focusos" },
+        { title: "نسخهٔ زندهٔ محصول", url: "https://focusos.hamid-khobee1.workers.dev" },
+      ]),
+      // Deep profile (wave 57 fields) — COMPLETELY filled, as the sample.
+      revenuePaths: JSON.stringify([
+        {
+          model: "اشتراک ماهانهٔ SaaS",
+          pricing: "سه پلن پایه/حرفه‌ای/تیمی با پرداخت ماهانه یا سالانه",
+          notes: "راه اصلی درآمد؛ سقف رشد با تعداد کاربر فعال و ماندگاری بسته می‌شود.",
+        },
+        {
+          model: "لایهٔ مصرفی هوش مصنوعی",
+          pricing: "بستهٔ اعتبار برای تحقیق بازار و مصرف AI",
+          notes: "حاشیهٔ سود باید شفاف محاسبه شود؛ هزینهٔ واقعی API پایهٔ قیمت‌گذاری است.",
+        },
+        {
+          model: "قرارداد تیمی/سازمانی",
+          pricing: "قیمت‌گذاری قراردادی برای تیم‌های چندنفره",
+          notes: "کم‌مقیاس اما اعتبارسنجی تقاضای سازمانی؛ بعد از ۱۰۰ کاربر فعال آزموده می‌شود.",
+        },
+      ]),
+      features: JSON.stringify([
+        { title: "ثبت ایده با دو مسیر", detail: "جملهٔ هوشمند + فرم کامل، با پیش‌نمایش واقعی پیش از ذخیره" },
+        { title: "پروفایل عمیق ایده", detail: "راه‌های درآمدی با قیمت‌گذاری، فهرست امکانات، رقبا با مزایا/معایب" },
+        { title: "موتور امتیازدهی ۸ معیاره", detail: "وزن‌های ثابت v2 با آستانهٔ ۷۰ — بدون عدد ساختگی" },
+        { title: "رادار فرصت و تحقیق بازار", detail: "جستجوی وب واقعی با برچسب تازگی منابع و تاریخچهٔ تحقیق" },
+        { title: "اقدام امروز با منابع احتمالی", detail: "سه اقدام مهم + «چرا» + راه انجام + پیوندهای جستجوی واقعی" },
+        { title: "جلسهٔ تمرکز و آمار اجرا", detail: "بازه‌های ۵ تا ۲۴۰ دقیقه با نمودار روند واقعی" },
+        { title: "مالی شش‌بخشی", detail: "هزینه/درآمد × واقعی/تخمینی/بالقوه با جداسازی سخت" },
+        { title: "شواهد، ریسک و تصمیمات", detail: "با provenance هفت‌برچسبی و راهنمای صوتی فارسی" },
+      ]),
+      competitors: JSON.stringify([
+        {
+          name: "ValidatorAI",
+          url: "https://validatorai.com",
+          capabilities: "تحلیل خودکار ایده با هوش مصنوعی و گزارش اولیهٔ بازار",
+          pros: "ورود ساده، بدون هزینهٔ اولیه، پاسخ سریع",
+          cons: "گزارش عمومی و یک‌باره؛ بدون موتور اجرا، برنامه‌ریز روزانه و تقویم جلالی",
+        },
+        {
+          name: "IdeasAI",
+          url: "https://www.ideasai.com",
+          capabilities: "تولید ایده با هوش مصنوعی بر پایهٔ پایگاه دادهٔ استارتاپ‌ها",
+          pros: "منبع خوب برای ایده‌پردازی و الهام",
+          cons: "تمرکز بر تولید ایده است نه اعتبارسنجی و اجرای واقعی ایده",
+        },
+        {
+          name: "ابزارهای عمومی مدیریت پروژه",
+          url: "",
+          capabilities: "برد وظیفه و یادداشت عمومی",
+          pros: "جامع و شناخته‌شده",
+          cons: "بدون موتور اعتبارسنجی، امتیازدهی و تحقیق بازار؛ چیدمان کامل دستی",
+        },
       ]),
       status: "BACKLOG",
       intakeSource: "MANUAL",
@@ -103,13 +165,13 @@ export async function seedDemoWorkspace(userId: string): Promise<DemoSeedCounts>
   const secondIdea = await db.idea.create({
     data: {
       userId,
-      title: `${DEMO_PREFIX}اشتراک ماهانهٔ بسته‌های DIY آموزشی`,
-      description: "بستهٔ ماهانهٔ ساخت‌وساز آموزشی برای کودکان ۶ تا ۱۲ سال با ویدیوهای راهنما.",
-      problem: "والدین دنبال سرگرمی آموزشی و دور از صفحه‌نمایش هستند.",
-      targetCustomer: "والدین کودکان دبستانی شهری",
-      revenueModel: "اشتراک ماهانه",
-      category: "سازمانی",
-      tags: JSON.stringify([DEMO_TAG, "اشتراک"]),
+      title: `${DEMO_PREFIX}FocusOS Lite — نسخهٔ موبایل آفلاین‌پذیر`,
+      description: "PWA سبک با حالت آفلاین برای ثبت سریع ایده و اقدام روزانه در هر لحظه.",
+      problem: "در سفر یا قطع اینترنت، دسترسی به هستهٔ اجرا قطع می‌شود و اقدام ثبت نمی‌شود.",
+      targetCustomer: "کاربران موبایل‌محور و بنیان‌گذاران در حال سفر",
+      revenueModel: "رایگان؛ دروازهٔ ورود به اشتراک اصلی",
+      category: "ابزار",
+      tags: JSON.stringify([DEMO_TAG, "PWA", "موبایل"]),
       status: "BACKLOG",
       intakeSource: "MANUAL",
     },
@@ -117,14 +179,14 @@ export async function seedDemoWorkspace(userId: string): Promise<DemoSeedCounts>
 
   /* ── Score: computed by the REAL engine ────────────────────────────── */
   const scores = {
-    revenue: 72,
-    problemIntensity: 65,
-    technicalFeasibility: 80,
-    lowCapital: 75,
-    automation: 60,
-    customerReach: 68,
-    testSpeed: 82,
-    competitiveEdge: 55,
+    revenue: 78,
+    problemIntensity: 82,
+    technicalFeasibility: 86,
+    lowCapital: 90,
+    automation: 74,
+    customerReach: 62,
+    testSpeed: 84,
+    competitiveEdge: 66,
   } as const;
   const { finalScore } = computeFinalScore({ ...scores });
   await db.ideaScore.create({
@@ -132,54 +194,65 @@ export async function seedDemoWorkspace(userId: string): Promise<DemoSeedCounts>
       ideaId: mainIdea.id,
       userId,
       ...scores,
-      attractivenessScore: 70,
-      profileFitScore: 73,
-      evidenceScore: 22.5,
+      attractivenessScore: 74,
+      profileFitScore: 81,
+      evidenceScore: 41.7,
       finalScore,
-      strengths: "سرمایهٔ کم، آزمون سریع، درد واقعی فروشنده‌ها",
-      weaknesses: "کیفیت‌پذیری سازندگان و لجستیک هنوز حل نشده",
-      costEstimate: "حدود ۱۵۰ میلیون ریال تا MVP",
-      timeEstimate: "۸ هفته تا آزمون واقعی بازار",
-      assumptions: "فرض فروش تکراری خریداران هدیه هنوز آزموده نشده",
-      missingInfo: "نرخ پذیرش سازندگان و هزینهٔ واقعی جذب",
-      risks: "رقابت با اینستاگرام به‌عنوان کانال مستقیم فروش",
-      nextResearchAction: "مصاحبه با ۵ سازنده و پیش‌فروش ۱۰ محصول",
-      rationale: "امتیاز نمونه بر پایهٔ ۸ معیار v2 و موتور واقعی امتیازدهی FocusOS محاسبه شده است.",
+      strengths: "هزینهٔ صفر زیرساخت، آزمون سریع فرضیه‌ها، درد واقعی بنیان‌گذاران فارسی‌زبان",
+      weaknesses: "ماندگاری ۹۰ روزهٔ کاربر و صحت بلندمدت خروجی AI هنوز کاملاً آزموده نشده",
+      costEstimate: "زیر ۳۰۰ میلیون ریال تا عرضهٔ عمومی (فقط دامنه و بازاریابی)",
+      timeEstimate: "۹۰ روز از MVP تا عرضهٔ عمومی",
+      assumptions: "فرض تقاضای بنیان‌گذاران فارسی‌زبان برای اعتبارسنجی ساختاریافته هنوز در مقیاس آزموده نشده",
+      missingInfo: "نرخ ماندگاری ۹۰ روزه و کشش قیمت پلن حرفه‌ای",
+      risks: "رقابت با ابزارهای عمومی مدیریت پروژه و تغییر قیمت سرویس‌های AI",
+      nextResearchAction: "مصاحبه با ۱۰ بنیان‌گذار واقعی و اجرای بتای دعوت‌شده با ۲۰ کاربر",
+      rationale:
+        "امتیاز نمونه با موتور واقعی ۸ معیارهٔ FocusOS (نسخهٔ v2) محاسبه شده — نه عدد دستی.",
       source: "MANUAL",
     },
   });
 
-  /* ── Project + structure ───────────────────────────────────────────── */
+  /* ── Project — the zero-to-hundred ladder ──────────────────────────── */
   const project = await db.project.create({
     data: {
       userId,
       ideaId: mainIdea.id,
-      title: `${DEMO_PREFIX}راه‌اندازی بازار دست‌ساز`,
-      description: "پروژهٔ اصلی نمونه: از MVP تا اولین فروش آنلاین.",
+      title: `${DEMO_PREFIX}FocusOS — از صفر تا صد`,
+      description:
+        "پروژهٔ نمونهٔ واقعی FocusOS: از ثبت ایده و اعتبارسنجی تا MVP، آزمون بازار، عرضهٔ عمومی و رشد.",
       role: "MAIN",
       status: "ACTIVE",
-      continueCondition: "اگر تا ۶۰ روز ۱۰۰ کاربر ثبت‌نام کنند",
-      reviseCondition: "اگر نرخ تبدیل زیر ۱٪ ماند، تغییر پیام ارزش",
-      stopCondition: "اگر پس از ۹۰ روز هیچ فروشی نبود",
-      costCap: "۲۰۰ میلیون ریال",
-      targetMetric: "۱۰۰ کاربر و ۱۰ فروش در ۶۰ روز",
+      continueCondition: "اگر ماهانه ۱۰۰ کاربر فعال واقعی بمانند، ادامه و رشد",
+      reviseCondition: "اگر نرخ تبدیل ثبت‌نام به فعال زیر ۵٪ ماند، پیام ارزش را بازنویسی کن",
+      stopCondition: "اگر ۹۰ روز پس از عرضه هیچ ماندگاری‌ای نبود، توقف صادقانه و مستندسازی",
+      costCap: "حداکثر ۳۰۰ میلیون ریال (زیرساخت روی پلن رایگان)",
+      targetMetric: "۱۰۰ کاربر فعال و ۱۰ پروژهٔ اعتبارسنجی‌شده در ۹۰ روز",
       reviewDeadline: fromNow(14 * DAY_MS),
-      activatedAt: ago(12 * DAY_MS),
+      activatedAt: ago(90 * DAY_MS),
     },
   });
 
+  const phase0 = await db.projectPhase.create({
+    data: { userId, projectId: project.id, title: `${DEMO_PREFIX}صفر — ایده و اعتبارسنجی`, order: 0, status: "DONE" },
+  });
   const phase1 = await db.projectPhase.create({
-    data: { userId, projectId: project.id, title: `${DEMO_PREFIX}آماده‌سازی`, order: 0, status: "DONE" },
+    data: { userId, projectId: project.id, title: `${DEMO_PREFIX}۱۰ — طراحی و MVP`, order: 1, status: "DONE" },
   });
   const phase2 = await db.projectPhase.create({
-    data: { userId, projectId: project.id, title: `${DEMO_PREFIX}راه‌اندازی`, order: 1, status: "OPEN" },
+    data: { userId, projectId: project.id, title: `${DEMO_PREFIX}۵۰ — آزمون واقعی بازار`, order: 2, status: "DONE" },
+  });
+  const phase3 = await db.projectPhase.create({
+    data: { userId, projectId: project.id, title: `${DEMO_PREFIX}۸۰ — عرضهٔ عمومی`, order: 3, status: "OPEN" },
+  });
+  await db.projectPhase.create({
+    data: { userId, projectId: project.id, title: `${DEMO_PREFIX}۱۰۰ — رشد و پایداری`, order: 4, status: "OPEN" },
   });
   const milestone = await db.projectMilestone.create({
     data: {
       userId,
       projectId: project.id,
-      title: `${DEMO_PREFIX}اولین فروش آنلاین`,
-      description: "اولین سفارش واقعی از یک خریدار غریبه.",
+      title: `${DEMO_PREFIX}عرضهٔ نسخهٔ عمومی با تقویم جلالی`,
+      description: "نسخه‌ای که همهٔ تاریخ‌ها شمسی است و «اقدام امروز» منابع واقعی می‌دهد.",
       dueDate: fromNow(7 * DAY_MS),
       status: "OPEN",
     },
@@ -188,7 +261,7 @@ export async function seedDemoWorkspace(userId: string): Promise<DemoSeedCounts>
     data: {
       userId,
       projectId: project.id,
-      title: `${DEMO_PREFIX}تکمیل کاتالوگ ۳۰ محصول`,
+      title: `${DEMO_PREFIX}انتخاب معماری Workers + Turso و انتشار نسخهٔ اول`,
       done: true,
     },
   });
@@ -196,13 +269,13 @@ export async function seedDemoWorkspace(userId: string): Promise<DemoSeedCounts>
     data: {
       userId,
       projectId: project.id,
-      title: `${DEMO_PREFIX}جذب ۱۰۰ کاربر اول`,
+      title: `${DEMO_PREFIX}رسیدن به ۱۰۰ کاربر فعال`,
       targetDate: fromNow(30 * DAY_MS),
       done: false,
     },
   });
 
-  /* ── Tasks — one due within hours, one overdue (reminder demo) ─────── */
+  /* ── Tasks — the real FocusOS story; one due within hours, one overdue ── */
   const taskRows: Array<{
     title: string;
     status: string;
@@ -213,14 +286,14 @@ export async function seedDemoWorkspace(userId: string): Promise<DemoSeedCounts>
     priority?: string;
     notes?: string;
   }> = [
-    { title: `${DEMO_PREFIX}مصاحبه با ۵ سازندهٔ منتخب`, status: "IN_PROGRESS", dueDate: fromNow(2 * HOUR_MS), estimatedMinutes: 120, actualMinutes: 60, priority: "HIGH" },
-    { title: `${DEMO_PREFIX}تحلیل قیمت‌گذاری رقبا`, status: "TODO", dueDate: ago(1 * DAY_MS), estimatedMinutes: 90, priority: "MEDIUM", notes: "موعد گذشته؛ در اولین بازنگری هفتگی تصمیم بگیر." },
-    { title: `${DEMO_PREFIX}طراحی صفحات اصلی فروشگاه`, status: "IN_PROGRESS", estimatedMinutes: 240, actualMinutes: 120 },
-    { title: `${DEMO_PREFIX}ثبت دامنه و راه‌اندازی هاست`, status: "DONE", completedAt: ago(2 * DAY_MS), estimatedMinutes: 60, actualMinutes: 75 },
-    { title: `${DEMO_PREFIX}پیاده‌سازی سبد خرید`, status: "TODO", estimatedMinutes: 180, priority: "HIGH" },
-    { title: `${DEMO_PREFIX}تست درگاه پرداخت`, status: "BLOCKED", estimatedMinutes: 60, notes: "در انتظار تأیید پنل پرداخت نمونه." },
-    { title: `${DEMO_PREFIX}کمپین اولیهٔ اینستاگرام`, status: "TODO", dueDate: fromNow(3 * DAY_MS), estimatedMinutes: 120 },
-    { title: `${DEMO_PREFIX}نوشتن متن معرفی محصولات`, status: "DONE", completedAt: ago(1 * DAY_MS), estimatedMinutes: 90, actualMinutes: 80 },
+    { title: `${DEMO_PREFIX}جمع‌آوری و اولویت‌بندی بازخورد اولین کاربران`, status: "IN_PROGRESS", dueDate: fromNow(2 * HOUR_MS), estimatedMinutes: 120, actualMinutes: 60, priority: "HIGH" },
+    { title: `${DEMO_PREFIX}تحلیل قیمت‌گذاری پلن اشتراک حرفه‌ای`, status: "TODO", dueDate: ago(1 * DAY_MS), estimatedMinutes: 90, priority: "MEDIUM", notes: "موعد گذشته؛ در اولین بازنگری هفتگی تصمیم بگیر." },
+    { title: `${DEMO_PREFIX}ساخت تقویم جلالی برای همهٔ فرم‌ها`, status: "IN_PROGRESS", estimatedMinutes: 240, actualMinutes: 120 },
+    { title: `${DEMO_PREFIX}انتشار نسخهٔ v0.6.3 روی هر دو دامنه`, status: "DONE", completedAt: ago(2 * DAY_MS), estimatedMinutes: 60, actualMinutes: 75 },
+    { title: `${DEMO_PREFIX}طراحی صفحهٔ قیمت‌گذاری`, status: "TODO", estimatedMinutes: 180, priority: "HIGH" },
+    { title: `${DEMO_PREFIX}آزمون درگاه پرداخت اشتراک`, status: "BLOCKED", estimatedMinutes: 60, notes: "در انتظار تأیید پنل پرداخت نمونه." },
+    { title: `${DEMO_PREFIX}کمپین معرفی در شبکه‌های اجتماعی`, status: "TODO", dueDate: fromNow(3 * DAY_MS), estimatedMinutes: 120 },
+    { title: `${DEMO_PREFIX}به‌روزرسانی راهنمای صوتی با گویندهٔ فارسی`, status: "DONE", completedAt: ago(1 * DAY_MS), estimatedMinutes: 90, actualMinutes: 80 },
   ];
   for (const t of taskRows) {
     await db.task.create({
@@ -228,7 +301,7 @@ export async function seedDemoWorkspace(userId: string): Promise<DemoSeedCounts>
         userId,
         projectId: project.id,
         milestoneId: milestone.id,
-        phaseId: t.status === "DONE" ? phase1.id : phase2.id,
+        phaseId: t.status === "DONE" ? phase2.id : phase3.id,
         title: t.title,
         priority: t.priority ?? "MEDIUM",
         status: t.status,
@@ -245,9 +318,27 @@ export async function seedDemoWorkspace(userId: string): Promise<DemoSeedCounts>
 
   /* ── Risks ─────────────────────────────────────────────────────────── */
   const riskRows = [
-    { title: `${DEMO_PREFIX}وابستگی به یک درگاه پرداخت`, probability: 3, impact: 4, status: "OPEN", mitigation: "یک درگاه جایگزین را از هفتهٔ اول تست کن." },
-    { title: `${DEMO_PREFIX}هزینهٔ جذب بالاتر از برآورد`, probability: 4, impact: 3, status: "MONITORING", mitigation: "سقف هفتگی بودجهٔ تبلیغ تعیین کن." },
-    { title: `${DEMO_PREFIX}کیفیت ناهمگون محصولات`, probability: 3, impact: 3, status: "OPEN", mitigation: "چک‌لیست پذیرش محصول بنویس." },
+    {
+      title: `${DEMO_PREFIX}وابستگی به سرویس‌های بیرونی (دیتابیس/AI)`,
+      probability: 3,
+      impact: 4,
+      status: "OPEN",
+      mitigation: "پایش سلامت در هر موج و حفظ رفتار صادقانهٔ افت (DB_TIMEOUT) — هرگز با دادهٔ ساختگی پوشش داده نشود.",
+    },
+    {
+      title: `${DEMO_PREFIX}هالوسینیشن AI در تحلیل ایده`,
+      probability: 2,
+      impact: 5,
+      status: "OPEN",
+      mitigation: "قرارداد صداقت: برچسب provenance روی هر فیلد و پاسخ «بی‌منبع» به‌جای پاسخ ساختگی.",
+    },
+    {
+      title: `${DEMO_PREFIX}کندی جذب کاربر اولیه`,
+      probability: 4,
+      impact: 3,
+      status: "MONITORING",
+      mitigation: "کمپین‌های کوچک قابل‌اندازه‌گیری؛ کانال را با عدد نگه دار یا کنار بگذار.",
+    },
   ];
   for (const r of riskRows) {
     await db.risk.create({
@@ -255,14 +346,15 @@ export async function seedDemoWorkspace(userId: string): Promise<DemoSeedCounts>
     });
   }
 
-  /* ── Evidence ──────────────────────────────────────────────────────── */
+  /* ── Evidence — real FocusOS artifacts ─────────────────────────────── */
   await db.evidence.create({
     data: {
       userId,
       projectId: project.id,
       type: "NOTE",
-      title: `${DEMO_PREFIX}یادداشت مصاحبهٔ سه سازنده`,
-      content: "هر سه سازنده گفتند بزرگ‌ترین دردشان «پیدا کردن مشتری» است نه تولید.",
+      title: `${DEMO_PREFIX}گزارش موج‌های ۵۴ تا ۶۳`,
+      content:
+        "درخواست‌های واقعی کاربر — پروفایل عمیق ایده، منوی حرفه‌ای بی‌طرف، صدای حرفه‌ای — در نسخه‌های v0.5 تا v0.6.3 پیاده شد؛ هر موج با تست کامل و شواهد انتشار ثبت شد.",
     },
   });
   await db.evidence.create({
@@ -270,25 +362,25 @@ export async function seedDemoWorkspace(userId: string): Promise<DemoSeedCounts>
       userId,
       projectId: project.id,
       type: "LINK",
-      title: `${DEMO_PREFIX}گزارش بازار هدیه (پیوند نمونه)`,
-      url: "https://example.com/gift-market",
-      content: "پیوند نمونهٔ آموزشی؛ در دادهٔ واقعی جای منبع حقیقی می‌نشیند.",
+      title: `${DEMO_PREFIX}مخزن عمومی FocusOS`,
+      url: "https://github.com/hamidkhobee1-crypto/focusos",
+      content: "پیوند واقعی مخزن نمونهٔ ثبت شواهد با لینک است.",
     },
   });
 
-  /* ── Decisions ─────────────────────────────────────────────────────── */
+  /* ── Decisions — real architecture & product calls ─────────────────── */
   await db.decision.create({
     data: {
       userId,
       projectId: project.id,
       kind: "GENERAL",
-      title: `${DEMO_PREFIX}شروع فقط با یک دستهٔ محصول`,
-      reason: "محدود کردن دامنه، کیفیت‌پذیری را ساده می‌کند.",
-      evidence: "مصاحبه‌ها: دستهٔ ظروف و زیورآلات بیشترین استقبال را دارد.",
-      rejectedOptions: "شروع با همهٔ دسته‌ها؛ مارکت باز کامل",
-      expectedOutcome: "نرخ پذیرش سازندگان بالای ۶۰٪",
-      status: "OPEN",
-      evaluateAt: fromNow(7 * DAY_MS),
+      title: `${DEMO_PREFIX}شروع با Cloudflare Workers + Turso به‌جای سرور سنتی`,
+      reason: "هزینهٔ صفر زیرساخت و استقرار جهانی روی دو دامنه بدون نگهداری سرور.",
+      evidence: "بیش از ۶۰ موج نشر بدون خرابی دیتابیس؛ پلن رایگان پایدار ماند.",
+      rejectedOptions: "سرور مجازی VPS؛ معماری سرویس‌های خرد",
+      expectedOutcome: "استقرار سریع با هزینهٔ صفر زیرساخت",
+      actualOutcome: "۶۳ موج با CI سبز نشر شد و هزینهٔ زیرساخت صفر ماند.",
+      status: "EVALUATED",
     },
   });
   await db.decision.create({
@@ -296,12 +388,13 @@ export async function seedDemoWorkspace(userId: string): Promise<DemoSeedCounts>
       userId,
       projectId: project.id,
       kind: "GENERAL",
-      title: `${DEMO_PREFIX}فروش مستقیم به‌جای مزایده`,
-      reason: "مزایده اعتماد اولیه را کم می‌کند.",
-      evidence: "پیش‌فروش ۱۰ محصول با قیمت ثابت موفق بود.",
-      expectedOutcome: "اولین فروش در ۳۰ روز",
-      actualOutcome: "اولین فروش در روز ۲۱ اتفاق افتاد.",
-      status: "EVALUATED",
+      title: `${DEMO_PREFIX}جلالی‌سازی کامل تاریخ‌ها در همهٔ بخش‌ها`,
+      reason: "کاربر ایرانی باید تاریخ را شمسی ببیند و در همان تقویم وارد کند.",
+      evidence: "درخواست صریح صاحب محصول در موج ۶۴.",
+      expectedOutcome: "نمایش و ورود تاریخ کاملاً جلالی در همهٔ فرم‌ها و صفحات",
+      rejectedOptions: "فقط نمایش شمسی با ورودی میلادی",
+      status: "OPEN",
+      evaluateAt: fromNow(7 * DAY_MS),
     },
   });
 
@@ -314,12 +407,12 @@ export async function seedDemoWorkspace(userId: string): Promise<DemoSeedCounts>
     description: string;
     occurredAt: Date;
   }> = [
-    { type: "EXPENSE", kind: "ACTUAL", amount: 12_000_000, category: "زیرساخت", description: `${DEMO_PREFIX}دامنه و هاست`, occurredAt: ago(10 * DAY_MS) },
-    { type: "EXPENSE", kind: "ACTUAL", amount: 8_500_000, category: "بازاریابی", description: `${DEMO_PREFIX}تبلیغ اینستاگرام مرحلهٔ اول`, occurredAt: ago(4 * DAY_MS) },
-    { type: "INCOME", kind: "ACTUAL", amount: 24_000_000, category: "فروش", description: `${DEMO_PREFIX}پیش‌فروش ۱۰ محصول`, occurredAt: ago(3 * DAY_MS) },
-    { type: "EXPENSE", kind: "ESTIMATED", amount: 15_000_000, category: "بازاریابی", description: `${DEMO_PREFIX}بودجهٔ مرحلهٔ دوم تبلیغ`, occurredAt: fromNow(5 * DAY_MS) },
-    { type: "INCOME", kind: "ESTIMATED", amount: 40_000_000, category: "فروش", description: `${DEMO_PREFIX}فروش ماه آینده`, occurredAt: fromNow(20 * DAY_MS) },
-    { type: "INCOME", kind: "POTENTIAL", amount: 90_000_000, category: "فروش", description: `${DEMO_PREFIX}قرارداد فروشگاهی فرضی`, occurredAt: fromNow(40 * DAY_MS) },
+    { type: "EXPENSE", kind: "ACTUAL", amount: 8_000_000, category: "زیرساخت", description: `${DEMO_PREFIX}ثبت دامنهٔ اختصاصی`, occurredAt: ago(85 * DAY_MS) },
+    { type: "EXPENSE", kind: "ACTUAL", amount: 15_000_000, category: "بازاریابی", description: `${DEMO_PREFIX}کمپین معرفی مرحلهٔ اول`, occurredAt: ago(40 * DAY_MS) },
+    { type: "INCOME", kind: "ACTUAL", amount: 30_000_000, category: "فروش", description: `${DEMO_PREFIX}اولین اشتراک‌های حرفه‌ای`, occurredAt: ago(20 * DAY_MS) },
+    { type: "EXPENSE", kind: "ESTIMATED", amount: 20_000_000, category: "بازاریابی", description: `${DEMO_PREFIX}کمپین مرحلهٔ دوم (برآورد)`, occurredAt: fromNow(10 * DAY_MS) },
+    { type: "INCOME", kind: "ESTIMATED", amount: 60_000_000, category: "فروش", description: `${DEMO_PREFIX}اشتراک ماهانهٔ کاربران فعال (برآورد)`, occurredAt: fromNow(30 * DAY_MS) },
+    { type: "INCOME", kind: "POTENTIAL", amount: 150_000_000, category: "فروش", description: `${DEMO_PREFIX}قرارداد تیمی سازمانی (بالقوه)`, occurredAt: fromNow(60 * DAY_MS) },
   ];
   for (const f of financeRows) {
     await db.financialTransaction.create({
@@ -332,27 +425,27 @@ export async function seedDemoWorkspace(userId: string): Promise<DemoSeedCounts>
     data: {
       userId,
       projectId: project.id,
-      title: `${DEMO_PREFIX}پیش‌فروش ۱۰ محصول`,
-      hypothesis: "اگر ۱۰ محصول پیش‌فروش شود، تقاضا واقعی است.",
-      method: "پیج اینستاگرام + ثبت‌نام دستی",
-      metricTarget: "۱۰ سفارش در ۲ هفته",
-      result: "۱۰ سفارش در ۱۲ روز — فرضیه تأیید شد.",
-      costNotes: "هزینهٔ تبلیغ ۵ میلیون ریال",
+      title: `${DEMO_PREFIX}آزمون دو پیام صفحهٔ فرود`,
+      hypothesis: "پیام «از ایده تا درآمد» بهتر از «ابزار مدیریت پروژه» تبدیل می‌کند.",
+      method: "دو نسخهٔ hero با تقسیم ترافیک",
+      metricTarget: "نرخ ثبت‌نام بالای ۳٪ در یک نسخه",
+      result: "نسخهٔ «از ایده تا درآمد» نرخ ۴٫۱٪ — فرضیه تأیید شد.",
+      costNotes: "بدون هزینهٔ پولی؛ فقط ترافیک ارگانیک",
       status: "DONE",
-      startedAt: ago(16 * DAY_MS),
-      endedAt: ago(3 * DAY_MS),
+      startedAt: ago(30 * DAY_MS),
+      endedAt: ago(16 * DAY_MS),
     },
   });
   await db.experiment.create({
     data: {
       userId,
       projectId: project.id,
-      title: `${DEMO_PREFIX}آزمون دو پیام صفحهٔ فرود`,
-      hypothesis: "پیام «هدیهٔ متمایز» بهتر از «حمایت از سازنده» تبدیل می‌کند.",
-      method: "دو نسخهٔ صفحهٔ فرود با تقسیم ترافیک",
-      metricTarget: "نرخ ثبت‌نام بالای ۳٪ در یک نسخه",
+      title: `${DEMO_PREFIX}بتای دعوت‌شده با ۲۰ کاربر واقعی`,
+      hypothesis: "کاربران واقعی در هفتهٔ اول حداقل سه «اقدام امروز» ثبت می‌کنند.",
+      method: "دعوت مستقیم + خواندن گزارش‌های واقعی محصول",
+      metricTarget: "۶۰٪ کاربران بتا فعال در هفتهٔ اول",
       status: "RUNNING",
-      startedAt: ago(2 * DAY_MS),
+      startedAt: ago(5 * DAY_MS),
     },
   });
 
@@ -361,7 +454,7 @@ export async function seedDemoWorkspace(userId: string): Promise<DemoSeedCounts>
     ideasScored: 1,
     projects: 1,
     goals: 2,
-    phases: 2,
+    phases: 5,
     milestones: 1,
     tasks: taskRows.length,
     risks: riskRows.length,

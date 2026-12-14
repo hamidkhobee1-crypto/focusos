@@ -3,6 +3,7 @@
  */
 
 import type { ThemeValue } from "@/lib/theme";
+import type { ActionResource } from "@/modules/execution/action-resources";
 
 export type { ThemeValue };
 
@@ -428,6 +429,11 @@ export interface PlanItem {
   order: number;
   done: boolean;
   movedReason: string;
+  // Decision #64 — honest «why» reasons (persisted at generation) plus the
+  // read-time approach + possible-resource links (see action-resources.ts).
+  reasons?: string[];
+  approach?: string[];
+  resources?: ActionResource[];
   source: "SYSTEM" | "USER";
 }
 

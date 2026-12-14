@@ -410,6 +410,10 @@ model DailyPlanItem {
   order           Int       @default(0)
   done            Boolean   @default(false)
   movedReason     String    @default("")
+  // Decision #64 — the engine's honest per-task reasons («چرا این اقدام؟»)
+  // persisted at generation time as a JSON string array; '[]' = honestly
+  // none (manual items and legacy rows).
+  reasonsJson     String    @default("[]")
   suggestionScore Float     @default(0)
   source          String    @default("SYSTEM") // SYSTEM | USER
   completedAt     DateTime?

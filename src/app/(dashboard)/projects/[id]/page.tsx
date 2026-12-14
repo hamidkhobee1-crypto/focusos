@@ -37,6 +37,7 @@ import {
 } from "@/components/ui/dialog";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
+import { JalaliDateInput } from "@/components/shared/jalali-date-input";
 import { Label } from "@/components/ui/label";
 import {
   Select,
@@ -592,11 +593,13 @@ export default function ProjectDetailPage({ params }: { params: Promise<{ id: st
             </div>
             <div className="space-y-2">
               <Label htmlFor="exit-reviewdeadline">مهلت بازنگری</Label>
-              <Input
+              {/* Decision #64 — the user enters dates in the Jalali calendar. */}
+              <JalaliDateInput
                 id="exit-reviewdeadline"
-                type="datetime-local"
+                mode="local"
+                ariaLabel="مهلت بازنگری"
                 value={exitForm.reviewDeadline}
-                onChange={(e) => setExitForm((p) => ({ ...p, reviewDeadline: e.target.value }))}
+                onChange={(v) => setExitForm((p) => ({ ...p, reviewDeadline: v }))}
               />
             </div>
             <div className="sm:col-span-2">
@@ -985,11 +988,13 @@ export default function ProjectDetailPage({ params }: { params: Promise<{ id: st
             </div>
             <div className="space-y-2">
               <Label htmlFor="milestone-due">موعد</Label>
-              <Input
+              {/* Decision #64 — the user enters dates in the Jalali calendar. */}
+              <JalaliDateInput
                 id="milestone-due"
-                type="datetime-local"
+                mode="local"
+                ariaLabel="موعد Milestone"
                 value={milestoneForm.dueDate}
-                onChange={(e) => setMilestoneForm((p) => ({ ...p, dueDate: e.target.value }))}
+                onChange={(v) => setMilestoneForm((p) => ({ ...p, dueDate: v }))}
               />
             </div>
             <DialogFooter>

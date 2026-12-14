@@ -43,6 +43,8 @@ import { FocusTrendChart, type TrendsDto } from "@/components/shared/trend-chart
 import { extractPlan } from "@/components/shared/plan-utils";
 import { useSettings } from "@/components/shared/settings-context";
 import { formatFa, formatMinutes } from "@/components/shared/format";
+import { ActionResourcesBlock } from "@/components/shared/action-resources-block";
+import { buildFounderStudySuggestions } from "@/modules/execution/action-resources";
 import type {
   DailyPlan,
   FocusStateDto,
@@ -333,6 +335,12 @@ export default function DashboardPage() {
 
   const recentProjects = (projects ?? []).slice(0, 3);
   const planTodayCount = plan?.items.length ?? 0;
+  // Decision #64 — honest study actions for an empty day, from the REAL
+  // primary-project title (generic founder actions when there is none).
+  const studySuggestions =
+    topItems.length === 0
+      ? buildFounderStudySuggestions(report.execution.primaryProject?.title ?? null)
+      : [];
 
   return (
     <div className="space-y-6">
@@ -741,22 +749,53 @@ export default function DashboardPage() {
                         {item.title}
                       </label>
                       <p className="text-xs text-muted-foreground">{formatMinutes(item.plannedMinutes)}</p>
+                      {/* Decision #64 — reasons + approach + possible resources, not just a checklist. */}
+                      <ActionResourcesBlock
+                        compact
+                        title={item.title}
+                        reasons={item.reasons}
+                        approach={item.approach}
+                        resources={item.resources}
+                      />
                     </div>
                   </li>
                 ))}
               </ul>
             ) : (
-              <EmptyState
-                icon={ListChecks}
-                title="برنامه‌ای برای امروز ثبت نشده"
-                hint="پیشنهادهای امروز را از وظایف باز تولید کنید."
-                action={
-                  <Button onClick={() => void generatePlan()} disabled={generateBusy} className="h-11">
-                    <Sparkles className="size-4" aria-hidden="true" />
-                    تولید پیشنهاد امروز
-                  </Button>
-                }
-              />
+              <div className="space-y-4">
+                <EmptyState
+                  icon={ListChecks}
+                  title="برنامه‌ای برای امروز ثبت نشده"
+                  hint="پیشنهادهای امروز را از وظایف باز تولید کنید."
+                  action={
+                    <Button onClick={() => void generatePlan()} disabled={generateBusy} className="h-11">
+                      <Sparkles className="size-4" aria-hidden="true" />
+                      تولید پیشنهاد امروز
+                    </Button>
+                  }
+                />
+                {/* Decision #64 — even an empty day gets honest study actions
+                    with real links, built from the user's real project title. */}
+                {studySuggestions.length > 0 ? (
+                  <div className="space-y-2">
+                    <p className="text-xs font-semibold">اقدام‌های مطالعه‌ای پیشنهادی امروز</p>
+                    <p className="text-[11px] leading-4 text-muted-foreground">
+                      پیشنهادهای عمومی بر پایهٔ عنوان پروژهٔ واقعی شما — نه دادهٔ ساختگی.
+                    </p>
+                    {studySuggestions.map((s) => (
+                      <div key={s.title} className="rounded-lg border bg-muted/30 px-3 py-2">
+                        <p className="text-xs font-medium leading-5">{s.title}</p>
+                        <ActionResourcesBlock
+                          compact
+                          title={s.title}
+                          approach={s.approach}
+                          resources={s.resources}
+                        />
+                      </div>
+                    ))}
+                  </div>
+                ) : null}
+              </div>
             )}
           </CardContent>
         </Card>

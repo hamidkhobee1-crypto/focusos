@@ -13,6 +13,7 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
+import { JalaliDateInput } from "@/components/shared/jalali-date-input";
 import { Label } from "@/components/ui/label";
 import {
   Select,
@@ -357,20 +358,24 @@ export function TaskFormDialog({
             </div>
             <div className="space-y-2">
               <Label htmlFor="task-startdate">تاریخ شروع (اختیاری)</Label>
-              <Input
+              {/* Decision #64 — the user enters dates in the Jalali calendar. */}
+              <JalaliDateInput
                 id="task-startdate"
-                type="datetime-local"
+                mode="local"
+                ariaLabel="تاریخ شروع"
                 value={form.startDate}
-                onChange={(e) => setForm((p) => ({ ...p, startDate: e.target.value }))}
+                onChange={(v) => setForm((p) => ({ ...p, startDate: v }))}
               />
             </div>
             <div className="space-y-2">
               <Label htmlFor="task-duedate">موعد (اختیاری)</Label>
-              <Input
+              {/* Decision #64 — the user enters dates in the Jalali calendar. */}
+              <JalaliDateInput
                 id="task-duedate"
-                type="datetime-local"
+                mode="local"
+                ariaLabel="موعد انجام"
                 value={form.dueDate}
-                onChange={(e) => setForm((p) => ({ ...p, dueDate: e.target.value }))}
+                onChange={(v) => setForm((p) => ({ ...p, dueDate: v }))}
               />
             </div>
           </div>

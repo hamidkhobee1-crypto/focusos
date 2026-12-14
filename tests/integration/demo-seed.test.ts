@@ -49,6 +49,27 @@ describe("seedDemoWorkspace", () => {
     const ideas = await db.idea.findMany({ where: { userId } });
     expect(ideas.length).toBe(2);
     for (const idea of ideas) expect(idea.title.startsWith(DEMO_PREFIX)).toBe(true);
+
+    // Decision #64 — the sample project IS FocusOS, «از صفر تا صد», with the
+    // deep profile (revenue paths / features / competitors) COMPLETELY filled.
+    const mainIdea = ideas.find((i) => i.title.includes("FocusOS"));
+    expect(mainIdea).toBeDefined();
+    const revenuePaths = JSON.parse(mainIdea!.revenuePaths) as unknown[];
+    expect(revenuePaths.length).toBeGreaterThanOrEqual(2);
+    const features = JSON.parse(mainIdea!.features) as unknown[];
+    expect(features.length).toBeGreaterThanOrEqual(6);
+    const competitors = JSON.parse(mainIdea!.competitors) as Array<{ url: string }>;
+    expect(competitors.length).toBeGreaterThanOrEqual(2);
+    // Honesty contract: verified competitor rows carry a real https url;
+    // at least one row stays url-empty (honestly unverified provenance).
+    expect(competitors.filter((c) => c.url.startsWith("https://")).length).toBeGreaterThanOrEqual(1);
+    expect(competitors.filter((c) => c.url === "").length).toBeGreaterThanOrEqual(1);
+    // The zero-to-hundred ladder: five phases from ایده to رشد.
+    const phases = await db.projectPhase.findMany({ where: { userId } });
+    expect(phases.length).toBe(5);
+    const donePhases = phases.filter((p) => p.status === "DONE");
+    expect(donePhases.length).toBe(3);
+
     const scored = await db.ideaScore.findMany({ where: { userId } });
     expect(scored.length).toBe(1);
     // Real engine math: final score strictly inside 0..100 and consistent
