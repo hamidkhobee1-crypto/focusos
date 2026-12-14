@@ -350,7 +350,7 @@ function FocusPageInner() {
           </CardHeader>
           <CardContent className="space-y-6">
             {/* Wave #68 — the clock and, در کنارش، the glance widget. */}
-            <div className="grid gap-6 lg:grid-cols-[auto,minmax(0,1fr)] lg:items-center">
+            <div className="grid gap-6 lg:grid-cols-[auto_minmax(0,1fr)] lg:items-center">
               {/* THE CLOCK — responsive, gradient ring, remaining-time digits */}
               <div className="flex flex-col items-center gap-3">
                 <div className="relative size-44 sm:size-52 lg:size-56">
