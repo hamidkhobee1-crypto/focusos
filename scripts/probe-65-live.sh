@@ -51,14 +51,19 @@ probe_domain() {
   # marker-scoped clear → re-seed; the probe uses exactly that and the
   # criteria stay untouched (we verify the final state, never the attempt count).
   SC="000"
-  for t in 1 2 3 4 5; do
+  for t in 1 2 3 4 5 6 7; do
     SC=$(api -X POST "$BASE/api/demo/seed")
     if [ "$SC" = "200" ]; then ok "demo seed → HTTP 200"; break; fi
     if [ "$SC" = "409" ]; then
       echo "  (seed → honest 409 on a fresh probe account — partial window seed; clear + re-seed)"
-      api -X POST "$BASE/api/demo/clear" >/dev/null
+      for c in 1 2 3; do
+        CCLR=$(api -X POST "$BASE/api/demo/clear")
+        [ "$CCLR" = "200" ] && break
+        echo "  (recovery clear attempt $c → $CCLR, honest retry)"; sleep 8
+      done
       continue
     fi
+    if [ "$SC" = "429" ]; then echo "  (seed attempt $t → 429 rate-limited, honest backoff)"; sleep 15; continue; fi
     echo "  (seed attempt $t → $SC, honest retry)"; sleep 6
   done
   if [ "$SC" != "200" ]; then bad "seed failed ($SC)"; return; fi
@@ -108,7 +113,7 @@ EOF
   local AC="000"
   for t in 1 2 3; do
     AC=$(api -X POST "$BASE/api/projects/$PID/launch" -H 'Content-Type: application/json' \
-      -d '{"kind":"CRITIQUE","stance":"WEAKNESS","title":"پروب ۶۵ — ضعف آزمایشی بی‌پاسخ","detail":"از اسکریپت دود موج ۶۵","action":""}')
+      -d '{"kind":"CRITIQUE","stance":"WEAKNESS","title":"نمونه — پروب ۶۵ — ضعف آزمایشی بی‌پاسخ","detail":"از اسکریپت دود موج ۶۵","action":""}')
     [ "$AC" = "200" ] && break
     echo "  (create attempt $t → $AC, honest retry)"; sleep 4
   done
@@ -117,8 +122,9 @@ import json
 d=json.load(open('/tmp/s65-live-last.json'))
 print(d.get('data',d).get('item',{}).get('id',''))
 " 2>/dev/null)
-  if [ "$AC" = "200" ] && [ -n "$NEWID" ]; then ok "CRITIQUE/WEAKNESS created live ($NEWID)"; else bad "launch item create failed ($AC)"; fi
+  if [ "$AC" = "200" ] && [ -n "$NEWID" ]; then ok "CRITIQUE/WEAKNESS created live ($NEWID)"; else bad "launch item create failed ($AC)"; NEWID=""; fi
 
+  if [ -n "$NEWID" ]; then
   local UC="000"
   for t in 1 2 3; do
     UC=$(api "$BASE/api/projects/$PID/launch")
@@ -162,6 +168,7 @@ print(('  ✓ answered → unanswered back to 0' if ok else '  ✗ answer did no
 sys.exit(0 if ok else 1)
 EOF
   [ $? -eq 0 ] && ok "PATCH answer clears the unanswered flag" || bad "PATCH answer failed ($PC)"
+  fi
 
   # L3: «پایان ساخت» — the only path to COMPLETED, with launchedAt.
   local KC="000"
