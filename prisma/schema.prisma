@@ -80,6 +80,12 @@ model UserSettings {
   shortTermGoals       String    @default("")
   longTermGoals        String    @default("")
   profileCompletedAt   DateTime? // set when the user explicitly saves the profile
+  // ── Focus timer preferences (wave #68 — «تمرکز حرفه‌ای‌تر») ──
+  // focusDurations is a JSON number[] string; invalid/empty parses to the
+  // original [15,25,45,60] client-side (src/lib/focus-prefs.ts).
+  focusDefaultMinutes   Int     @default(25) // initially selected session length (5–240)
+  focusDurations        String  @default("[15,25,45,60]") // session-length options
+  focusDailyGoalMinutes Int     @default(0) // daily goal in minutes; 0 = no goal (honest)
   createdAt            DateTime  @default(now())
   updatedAt            DateTime  @updatedAt
 

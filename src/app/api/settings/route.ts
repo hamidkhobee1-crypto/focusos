@@ -29,6 +29,10 @@ export const PATCH = withApi(
     ...(body.timezone !== undefined ? { timezone: body.timezone } : {}),
     ...(body.dailyCapacityMinutes !== undefined ? { dailyCapacityMinutes: body.dailyCapacityMinutes } : {}),
     ...(body.currency !== undefined ? { currency: body.currency } : {}),
+    // ── Focus timer preferences (wave #68) ──
+    ...(body.focusDefaultMinutes !== undefined ? { focusDefaultMinutes: body.focusDefaultMinutes } : {}),
+    ...(body.focusDurations !== undefined ? { focusDurations: JSON.stringify(body.focusDurations) } : {}),
+    ...(body.focusDailyGoalMinutes !== undefined ? { focusDailyGoalMinutes: body.focusDailyGoalMinutes } : {}),
     // ── Personal Operating Profile ──
     ...(body.skills !== undefined ? { skills: JSON.stringify(body.skills) } : {}),
     ...(body.weeklyFreeHours !== undefined ? { weeklyFreeHours: body.weeklyFreeHours } : {}),

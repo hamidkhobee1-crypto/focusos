@@ -61,6 +61,11 @@ export interface SettingsDto {
   shortTermGoals?: string;
   longTermGoals?: string;
   profileCompletedAt?: string | null;
+  // Focus timer preferences (wave #68) — focusDurations is the raw JSON
+  // number[] string (like researchLinks); parse via src/lib/focus-prefs.ts.
+  focusDefaultMinutes?: number;
+  focusDurations?: string;
+  focusDailyGoalMinutes?: number;
 }
 
 export interface MeDto {

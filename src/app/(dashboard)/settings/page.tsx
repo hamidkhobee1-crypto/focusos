@@ -15,12 +15,14 @@ import {
   Mic,
   Palette,
   Play,
+  Plus,
   RefreshCw,
   Save,
   Check,
   ScrollText,
   Settings2,
   Square,
+  Target,
   Timer,
   Trash2,
   TriangleAlert,
@@ -29,6 +31,7 @@ import {
   Wallet,
   ChevronDown,
   Sparkles,
+  X,
 } from "lucide-react";
 import { toast } from "@/lib/toast";
 import { Button } from "@/components/ui/button";
@@ -86,6 +89,18 @@ import {
   setVoiceSpeaker,
   subscribeVoiceSpeaker,
 } from "@/lib/voice-speaker-pref";
+import type { VoiceCaptionPref } from "@/lib/voice-caption-pref";
+import {
+  applyVoiceCaptionPref,
+  getVoiceCaption,
+  setVoiceCaption,
+  subscribeVoiceCaption,
+} from "@/lib/voice-caption-pref";
+import {
+  parseFocusDailyGoal,
+  parseFocusDurations,
+  resolveFocusDefaultMinutes,
+} from "@/lib/focus-prefs";
 import { DEFAULT_THEME, THEME_MERGED_PRESETS, isThemeValue, type ThemeValue } from "@/lib/theme";
 import type { BackupRecord } from "@/components/shared/api-types";
 import type { AuditEventDto } from "@/lib/audit";
@@ -246,10 +261,24 @@ export default function SettingsPage() {
     () => "dilara" as VoiceSpeakerId,
   );
   const [samplePlaying, setSamplePlaying] = React.useState<VoiceSpeakerId | null>(null);
+  // Wave #68 — per-device caption-bar visibility (owner request: on mobile
+  // the guide text box must not show). Same device-local contract as the
+  // speaker choice; the layout-mounted bar follows this live value.
+  const captionPref = React.useSyncExternalStore(
+    subscribeVoiceCaption,
+    getVoiceCaption,
+    () => "desktop" as const,
+  );
   const [timezone, setTimezone] = React.useState("Asia/Tehran");
   const [tzBusy, setTzBusy] = React.useState(false);
   const [capacity, setCapacity] = React.useState("180");
   const [capacityBusy, setCapacityBusy] = React.useState(false);
+  // ── Wave #68 — focus timer prefs (server-persisted; editable here) ──
+  const [focusDurationsList, setFocusDurationsList] = React.useState<number[]>([15, 25, 45, 60]);
+  const [focusDefault, setFocusDefault] = React.useState("25");
+  const [focusGoal, setFocusGoal] = React.useState("0");
+  const [newDuration, setNewDuration] = React.useState("");
+  const [focusBusy, setFocusBusy] = React.useState(false);
   const [currency, setCurrency] = React.useState("IRR");
   const [currencyBusy, setCurrencyBusy] = React.useState(false);
 
@@ -309,6 +338,11 @@ export default function SettingsPage() {
       setTimezone(settings.timezone);
       setCapacity(String(settings.dailyCapacityMinutes));
       setCurrency(settings.currency);
+      // Wave #68 — focus timer prefs (honest parse; fallback [15,25,45,60])
+      const focusDurations = parseFocusDurations(settings.focusDurations);
+      setFocusDurationsList(focusDurations);
+      setFocusDefault(String(resolveFocusDefaultMinutes(focusDurations, settings.focusDefaultMinutes)));
+      setFocusGoal(String(parseFocusDailyGoal(settings.focusDailyGoalMinutes)));
       // Personal Operating Profile
       try {
         const parsed: unknown = JSON.parse(settings.skills ?? "[]");
@@ -469,6 +503,11 @@ export default function SettingsPage() {
     applyVoiceSpeakerPref(window.localStorage);
   }, []);
 
+  // Wave #68 — sync the caption visibility store with the stored device pref.
+  React.useEffect(() => {
+    applyVoiceCaptionPref(window.localStorage);
+  }, []);
+
   // Leaving the page must never leave the sample preview playing.
   React.useEffect(() => {
     return () => {
@@ -500,6 +539,78 @@ export default function SettingsPage() {
         ? "گویندهٔ راهنما به «فرید» تغییر کرد — همهٔ راهنماها از پخش بعدی با همین صدا خوانده می‌شوند."
         : "گویندهٔ راهنما به «دلارا» تغییر کرد — همهٔ راهنماها از پخش بعدی با همین صدا خوانده می‌شوند.",
     );
+  };
+
+  // Wave #68 — caption-bar visibility: persists per device and broadcasts to
+  // the layout-mounted bar instantly (no reload needed).
+  const changeVoiceCaption = (pref: VoiceCaptionPref) => {
+    setVoiceCaption(pref, window.localStorage);
+    toast.success(
+      pref === "never"
+        ? "کادر متن راهنمای صوتی در همهٔ دستگاه‌ها حذف شد — فقط صدا پخش می‌شود."
+        : pref === "always"
+          ? "کادر متن راهنمای صوتی در همهٔ دستگاه‌ها نشان داده می‌شود."
+          : "کادر متن راهنمای صوتی فقط در دسکتاپ نشان داده می‌شود — در موبایل حذف شد.",
+    );
+  };
+
+  // ── Wave #68 — focus timer prefs editors ──
+  const addFocusDuration = () => {
+    const v = Number(newDuration);
+    if (!Number.isInteger(v) || v < 5 || v > 240) {
+      toast.error("طول جلسه باید عدد صحیح بین ۵ تا ۲۴۰ دقیقه باشد.");
+      return;
+    }
+    if (focusDurationsList.includes(v)) {
+      toast.error("این طول قبلاً در فهرست هست.");
+      return;
+    }
+    if (focusDurationsList.length >= 10) {
+      toast.error("حداکثر ۱۰ گزینهٔ طول جلسه ممکن است.");
+      return;
+    }
+    setFocusDurationsList((prev) => [...prev, v].sort((a, b) => a - b));
+    setNewDuration("");
+  };
+
+  const removeFocusDuration = (m: number) => {
+    if (focusDurationsList.length <= 1) {
+      toast.error("حداقل یک گزینهٔ طول جلسه باید بماند.");
+      return;
+    }
+    const next = focusDurationsList.filter((x) => x !== m);
+    setFocusDurationsList(next);
+    if (focusDefault === String(m)) setFocusDefault(String(next[0]));
+  };
+
+  const saveFocusPrefs = async () => {
+    const defaultNum = Number(focusDefault);
+    const goalNum = Number(focusGoal);
+    if (!focusDurationsList.includes(defaultNum)) {
+      toast.error("طول پیش‌فرض باید یکی از گزینه‌های طول جلسه باشد.");
+      return;
+    }
+    if (!Number.isInteger(goalNum) || goalNum < 0 || goalNum > 960) {
+      toast.error("هدف روزانه باید عدد صحیح بین ۰ تا ۹۶۰ دقیقه باشد (۰ = خاموش).");
+      return;
+    }
+    setFocusBusy(true);
+    try {
+      await api<unknown>("/api/settings", {
+        method: "PATCH",
+        body: JSON.stringify({
+          focusDurations: focusDurationsList,
+          focusDefaultMinutes: defaultNum,
+          focusDailyGoalMinutes: goalNum,
+        }),
+      });
+      toast.success("تنظیمات تمرکز ذخیره شد — صفحهٔ تمرکز بلافاصله از آن استفاده می‌کند.");
+      await refresh();
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "خطای شبکه — دوباره تلاش کنید");
+    } finally {
+      setFocusBusy(false);
+    }
   };
 
   /** Short sample per speaker; halts any playing guide first (one voice at a time). */
@@ -1069,6 +1180,43 @@ export default function SettingsPage() {
         </CardContent>
       </Card>
 
+      {/* Wave #68 — caption-bar visibility (owner request: «در موبایل … نشان نده»).
+          Device-local; default keeps the caption on desktop only. */}
+      <Card>
+        <CardHeader className="pb-3">
+          <CardTitle className="flex items-center gap-2 text-base">
+            <ScrollText className="size-4" aria-hidden="true" />
+            نمایش متن راهنمای صوتی
+          </CardTitle>
+          <CardDescription>
+            کادر متنِ راهنمای در حال پخش؛ پیش‌فرض حرفه‌ای: در موبایل نشان داده نمی‌شود و فقط صدا پخش می‌شود.
+          </CardDescription>
+        </CardHeader>
+        <CardContent className="space-y-3">
+          <div className="flex flex-col gap-3 sm:flex-row sm:items-end">
+            <div className="flex-1 space-y-2">
+              <Label htmlFor="settings-caption">کجا نشان داده شود؟</Label>
+              <Select
+                value={captionPref}
+                onValueChange={(v) => changeVoiceCaption(v as VoiceCaptionPref)}
+              >
+                <SelectTrigger id="settings-caption" className="w-full">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="desktop">فقط دسکتاپ (پیش‌فرض حرفه‌ای)</SelectItem>
+                  <SelectItem value="always">همیشه — روی همهٔ دستگاه‌ها</SelectItem>
+                  <SelectItem value="never">هرگز — بدون کادر متن</SelectItem>
+                </SelectContent>
+              </Select>
+            </div>
+          </div>
+          <p className="text-xs leading-6 text-muted-foreground">
+            این تنظیم روی همین دستگاه ذخیره می‌شود و بلافاصله اعمال می‌شود؛ پخش صدا به هیچ حالتی وابسته نیست — حتی با «هرگز»، خود راهنمای صوتی همان‌طور پخش می‌شود، فقط کادر متن حذف می‌شود. اگر دستگاه بی‌صدا است یا لازم است متن را بخوانید، «همیشه» را انتخاب کنید.
+          </p>
+        </CardContent>
+      </Card>
+
       {/* Timezone */}
       <Card>
         <CardHeader className="pb-3">
@@ -1126,6 +1274,98 @@ export default function SettingsPage() {
           <Button onClick={() => void saveCapacity()} disabled={capacityBusy} className="h-11">
             {capacityBusy ? <Loader2 className="size-4 animate-spin" aria-hidden="true" /> : <Save className="size-4" aria-hidden="true" />}
             ذخیره
+          </Button>
+        </CardContent>
+      </Card>
+
+      {/* Wave #68 — focus timer settings (owner request: «در بخش تنظیمات قابل
+          تغییر و ویرایش باشد»). Server-persisted on UserSettings; the focus
+          page's duration chips, the initial length and the widget's daily
+          goal all read from here. */}
+      <Card>
+        <CardHeader className="pb-3">
+          <CardTitle className="flex items-center gap-2 text-base">
+            <Target className="size-4" aria-hidden="true" />
+            تنظیمات تمرکز
+          </CardTitle>
+          <CardDescription>
+            گزینه‌های طول جلسه، طول پیش‌فرض و هدف روزانهٔ تمرکز را خودتان تعیین کنید.
+          </CardDescription>
+        </CardHeader>
+        <CardContent className="space-y-4">
+          <div className="space-y-2">
+            <Label>گزینه‌های طول جلسه (دقیقه)</Label>
+            <div className="flex flex-wrap gap-2">
+              {focusDurationsList.map((m) => (
+                <span
+                  key={m}
+                  className="inline-flex items-center gap-1 rounded-full border bg-muted/40 py-1 pl-1.5 pr-3 text-sm tabular-nums"
+                >
+                  {formatFa(m)}
+                  <button
+                    type="button"
+                    onClick={() => removeFocusDuration(m)}
+                    aria-label={`حذف گزینهٔ ${formatFa(m)} دقیقه`}
+                    className="rounded-full p-0.5 text-muted-foreground transition-colors hover:bg-background hover:text-foreground"
+                  >
+                    <X className="size-3.5" aria-hidden="true" />
+                  </button>
+                </span>
+              ))}
+            </div>
+            <div className="flex gap-2">
+              <Input
+                type="number"
+                min={5}
+                max={240}
+                step={5}
+                value={newDuration}
+                onChange={(e) => setNewDuration(e.target.value)}
+                placeholder="مثلاً ۳۰"
+                aria-label="طول جلسهٔ جدید (دقیقه)"
+                className="w-36"
+              />
+              <Button type="button" variant="outline" onClick={addFocusDuration} className="h-10">
+                <Plus className="size-4" aria-hidden="true" />
+                افزودن
+              </Button>
+            </div>
+          </div>
+          <div className="grid gap-4 sm:grid-cols-2">
+            <div className="space-y-2">
+              <Label htmlFor="settings-focus-default">طول پیش‌فرض جلسه</Label>
+              <Select value={focusDefault} onValueChange={setFocusDefault}>
+                <SelectTrigger id="settings-focus-default" className="w-full">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  {focusDurationsList.map((m) => (
+                    <SelectItem key={m} value={String(m)}>
+                      {formatFa(m)} دقیقه
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </div>
+            <div className="space-y-2">
+              <Label htmlFor="settings-focus-goal">هدف روزانهٔ تمرکز (دقیقه)</Label>
+              <Input
+                id="settings-focus-goal"
+                type="number"
+                min={0}
+                max={960}
+                step={5}
+                value={focusGoal}
+                onChange={(e) => setFocusGoal(e.target.value)}
+              />
+              <p className="text-xs text-muted-foreground">
+                صفر = بدون هدف؛ در ویجت «در یک نگاه» کنار ساعتِ صفحهٔ تمرکز پیشرفت هدف دیده می‌شود.
+              </p>
+            </div>
+          </div>
+          <Button onClick={() => void saveFocusPrefs()} disabled={focusBusy} className="h-11">
+            {focusBusy ? <Loader2 className="size-4 animate-spin" aria-hidden="true" /> : <Save className="size-4" aria-hidden="true" />}
+            ذخیرهٔ تنظیمات تمرکز
           </Button>
         </CardContent>
       </Card>

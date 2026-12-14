@@ -1,9 +1,46 @@
 "use client";
 
+/**
+ * Wave #68 — the focus section goes professional (owner request):
+ *  «بخش تمرکز حرفه‌ای تر باشد و در کنار ساعت یک ویجت ایجاد کنند و در موبایل
+ *   هم حرفه ای تایمر زیبا و کاربردی و واکنش گرا ایجاد کنند و در بخش تنظیمات
+ *   قابل تغییر و ویرایش باشد».
+ *
+ * What changed (everything else — honest history, honest stats, the server
+ * round-trip — is the same contract as waves #40/#53):
+ *  - THE CLOCK: a bigger responsive ring (size-44 → sm:size-56) with a
+ *    gradient stroke; the big digits show the REMAINING time while inside
+ *    the plan and switch to the honest elapsed overshoot after it.
+ *  - THE WIDGET NEXT TO THE CLOCK («در یک نگاه»): a bordered panel beside
+ *    the ring on md+ (stacked under the clock on mobile) with the live
+ *    Tehran-time clock, session start (Jalali), progress bar, remaining /
+ *    overshoot, and today's focus against the daily goal — every number is
+ *    real (stats module), never invented; an unset goal says so honestly.
+ *  - SETTINGS-DRIVEN durations: session-length chips come from the account
+ *    settings (focusDurations / focusDefaultMinutes — editable in تنظیمات),
+ *    parsed through src/lib/focus-prefs.ts with the original [15,25,45,60]
+ *    fallback; a corrupted row can never break the page.
+ */
+
 import * as React from "react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
-import { AlarmClock, CheckCircle2, Loader2, Play, RefreshCw, Square, Timer, XCircle, XOctagon } from "lucide-react";
+import {
+  AlarmClock,
+  CalendarClock,
+  CheckCircle2,
+  Clock,
+  Gauge,
+  Hourglass,
+  Loader2,
+  Play,
+  RefreshCw,
+  Square,
+  Target,
+  Timer,
+  XCircle,
+  XOctagon,
+} from "lucide-react";
 import { toast } from "@/lib/toast";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -22,6 +59,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
+import { Progress } from "@/components/ui/progress";
 import { Skeleton } from "@/components/ui/skeleton";
 import {
   Table,
@@ -39,7 +77,19 @@ import { ConfirmDialog } from "@/components/shared/confirm-dialog";
 import { StatCard } from "@/components/shared/stat-card";
 import { Pager } from "@/components/shared/pager";
 import { api } from "@/components/shared/api-client";
-import { formatDateTimeFa, formatFa, formatMinutes, OPEN_TASK_STATUSES } from "@/components/shared/format";
+import { useSettings } from "@/components/shared/settings-context";
+import {
+  formatDateTimeFa,
+  formatFa,
+  formatMinutes,
+  OPEN_TASK_STATUSES,
+} from "@/components/shared/format";
+import {
+  parseFocusDailyGoal,
+  parseFocusDurations,
+  resolveFocusDefaultMinutes,
+} from "@/lib/focus-prefs";
+import { cn } from "@/lib/utils";
 import type {
   FocusRecentSessionDto,
   FocusSessionDto,
@@ -49,17 +99,38 @@ import type {
   Task,
 } from "@/components/shared/api-types";
 
-const PLANNED_OPTIONS = [15, 25, 45, 60] as const;
-
 const RING_RADIUS = 54;
 const RING_CIRCUMFERENCE = 2 * Math.PI * RING_RADIUS;
+/** Single ring instance on the page — a stable gradient id is safe. */
+const RING_GRADIENT_ID = "focus-ring-gradient";
 
 function twoFa(n: number): string {
   return new Intl.NumberFormat("fa-IR", { minimumIntegerDigits: 2, useGrouping: false }).format(n);
 }
 
+/** Live wall-clock in the settings timezone (Persian digits, HH:MM:SS). */
+function liveClockFa(tz: string, at: Date): string {
+  try {
+    return new Intl.DateTimeFormat("fa-IR", {
+      hour: "2-digit",
+      minute: "2-digit",
+      second: "2-digit",
+      hour12: false,
+      timeZone: tz,
+    }).format(at);
+  } catch {
+    return new Intl.DateTimeFormat("fa-IR", {
+      hour: "2-digit",
+      minute: "2-digit",
+      second: "2-digit",
+      hour12: false,
+    }).format(at);
+  }
+}
+
 function FocusPageInner() {
   const searchParams = useSearchParams();
+  const { settings } = useSettings();
   const [session, setSession] = React.useState<FocusSessionDto | null>(null);
   const [stats, setStats] = React.useState<FocusStatsDto | null>(null);
   const [recent, setRecent] = React.useState<FocusRecentSessionDto[]>([]);
@@ -71,12 +142,35 @@ function FocusPageInner() {
   const [historyPager, setHistoryPager] = React.useState<{ page: number; pageSize: number; hasMore: boolean } | null>(null);
   const [selectedTaskId, setSelectedTaskId] = React.useState(searchParams.get("taskId") ?? "");
   const [plannedMinutes, setPlannedMinutes] = React.useState("25");
+  // Wave #68 — before the user picks a chip themselves, the account default
+  // (تنظیمات تمرکز) wins as soon as it arrives.
+  const plannedTouchedRef = React.useRef(false);
   const [result, setResult] = React.useState("");
   const [notes, setNotes] = React.useState("");
   const [tick, setTick] = React.useState(0);
   const [starting, setStarting] = React.useState(false);
   const [stopping, setStopping] = React.useState(false);
   const [abandonOpen, setAbandonOpen] = React.useState(false);
+
+  // Wave #68 — settings-driven durations (editable in تنظیمات، honest fallback).
+  const durations = React.useMemo(
+    () => parseFocusDurations(settings?.focusDurations),
+    [settings?.focusDurations],
+  );
+  const defaultMinutes = React.useMemo(
+    () => resolveFocusDefaultMinutes(durations, settings?.focusDefaultMinutes),
+    [durations, settings?.focusDefaultMinutes],
+  );
+  const dailyGoal = React.useMemo(
+    () => parseFocusDailyGoal(settings?.focusDailyGoalMinutes),
+    [settings?.focusDailyGoalMinutes],
+  );
+  const tz = settings?.timezone || "Asia/Tehran";
+
+  React.useEffect(() => {
+    if (plannedTouchedRef.current) return;
+    setPlannedMinutes(String(defaultMinutes));
+  }, [defaultMinutes]);
 
   const load = React.useCallback(async () => {
     setLoading(true);
@@ -208,8 +302,13 @@ function FocusPageInner() {
   const plannedSeconds = session ? session.plannedMinutes * 60 : 0;
   const progress =
     session && plannedSeconds > 0 ? Math.min(1, elapsedSeconds / plannedSeconds) : 0;
-  const mm = Math.floor(elapsedSeconds / 60);
-  const ss = elapsedSeconds % 60;
+  const overSeconds = Math.max(0, elapsedSeconds - plannedSeconds);
+  const withinPlan = elapsedSeconds <= plannedSeconds;
+  const remainingSeconds = Math.max(0, plannedSeconds - elapsedSeconds);
+  const progressPercent = Math.round(progress * 100);
+  // The widget's live wall clock — re-rendered every second by `tick`.
+  const now = new Date();
+  const todayMinutes = stats?.todayMinutes ?? 0;
 
   return (
     <div className="space-y-6">
@@ -250,44 +349,145 @@ function FocusPageInner() {
             </CardDescription>
           </CardHeader>
           <CardContent className="space-y-6">
-            <div className="flex flex-col items-center gap-4">
-              <div className="relative size-40">
-                <svg viewBox="0 0 128 128" className="size-40 -rotate-90">
-                  <circle
-                    cx="64"
-                    cy="64"
-                    r={RING_RADIUS}
-                    fill="none"
-                    strokeWidth="10"
-                    className="stroke-muted"
-                  />
-                  <circle
-                    cx="64"
-                    cy="64"
-                    r={RING_RADIUS}
-                    fill="none"
-                    strokeWidth="10"
-                    strokeLinecap="round"
-                    strokeDasharray={RING_CIRCUMFERENCE}
-                    strokeDashoffset={RING_CIRCUMFERENCE * (1 - progress)}
-                    className="stroke-primary transition-[stroke-dashoffset] duration-1000 ease-linear"
-                  />
-                </svg>
-                <div className="absolute inset-0 flex flex-col items-center justify-center">
-                  <p className="text-3xl font-bold tabular-nums">
-                    {formatFa(mm)}:{twoFa(ss)}
-                  </p>
-                  <p className="text-xs text-muted-foreground">از {formatMinutes(session.plannedMinutes)}</p>
+            {/* Wave #68 — the clock and, در کنارش، the glance widget. */}
+            <div className="grid gap-6 lg:grid-cols-[auto,minmax(0,1fr)] lg:items-center">
+              {/* THE CLOCK — responsive, gradient ring, remaining-time digits */}
+              <div className="flex flex-col items-center gap-3">
+                <div className="relative size-44 sm:size-52 lg:size-56">
+                  <svg viewBox="0 0 128 128" className="size-44 -rotate-90 sm:size-52 lg:size-56">
+                    <defs>
+                      <linearGradient id={RING_GRADIENT_ID} x1="0%" y1="0%" x2="100%" y2="100%">
+                        <stop offset="0%" className="[stop-color:var(--color-primary)]" />
+                        <stop offset="100%" className="[stop-color:var(--color-primary)]" stopOpacity="0.55" />
+                      </linearGradient>
+                    </defs>
+                    <circle
+                      cx="64"
+                      cy="64"
+                      r={RING_RADIUS}
+                      fill="none"
+                      strokeWidth="9"
+                      className="stroke-muted"
+                    />
+                    <circle
+                      cx="64"
+                      cy="64"
+                      r={RING_RADIUS}
+                      fill="none"
+                      strokeWidth="9"
+                      strokeLinecap="round"
+                      strokeDasharray={RING_CIRCUMFERENCE}
+                      strokeDashoffset={RING_CIRCUMFERENCE * (1 - progress)}
+                      stroke={`url(#${RING_GRADIENT_ID})`}
+                      className="transition-[stroke-dashoffset] duration-1000 ease-linear"
+                    />
+                  </svg>
+                  <div className="absolute inset-0 flex flex-col items-center justify-center gap-0.5">
+                    {withinPlan ? (
+                      <>
+                        <p className="text-4xl font-bold tabular-nums sm:text-5xl">
+                          {formatFa(Math.floor(remainingSeconds / 60))}:{twoFa(remainingSeconds % 60)}
+                        </p>
+                        <p className="text-[11px] font-medium text-muted-foreground">باقی‌مانده</p>
+                        <p className="text-[11px] text-muted-foreground tabular-nums">
+                          گذشته: {formatFa(Math.floor(elapsedSeconds / 60))}:{twoFa(elapsedSeconds % 60)}
+                        </p>
+                      </>
+                    ) : (
+                      <>
+                        <p className="text-4xl font-bold tabular-nums text-amber-600 sm:text-5xl">
+                          {formatFa(Math.floor(elapsedSeconds / 60))}:{twoFa(elapsedSeconds % 60)}
+                        </p>
+                        <p className="text-[11px] font-medium text-amber-600">گذشته از برنامه</p>
+                      </>
+                    )}
+                  </div>
                 </div>
+                {overSeconds > 0 ? (
+                  <p className="flex items-center justify-center gap-1.5 text-center text-sm font-medium text-amber-600">
+                    <AlarmClock className="size-4 shrink-0" aria-hidden="true" />
+                    {formatFa(Math.floor(overSeconds / 60))} دقیقه گذشته از زمان برنامه‌ریزی‌شده
+                  </p>
+                ) : null}
+              </div>
+
+              {/* THE WIDGET — در کنار ساعت («در یک نگاه») */}
+              <div
+                className="rounded-xl border bg-muted/30 p-4 sm:p-5"
+                aria-label="جلسه در یک نگاه"
+              >
+                <div className="flex items-center justify-between gap-3 border-b pb-2.5">
+                  <p className="flex items-center gap-1.5 text-sm font-semibold">
+                    <Gauge className="size-4 text-primary" aria-hidden="true" />
+                    جلسه در یک نگاه
+                  </p>
+                  <p
+                    className="flex items-center gap-1.5 text-sm font-medium tabular-nums text-muted-foreground"
+                    title="ساعت اکنون"
+                  >
+                    <Clock className="size-3.5" aria-hidden="true" />
+                    {liveClockFa(tz, now)}
+                  </p>
+                </div>
+                <dl className="mt-3 grid gap-x-6 gap-y-3.5 sm:grid-cols-2">
+                  <div className="space-y-1.5">
+                    <dt className="flex items-center gap-1.5 text-xs text-muted-foreground">
+                      <CalendarClock className="size-3.5" aria-hidden="true" />
+                      شروع جلسه
+                    </dt>
+                    <dd className="text-sm font-medium">{formatDateTimeFa(session.startedAt, tz)}</dd>
+                  </div>
+                  <div className="space-y-1.5">
+                    <dt className="flex items-center gap-1.5 text-xs text-muted-foreground">
+                      <Hourglass className="size-3.5" aria-hidden="true" />
+                      {withinPlan ? "زمان باقی‌مانده" : "اضافه‌کاری"}
+                    </dt>
+                    <dd className={cn("text-sm font-medium tabular-nums", !withinPlan && "text-amber-600")}>
+                      {withinPlan
+                        ? `${formatFa(Math.floor(remainingSeconds / 60))}:${twoFa(remainingSeconds % 60)} از ${formatMinutes(session.plannedMinutes)}`
+                        : `+${formatFa(Math.floor(overSeconds / 60))} دقیقه`}
+                    </dd>
+                  </div>
+                  <div className="space-y-1.5 sm:col-span-2">
+                    <dt className="flex items-center justify-between gap-2 text-xs text-muted-foreground">
+                      <span className="flex items-center gap-1.5">
+                        <Gauge className="size-3.5" aria-hidden="true" />
+                        پیشرفت جلسه
+                      </span>
+                      <span className="font-medium tabular-nums text-foreground">{formatFa(progressPercent)}٪</span>
+                    </dt>
+                    <dd>
+                      <Progress value={progressPercent} aria-label="پیشرفت جلسه تمرکز" />
+                    </dd>
+                  </div>
+                  <div className="space-y-1.5 sm:col-span-2">
+                    <dt className="flex items-center gap-1.5 text-xs text-muted-foreground">
+                      <Target className="size-3.5" aria-hidden="true" />
+                      تمرکز امروز
+                      {dailyGoal > 0 ? (
+                        <span className="tabular-nums">— هدف: {formatMinutes(dailyGoal)}</span>
+                      ) : null}
+                    </dt>
+                    <dd className="space-y-1.5">
+                      <p className="text-sm font-medium tabular-nums">{formatMinutes(todayMinutes)}</p>
+                      {dailyGoal > 0 ? (
+                        <Progress
+                          value={Math.min(100, Math.round((todayMinutes / dailyGoal) * 100))}
+                          aria-label="پیشرفت هدف روزانهٔ تمرکز"
+                        />
+                      ) : (
+                        <Link
+                          href="/settings"
+                          className="text-xs text-muted-foreground underline-offset-2 hover:underline"
+                        >
+                          هدف روزانه تنظیم نشده — از تنظیمات تمرکز فعال کنید
+                        </Link>
+                      )}
+                    </dd>
+                  </div>
+                </dl>
               </div>
             </div>
-
-            {elapsedSeconds > plannedSeconds ? (
-              <p className="flex items-center justify-center gap-1.5 text-sm font-medium text-amber-600">
-                <AlarmClock className="size-4" aria-hidden="true" />
-                بیشتر از برنامه — {formatFa(Math.floor((elapsedSeconds - plannedSeconds) / 60))} دقیقه گذشته از زمان برنامه‌ریزی‌شده
-              </p>
-            ) : null}
 
             <div className="grid gap-4 sm:grid-cols-2">
               <div className="space-y-2">
@@ -313,11 +513,11 @@ function FocusPageInner() {
             </div>
 
             <div className="flex flex-wrap gap-2">
-              <Button onClick={() => void stop()} disabled={stopping} className="h-11 flex-1 sm:flex-none">
+              <Button onClick={() => void stop()} disabled={stopping} className="h-12 w-full sm:h-11 sm:w-auto sm:px-10">
                 {stopping ? <Loader2 className="size-4 animate-spin" aria-hidden="true" /> : <Square className="size-4" aria-hidden="true" />}
                 پایان و ثبت زمان
               </Button>
-              <Button variant="outline" onClick={() => setAbandonOpen(true)} className="h-11">
+              <Button variant="outline" onClick={() => setAbandonOpen(true)} className="h-12 w-full sm:h-11 sm:w-auto">
                 <XCircle className="size-4" aria-hidden="true" />
                 رها کردن جلسه
               </Button>
@@ -332,7 +532,7 @@ function FocusPageInner() {
         <Card>
           <CardHeader className="pb-3">
             <CardTitle className="text-base">جلسه جدید</CardTitle>
-            <CardDescription>وظیفه و طول جلسه را انتخاب کنید.</CardDescription>
+            <CardDescription>وظیفه و طول جلسه را انتخاب کنید — طول‌ها از تنظیمات تمرکز می‌آیند.</CardDescription>
           </CardHeader>
           <CardContent className="space-y-4">
             {openTasks.length === 0 ? (
@@ -365,21 +565,38 @@ function FocusPageInner() {
                   </div>
                   <div className="space-y-2">
                     <Label htmlFor="focus-planned">طول جلسه</Label>
-                    <Select value={plannedMinutes} onValueChange={setPlannedMinutes}>
-                      <SelectTrigger id="focus-planned" className="w-full">
-                        <SelectValue />
-                      </SelectTrigger>
-                      <SelectContent>
-                        {PLANNED_OPTIONS.map((m) => (
-                          <SelectItem key={m} value={String(m)}>
+                    {/* Wave #68 — chips instead of a select: the professional
+                        timer look; options come from تنظیمات (5–240 enforced
+                        on both ends). */}
+                    <div
+                      id="focus-planned"
+                      role="group"
+                      aria-label="طول جلسه"
+                      className="flex flex-wrap gap-2"
+                    >
+                      {durations.map((m) => {
+                        const active = plannedMinutes === String(m);
+                        return (
+                          <Button
+                            key={m}
+                            type="button"
+                            variant={active ? "default" : "outline"}
+                            size="sm"
+                            className="h-10 min-w-16 rounded-full px-4 tabular-nums"
+                            aria-pressed={active}
+                            onClick={() => {
+                              plannedTouchedRef.current = true;
+                              setPlannedMinutes(String(m));
+                            }}
+                          >
                             {formatMinutes(m)}
-                          </SelectItem>
-                        ))}
-                      </SelectContent>
-                    </Select>
+                          </Button>
+                        );
+                      })}
+                    </div>
                   </div>
                 </div>
-                <Button onClick={() => void start()} disabled={starting} className="h-12 w-full sm:w-auto sm:px-10">
+                <Button onClick={() => void start()} disabled={starting} className="h-12 w-full sm:h-12 sm:w-auto sm:px-10">
                   {starting ? <Loader2 className="size-4 animate-spin" aria-hidden="true" /> : <Play className="size-4" aria-hidden="true" />}
                   شروع جلسه
                 </Button>

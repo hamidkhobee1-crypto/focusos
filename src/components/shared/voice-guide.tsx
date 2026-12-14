@@ -41,6 +41,10 @@ import {
   getVoiceSpeaker,
   subscribeVoiceSpeaker,
 } from "@/lib/voice-speaker-pref";
+import {
+  getVoiceCaption,
+  subscribeVoiceCaption,
+} from "@/lib/voice-caption-pref";
 import { cn } from "@/lib/utils";
 
 // Single source of truth lives in the pure data module; re-exported here for
@@ -155,9 +159,22 @@ export function VoiceGuide({ clip, compact = false, className }: VoiceGuideProps
  * Fixed to the viewport bottom so it never covers neighboring controls;
  * z-index sits above Radix overlays (z-50) so the caption remains readable
  * while a dialog is open, below Sonner toasts.
+ *
+ * Wave #68 — visibility is a per-device preference (voice-caption-pref):
+ *   "desktop" (default) — shown on md+ screens only. On a phone the owner
+ *     found the text box unprofessional («حرفه‌ای عمل کن و نشان نده») so on
+ *     mobile the bar does not appear; `hidden md:block` also removes it from
+ *     the accessibility tree there, while the AUDIO itself never changes.
+ *   "always" — every device (accessibility kept for deaf/muted contexts).
+ *   "never"  — the bar renders nothing anywhere.
  */
 export function VoiceGuideCaptionBar() {
   const [state, setState] = React.useState<PlaybackState | null>(null);
+  const caption = React.useSyncExternalStore(
+    subscribeVoiceCaption,
+    getVoiceCaption,
+    () => "desktop" as const,
+  );
 
   React.useEffect(() => {
     return voiceGuidePlayback.subscribe(setState);
@@ -168,6 +185,7 @@ export function VoiceGuideCaptionBar() {
   }, []);
 
   if (!state) return null;
+  if (caption === "never") return null;
   const text = VOICE_GUIDE_TRANSCRIPTS[state.clip as VoiceGuideClip];
 
   return (
@@ -175,7 +193,10 @@ export function VoiceGuideCaptionBar() {
       role="status"
       aria-live="polite"
       dir="rtl"
-      className="fixed inset-x-0 bottom-0 z-[60] border-t bg-background/95 backdrop-blur supports-[backdrop-filter]:bg-background/85"
+      className={cn(
+        "fixed inset-x-0 bottom-0 z-[60] border-t bg-background/95 backdrop-blur supports-[backdrop-filter]:bg-background/85",
+        caption === "desktop" && "hidden md:block",
+      )}
     >
       <div className="mx-auto flex w-full max-w-3xl items-start gap-3 px-4 py-2.5">
         <Volume2 className="mt-1 size-4 shrink-0 text-primary" aria-hidden="true" />

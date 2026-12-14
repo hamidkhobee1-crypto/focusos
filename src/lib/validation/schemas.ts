@@ -546,6 +546,11 @@ export const settingsUpdateSchema = z.object({
     .optional(),
   dailyCapacityMinutes: z.number().int().min(15).max(720).optional(),
   currency: z.string().trim().min(2).max(8).optional(),
+  // ── Focus timer preferences (wave #68 — «تمرکز حرفه‌ای‌تر») ──
+  // Same integer envelope as focusStartSchema (5–240); goal 0 = off.
+  focusDefaultMinutes: z.number().int().min(5).max(240).optional(),
+  focusDurations: z.array(z.number().int().min(5).max(240)).min(1).max(10).optional(),
+  focusDailyGoalMinutes: z.number().int().min(0).max(960).optional(),
   // ── Personal Operating Profile ──
   skills: z.array(z.string().trim().min(1).max(60)).max(30).optional(),
   weeklyFreeHours: z.number().int().min(0).max(100).optional(),
