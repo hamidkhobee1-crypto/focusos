@@ -61,13 +61,14 @@ import { PageHeader } from "@/components/shared/page-header";
 import { VoiceGuide } from "@/components/shared/voice-guide";
 import { EmptyState } from "@/components/shared/empty-state";
 import { api, ApiClientError } from "@/components/shared/api-client";
-import { broadcastAgentState, agentModeLabel, type AgentStatePayload } from "@/components/shared/agent-indicator";
+import { agentModeLabel } from "@/components/shared/agent-indicator";
+import { broadcastAgentSnapshot, type AgentSnapshot } from "@/lib/agent-state-store";
 import { parseAgentPrefs } from "@/lib/agent-prefs";
 import { cn } from "@/lib/utils";
 
 type AgentMode = "OFF" | "ADVISOR" | "COPILOT" | "PILOT";
 
-type AgentState = AgentStatePayload["agent"];
+type AgentState = AgentSnapshot;
 
 interface Recommendation {
   taskId: string;
@@ -163,7 +164,7 @@ export default function AgentPage() {
       setBudget(String(p.maxActionsPerDay));
       setQuietStart(String(p.quietStartHour));
       setQuietEnd(String(p.quietEndHour));
-      broadcastAgentState(payload.agent);
+      broadcastAgentSnapshot(payload.agent);
     } catch (error) {
       toast.error(error instanceof ApiClientError ? error.message : "بارگذاری وضعیت ایجنت ناموفق بود");
     } finally {

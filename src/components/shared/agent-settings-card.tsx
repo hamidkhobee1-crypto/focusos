@@ -34,9 +34,8 @@ import { VoiceGuide } from "@/components/shared/voice-guide";
 import { api, ApiClientError } from "@/components/shared/api-client";
 import {
   agentModeLabel,
-  broadcastAgentState,
-  type AgentStatePayload,
 } from "@/components/shared/agent-indicator";
+import { broadcastAgentSnapshot, type AgentSnapshot } from "@/lib/agent-state-store";
 import { parseAgentPrefs } from "@/lib/agent-prefs";
 import { cn } from "@/lib/utils";
 
@@ -50,7 +49,7 @@ const MODE_OPTIONS: { value: AgentMode; label: string; hint: string }[] = [
 ];
 
 export function AgentSettingsCard() {
-  const [state, setState] = React.useState<AgentStatePayload["agent"] | null>(null);
+  const [state, setState] = React.useState<AgentSnapshot | null>(null);
   const [busy, setBusy] = React.useState<string | null>(null);
   const [killOpen, setKillOpen] = React.useState(false);
   const [rearmOpen, setRearmOpen] = React.useState(false);
@@ -62,13 +61,13 @@ export function AgentSettingsCard() {
 
   const load = React.useCallback(async () => {
     try {
-      const payload = await api<{ agent: AgentStatePayload["agent"] }>("/api/agent");
+      const payload = await api<{ agent: AgentSnapshot }>("/api/agent");
       setState(payload.agent);
       const p = parseAgentPrefs(payload.agent.prefsRaw);
       setBudget(String(p.maxActionsPerDay));
       setQuietStart(String(p.quietStartHour));
       setQuietEnd(String(p.quietEndHour));
-      broadcastAgentState(payload.agent);
+      broadcastAgentSnapshot(payload.agent);
     } catch {
       /* the card degrades quietly; the console page owns the loud errors */
     }

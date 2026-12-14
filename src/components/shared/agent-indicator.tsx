@@ -9,38 +9,28 @@
  * runs POST /api/agent/tick so the pilot/copilot keeps steering. It renders
  * NOTHING and never throws — a dead heartbeat must never break the shell.
  *
- * INDICATOR: a small, quiet chip in the shell header. It listens to the
- * heartbeat's broadcast (`fos:agent-state` window events), shows the active
- * mode, and turns red when the emergency kill switch (کلید قطع اضطراری) is
- * blown. Clicking it opens /agent. Monochrome + destructive tokens only —
- * no per-theme colors, so all 21 theme palettes stay intact.
+ * INDICATOR: a small, quiet chip in the shell header. It reads the shared
+ * external store (`src/lib/agent-state-store.ts`, useSyncExternalStore —
+ * the wave-66 pattern; no setState in effects), shows the active mode, and
+ * turns red when the emergency kill switch (کلید قطع اضطراری) is blown.
+ * Clicking it opens /agent. Monochrome + destructive tokens only — no
+ * per-theme colors, so all 21 theme palettes stay intact.
  */
 
-import { useCallback, useEffect, useState } from "react";
+import { useEffect } from "react";
 import Link from "next/link";
 import { Bot, ShieldBan } from "lucide-react";
+import { useSyncExternalStore } from "react";
 import { api } from "@/components/shared/api-client";
+import {
+  AGENT_STATE_EVENT,
+  broadcastAgentSnapshot,
+  getAgentSnapshot,
+  setAgentSnapshot,
+  subscribeAgentState,
+  type AgentSnapshot,
+} from "@/lib/agent-state-store";
 import { cn } from "@/lib/utils";
-
-export interface AgentStatePayload {
-  agent: {
-    mode: "OFF" | "ADVISOR" | "COPILOT" | "PILOT";
-    killed: boolean;
-    killReason: string;
-    killPreviousMode: string;
-    killedAt: string | null;
-    lastTickAt: string | null;
-    actionsUsedToday: number;
-    prefsRaw: string;
-  };
-}
-
-export const AGENT_STATE_EVENT = "fos:agent-state";
-
-export function broadcastAgentState(state: AgentStatePayload["agent"] | null): void {
-  if (typeof window === "undefined" || !state) return;
-  window.dispatchEvent(new CustomEvent(AGENT_STATE_EVENT, { detail: state }));
-}
 
 const MODE_LABEL: Record<string, string> = {
   OFF: "خاموش",
@@ -61,25 +51,25 @@ export function AgentHeartbeat() {
     const probe = async () => {
       if (cancelled) return;
       try {
-        const payload = await api<AgentStatePayload>("/api/agent");
+        const payload = await api<{ agent: AgentSnapshot }>("/api/agent");
         const agent = payload.agent;
-        broadcastAgentState(agent);
+        if (cancelled) return;
+        setAgentSnapshot(agent);
         if (!agent.killed && agent.mode !== "OFF") {
           await api<{ result: unknown }>("/api/agent/tick", { method: "POST" });
-          broadcastAgentState(agent); // the tick's audit trail lives server-side
         }
       } catch {
         // honest silence: auth/edge blips must not spam the console
       } finally {
-        if (!cancelled) timer = setTimeout(probe, 60_000);
+        if (!cancelled && timer === null) timer = setTimeout(() => { timer = null; probe(); }, 60_000);
       }
     };
 
     const onVisibility = () => {
-      if (document.visibilityState === "visible" && !timer) probe();
+      if (document.visibilityState === "visible") probe();
     };
 
-    probe();
+    void probe();
     document.addEventListener("visibilitychange", onVisibility);
     return () => {
       cancelled = true;
@@ -91,33 +81,27 @@ export function AgentHeartbeat() {
 }
 
 export function AgentIndicator() {
-  const [state, setState] = useState<AgentStatePayload["agent"] | null>(null);
-
-  const sync = useCallback(async () => {
-    try {
-      const payload = await api<AgentStatePayload>("/api/agent");
-      const agent = payload.agent;
-      setState(agent);
-      broadcastAgentState(agent);
-    } catch {
-      /* quiet */
-    }
-  }, []);
+  const state = useSyncExternalStore(subscribeAgentState, getAgentSnapshot, () => null);
 
   useEffect(() => {
-    sync();
+    const sync = async () => {
+      try {
+        const payload = await api<{ agent: AgentSnapshot }>("/api/agent");
+        if (payload.agent) setAgentSnapshot(payload.agent);
+      } catch {
+        /* quiet */
+      }
+    };
+    void sync();
     const onEvent = (e: Event) => {
-      const detail = (e as CustomEvent).detail as AgentStatePayload["agent"] | undefined;
-      if (detail) setState(detail);
+      const detail = (e as CustomEvent).detail as AgentSnapshot | undefined;
+      if (detail) setAgentSnapshot(detail);
     };
     window.addEventListener(AGENT_STATE_EVENT, onEvent);
-    const onFocus = () => sync();
-    window.addEventListener("focus", onFocus);
     return () => {
       window.removeEventListener(AGENT_STATE_EVENT, onEvent);
-      window.removeEventListener("focus", onFocus);
     };
-  }, [sync]);
+  }, []);
 
   if (!state || (state.mode === "OFF" && !state.killed)) return null;
 
