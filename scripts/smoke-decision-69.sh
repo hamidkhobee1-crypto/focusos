@@ -155,20 +155,45 @@ PYEOF
   then ok "ADVISOR tick: real-task recommendation with reasons, zero mutations"
   else bad "ADVISOR tick failed (mode $MC / tick $TC)"; fi
 
-  # D2 — PILOT: PLAN_ENSURED once, idempotent second tick
+  # D2 — quiet hours are LIVE: the default window 23→6 (and the probe's own
+  # 22→6 above) means a night run must push NOTHING — the engine's honest
+  # restraint is itself a contract.
+  TC=$(api -X POST "$BASE/api/agent/tick" -H 'Content-Type: application/json' -d '{}')
+  if [ "$TC" = "200" ] && python3 - <<'PYEOF' 2>/dev/null
+import json
+from datetime import datetime, timezone, timedelta
+hour = int(datetime.now(timezone(timedelta(hours=3, minutes=30))).strftime('%H'))
+quiet_window = hour >= 22 or hour < 6
+d = json.load(open('/tmp/s69-last.json'))
+r = d.get('data', d).get('result')
+if quiet_window:
+    assert r['skipped']['quietHours'] is True, r['skipped']
+    assert r['autoActions'] == [], r['autoActions']
+else:
+    assert r['skipped']['quietHours'] is False, r['skipped']
+PYEOF
+  then ok "quiet hours live: night tick pushes nothing (engine restraint verified)"
+  else bad "quiet-hours check failed (HTTP $TC)"; fi
+
+  # D3 — PILOT: disable quiet hours explicitly (start == end ⇒ off), then
+  # PLAN_ENSURED once, idempotent second tick.
+  PC=$(api -X PATCH "$BASE/api/settings" -H 'Content-Type: application/json' -d '{
+    "agentPrefs": { "maxActionsPerDay": 1, "quietStartHour": 6, "quietEndHour": 6 }
+  }')
   MC=$(api -X POST "$BASE/api/agent/mode" -H 'Content-Type: application/json' -d '{"mode": "PILOT"}')
   TC=$(api -X POST "$BASE/api/agent/tick" -H 'Content-Type: application/json' -d '{}')
   if [ "$TC" = "200" ] && python3 - <<'PYEOF' 2>/dev/null
 import json
 d = json.load(open('/tmp/s69-last.json'))
 r = d.get('data', d).get('result')
+assert r['skipped']['quietHours'] is False, r['skipped']
 types = [a['type'] for a in r['autoActions']]
 assert 'PLAN_ENSURED' in types, types
 assert r['actionsUsedToday'] >= 1, r
-assert r['actionsCapToday'] == 2, r
+assert r['actionsCapToday'] == 1, r
 PYEOF
-  then ok "PILOT tick: PLAN_ENSURED logged within the day cap (2)"
-  else bad "PILOT tick failed (mode $MC / tick $TC)"; fi
+  then ok "PILOT tick: PLAN_ENSURED logged within the day cap (1)"
+  else bad "PILOT tick failed (prefs $PC / mode $MC / tick $TC)"; fi
 
   TC=$(api -X POST "$BASE/api/agent/tick" -H 'Content-Type: application/json' -d '{}')
   if [ "$TC" = "200" ] && python3 - <<'PYEOF' 2>/dev/null
@@ -219,15 +244,29 @@ PYEOF
 
   local RRC="000"
   RRC=$(api -X POST "$BASE/api/agent/rearm" -H 'Content-Type: application/json' -d '{"mode": "OFF"}')
+  local RA_STATE="000"
   if [ "$RRC" = "200" ] && python3 - <<'PYEOF' 2>/dev/null
 import json
 d = json.load(open('/tmp/s69-last.json'))
-a = d.get('data', d).get('agent', d.get('data', d))
-assert a['mode'] == 'OFF', a
-assert a['killed'] is False, a
+r = d.get('data', d)
+assert r['mode'] == 'OFF', r
+assert 'کلید' in r['clearedReason'] or 'اضطراری' in r['clearedReason'], r
 PYEOF
-  then ok "re-arm: fuse cleared, state clean (agent stays OFF by probe choice)"
-  else bad "re-arm failed (HTTP $RRC)"; fi
+  then
+    # Second phase — the fuse is really gone from the account state.
+    RA_STATE=$(api "$BASE/api/agent")
+    if [ "$RA_STATE" = "200" ] && python3 - <<'PYEOF' 2>/dev/null
+import json
+d = json.load(open('/tmp/s69-last.json'))
+a = d.get('data', d).get('agent')
+assert a['mode'] == 'OFF' and a['killed'] is False, a
+assert a['killReason'] == '' and a['killedAt'] is None, a
+PYEOF
+    then ok "re-arm: fuse cleared (echoed reason + verified account state clean)"
+    else bad "re-arm state verification failed (GET $RA_STATE)"; fi
+  else
+    bad "re-arm failed (HTTP $RRC)"
+  fi
 
   # F — bundle truth (decision #21: client-rendered pages → chunk truth)
   # Fetch WITH the probe cookie: unauthenticated requests 307 to /login.
