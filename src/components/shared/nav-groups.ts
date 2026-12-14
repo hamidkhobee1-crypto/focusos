@@ -1,6 +1,7 @@
 import {
   Activity,
   BarChart3,
+  Bot,
   CalendarCheck2,
   CalendarDays,
   CircleHelp,
@@ -51,6 +52,7 @@ export const NAV_GROUPS = [
       { href: "/tasks", label: "وظایف", icon: ListChecks },
       { href: "/planner", label: "برنامه روزانه", icon: CalendarDays },
       { href: "/focus", label: "تمرکز", icon: Timer },
+      { href: "/agent", label: "ایجنت هوشمند", icon: Bot },
     ],
   },
   {

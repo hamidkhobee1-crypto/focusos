@@ -17,6 +17,7 @@ const PROTECTED_PREFIXES = [
   "/tasks",
   "/planner",
   "/focus",
+  "/agent",
   "/finance",
   "/risks",
   "/evidence",

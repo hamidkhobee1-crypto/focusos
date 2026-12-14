@@ -86,6 +86,19 @@ model UserSettings {
   focusDefaultMinutes   Int     @default(25) // initially selected session length (5–240)
   focusDurations        String  @default("[15,25,45,60]") // session-length options
   focusDailyGoalMinutes Int     @default(0) // daily goal in minutes; 0 = no goal (honest)
+  // ── AI Agent mode (wave #69 — «ایجنت هوشمند») ──
+  // The agent NEVER acts unless the user explicitly enables a mode. OFF is the
+  // honest default; the emergency kill switch (کلید قطع اضطراری) is a
+  // persistent DB fuse: once blown, every agent entry point refuses until the
+  // user explicitly re-arms. Any halt records a reason (three laws).
+  agentMode         String    @default("OFF") // OFF | ADVISOR | COPILOT | PILOT
+  agentPrefs        String    @default("{}") // JSON AgentPrefs (maxActionsPerDay, quiet hours) — parsed by src/lib/agent-prefs.ts
+  agentKilledAt     DateTime? // emergency kill switch stamp; null = not killed
+  agentKillReason   String    @default("") // recorded reason at kill time (default: user action)
+  agentPreviousMode String    @default("") // mode frozen when the fuse blew (for honest re-arm context)
+  agentLastTickAt   DateTime? // last agent heartbeat the server executed
+  agentActionsDate  String    @default("") // YYYY-MM-DD (user tz) of the auto-action counter
+  agentActionsCount Int       @default(0) // auto-actions performed on agentActionsDate (bounded by prefs)
   createdAt            DateTime  @default(now())
   updatedAt            DateTime  @updatedAt
 

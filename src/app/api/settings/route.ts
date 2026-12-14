@@ -33,6 +33,8 @@ export const PATCH = withApi(
     ...(body.focusDefaultMinutes !== undefined ? { focusDefaultMinutes: body.focusDefaultMinutes } : {}),
     ...(body.focusDurations !== undefined ? { focusDurations: JSON.stringify(body.focusDurations) } : {}),
     ...(body.focusDailyGoalMinutes !== undefined ? { focusDailyGoalMinutes: body.focusDailyGoalMinutes } : {}),
+    // ── AI Agent preferences (wave #69) — mode/kill go through /api/agent/* ──
+    ...(body.agentPrefs !== undefined ? { agentPrefs: JSON.stringify(body.agentPrefs) } : {}),
     // ── Personal Operating Profile ──
     ...(body.skills !== undefined ? { skills: JSON.stringify(body.skills) } : {}),
     ...(body.weeklyFreeHours !== undefined ? { weeklyFreeHours: body.weeklyFreeHours } : {}),

@@ -43,6 +43,7 @@ import { CommandPalette, CommandPaletteTrigger } from "./command-palette";
 import { SettingsProvider, useSettings } from "./settings-context";
 import { AssistantWidget } from "./assistant-widget";
 import { NotificationBell } from "./notification-bell";
+import { AgentHeartbeat, AgentIndicator } from "./agent-indicator";
 import { UserAvatar } from "./user-avatar";
 
 /**
@@ -547,6 +548,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
               </div>
               <div className="flex items-center gap-1">
                 <CommandPaletteTrigger />
+                <AgentIndicator />
                 <NotificationBell />
                 <ThemeToggle />
                 <UserMenu />
@@ -583,6 +585,9 @@ export function AppShell({ children }: { children: React.ReactNode }) {
 
         {/* Floating AI guide — available on every dashboard page. */}
         <AssistantWidget />
+
+        {/* Agent heartbeat (wave #69): silent poller — never renders, never throws. */}
+        <AgentHeartbeat />
       </div>
     </SettingsProvider>
   );

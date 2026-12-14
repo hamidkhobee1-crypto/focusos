@@ -69,6 +69,7 @@ import { Pager } from "@/components/shared/pager";
 import { api } from "@/components/shared/api-client";
 import { useSettings } from "@/components/shared/settings-context";
 import { ConfirmDialog } from "@/components/shared/confirm-dialog";
+import { AgentSettingsCard } from "@/components/shared/agent-settings-card";
 import { currencyLabel, formatDateFa, formatFa } from "@/components/shared/format";
 import { cn } from "@/lib/utils";
 import { Switch } from "@/components/ui/switch";
@@ -1369,6 +1370,10 @@ export default function SettingsPage() {
           </Button>
         </CardContent>
       </Card>
+
+      {/* Wave #69 — AI agent settings (owner request: ایجنت هوشمند + کلید قطع
+          اضطراری). Self-contained card: mode ladder, prefs, kill switch. */}
+      <AgentSettingsCard />
 
       {/* Currency */}
       <Card>

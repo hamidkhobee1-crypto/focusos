@@ -1,0 +1,717 @@
+"use client";
+
+/**
+ * Agent console (wave #69 — «ایجنت هوشمند» + «کلید قطع اضطراری»).
+ *
+ * One page that owns the whole agent lifecycle:
+ *   1. the kill-switch banner (when the fuse is blown: reason + previous
+ *      mode + explicit re-arm dialog — the only path back),
+ *   2. the mode ladder (خاموش / مشاور / همکار / خلبان) with an honest
+ *      description of what each level may and may not do,
+ *   3. today's real briefing (counts from the user's own data — nothing
+ *      invented), the top-3 recommendations with their engine reasons,
+ *   4. the PILOT auto-action ledger (what actually happened today, capped),
+ *   5. the editable prefs (daily action budget + quiet hours) — mirrored in
+ *      the settings page card,
+ *   6. the big red emergency kill button with an optional reason.
+ *
+ * Honest scope note is printed on the page: the agent steers work INSIDE
+ * FocusOS; no phone-OS control is claimed or faked. Monochrome + semantic
+ * tokens only (theme-safe), RTL, mobile-first responsive.
+ */
+
+import * as React from "react";
+import {
+  AlertTriangle,
+  Bot,
+  Clock,
+  Eye,
+  Gauge,
+  Hourglass,
+  ListTodo,
+  Loader2,
+  Play,
+  RefreshCw,
+  ShieldBan,
+  ShieldCheck,
+  Sparkles,
+} from "lucide-react";
+import { toast } from "@/lib/toast";
+import { Button } from "@/components/ui/button";
+import {
+  Card,
+  CardContent,
+  CardDescription,
+  CardHeader,
+  CardTitle,
+} from "@/components/ui/card";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { Skeleton } from "@/components/ui/skeleton";
+import { Textarea } from "@/components/ui/textarea";
+import { PageHeader } from "@/components/shared/page-header";
+import { VoiceGuide } from "@/components/shared/voice-guide";
+import { EmptyState } from "@/components/shared/empty-state";
+import { api, ApiClientError } from "@/components/shared/api-client";
+import { broadcastAgentState, agentModeLabel, type AgentStatePayload } from "@/components/shared/agent-indicator";
+import { parseAgentPrefs } from "@/lib/agent-prefs";
+import { cn } from "@/lib/utils";
+
+type AgentMode = "OFF" | "ADVISOR" | "COPILOT" | "PILOT";
+
+type AgentState = AgentStatePayload["agent"];
+
+interface Recommendation {
+  taskId: string;
+  title: string;
+  plannedMinutes: number;
+  score: number;
+  reasons: string[];
+}
+
+interface AutoAction {
+  type: "PLAN_ENSURED" | "DEADLINE_WARNING";
+  detail: string;
+  reason: string;
+}
+
+interface TickPayload {
+  result: {
+    mode: AgentMode;
+    killed: boolean;
+    killReason: string;
+    killPreviousMode: string;
+    skipped: { quietHours: boolean; capReached: boolean; noTasks: boolean };
+    briefing: {
+      today: string;
+      capacityMinutes: number;
+      plannedMinutes: number;
+      planItems: number;
+      planDone: number;
+      openTasks: number;
+      overdueTasks: number;
+      focusMinutesToday: number;
+      activeMainProjects: number;
+      restDay: boolean;
+      nextDue: { title: string; dueDate: string; overdue: boolean } | null;
+    };
+    recommendations: Recommendation[];
+    autoActions: AutoAction[];
+    actionsUsedToday: number;
+    actionsCapToday: number;
+    prefs: { maxActionsPerDay: number; quietStartHour: number; quietEndHour: number };
+  };
+}
+
+const MODES: { value: AgentMode; label: string; title: string; description: string; icon: React.ElementType }[] = [
+  {
+    value: "OFF",
+    label: "خاموش",
+    title: "هیچ کاری نمی‌کند",
+    description: "ایجنت کاملاً بی‌اثر است — فقط خودت برنامه می‌ریزی.",
+    icon: ShieldBan,
+  },
+  {
+    value: "ADVISOR",
+    label: "مشاور",
+    title: "فقط ارزیابی و پیشنهاد",
+    description: "وضعیت را تحلیل می‌کند و سه اقدام بعدی را با چرایی پیشنهاد می‌دهد؛ هیچ داده‌ای را تغییر نمی‌دهد.",
+    icon: Eye,
+  },
+  {
+    value: "COPILOT",
+    label: "همکار",
+    title: "پیشنهاد + اقدام با تأیید تو",
+    description: "همان هدایت مشاور، به‌اضافهٔ دکمهٔ شروع تمرکز آماده — هر اقدام با یک لمس خودت انجام می‌شود.",
+    icon: Bot,
+  },
+  {
+    value: "PILOT",
+    label: "خلبان",
+    title: "اقدام خودکار محدود و ثبت‌شده",
+    description: "برنامهٔ روز را خودش می‌سازد و هشدار موعد می‌دهد — هر اقدام لاگ می‌شود، سقف روزانه دارد و با کلید قطع فوراً متوقف می‌شود.",
+    icon: Sparkles,
+  },
+];
+
+export default function AgentPage() {
+  const [state, setState] = React.useState<AgentState | null>(null);
+  const [tick, setTick] = React.useState<TickPayload["result"] | null>(null);
+  const [loading, setLoading] = React.useState(true);
+  const [busy, setBusy] = React.useState<string | null>(null);
+  const [killOpen, setKillOpen] = React.useState(false);
+  const [killReason, setKillReason] = React.useState("");
+  const [rearmOpen, setRearmOpen] = React.useState(false);
+  const [rearmMode, setRearmMode] = React.useState<AgentMode>("ADVISOR");
+  const [budget, setBudget] = React.useState<string>("6");
+  const [quietStart, setQuietStart] = React.useState<string>("23");
+  const [quietEnd, setQuietEnd] = React.useState<string>("6");
+
+  const load = React.useCallback(async () => {
+    try {
+      const payload = await api<{ agent: AgentState; timezone: string }>("/api/agent");
+      setState(payload.agent);
+      const p = parseAgentPrefs(payload.agent.prefsRaw);
+      setBudget(String(p.maxActionsPerDay));
+      setQuietStart(String(p.quietStartHour));
+      setQuietEnd(String(p.quietEndHour));
+      broadcastAgentState(payload.agent);
+    } catch (error) {
+      toast.error(error instanceof ApiClientError ? error.message : "بارگذاری وضعیت ایجنت ناموفق بود");
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
+  const runTick = React.useCallback(async () => {
+    try {
+      const payload = await api<TickPayload>("/api/agent/tick", { method: "POST" });
+      setTick(payload.result);
+      setState((s) =>
+        s
+          ? {
+              ...s,
+              mode: payload.result.mode,
+              killed: payload.result.killed,
+              killReason: payload.result.killReason,
+              killPreviousMode: payload.result.killPreviousMode,
+            }
+          : s
+      );
+      if (payload.result.autoActions.length > 0) {
+        toast.success(`${payload.result.autoActions.length} اقدام خودکار انجام شد`);
+      }
+    } catch (error) {
+      toast.error(error instanceof ApiClientError ? error.message : "ضربان ایجنت ناموفق بود");
+    }
+  }, []);
+
+  React.useEffect(() => {
+    load();
+  }, [load]);
+
+  React.useEffect(() => {
+    if (!state || state.killed || state.mode === "OFF") return;
+    runTick();
+    const t = setInterval(runTick, 60_000);
+    return () => clearInterval(t);
+  }, [state, runTick]);
+
+  const changeMode = async (next: AgentMode) => {
+    if (!state || state.killed) return;
+    setBusy(next);
+    try {
+      await api("/api/agent/mode", { method: "POST", body: JSON.stringify({ mode: next }) });
+      setState({ ...state, mode: next, killed: false });
+      toast.success(next === "OFF" ? "ایجنت خاموش شد" : `ایجنت روی حالت «${agentModeLabel(next)}» قرار گرفت`);
+      if (next !== "OFF") await runTick();
+    } catch (error) {
+      if (error instanceof ApiClientError && error.code === "AGENT_KILLED") {
+        toast.error("ابتدا کلید قطع اضطراری را بازنشانی کنید");
+      } else {
+        toast.error(error instanceof ApiClientError ? error.message : "تغییر حالت ناموفق بود");
+      }
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  const kill = async () => {
+    setBusy("kill");
+    try {
+      await api("/api/agent/kill", {
+        method: "POST",
+        body: JSON.stringify({ reason: killReason.trim() || undefined }),
+      });
+      toast.success("کلید قطع اضطراری فعال شد — ایجنت کاملاً متوقف است");
+      setKillOpen(false);
+      setKillReason("");
+      setTick(null);
+      await load();
+    } catch (error) {
+      toast.error(error instanceof ApiClientError ? error.message : "قطع اضطراری ناموفق بود");
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  const rearm = async () => {
+    setBusy("rearm");
+    try {
+      await api("/api/agent/rearm", { method: "POST", body: JSON.stringify({ mode: rearmMode }) });
+      toast.success(`کلید بازنشانی شد — ایجنت روی حالت «${agentModeLabel(rearmMode)}»`);
+      setRearmOpen(false);
+      await load();
+      if (rearmMode !== "OFF") await runTick();
+    } catch (error) {
+      toast.error(error instanceof ApiClientError ? error.message : "بازنشانی کلید ناموفق بود");
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  const savePrefs = async () => {
+    setBusy("prefs");
+    try {
+      await api("/api/settings", {
+        method: "PATCH",
+        body: JSON.stringify({
+          agentPrefs: {
+            maxActionsPerDay: Math.max(1, Math.min(50, Number(budget) || 6)),
+            quietStartHour: Math.max(0, Math.min(23, Number(quietStart) || 0)),
+            quietEndHour: Math.max(0, Math.min(23, Number(quietEnd) || 0)),
+          },
+        }),
+      });
+      toast.success("تنظیمات ایجنت ذخیره شد");
+      await load();
+    } catch (error) {
+      toast.error(error instanceof ApiClientError ? error.message : "ذخیرهٔ تنظیمات ناموفق بود");
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  const startFocus = async (taskId: string, minutes: number) => {
+    setBusy(`focus-${taskId}`);
+    try {
+      await api("/api/focus/start", { method: "POST", body: JSON.stringify({ taskId, plannedMinutes: minutes }) });
+      toast.success("جلسهٔ تمرکز شروع شد");
+    } catch (error) {
+      toast.error(error instanceof ApiClientError ? error.message : "شروع تمرکز ناموفق بود");
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  if (loading) {
+    return (
+      <div className="space-y-6">
+        <PageHeader title="ایجنت هوشمند" description="در حال بارگذاری وضعیت..." />
+        <Skeleton className="h-28 w-full" />
+        <Skeleton className="h-48 w-full" />
+        <Skeleton className="h-64 w-full" />
+      </div>
+    );
+  }
+
+  const killed = state?.killed ?? false;
+  const mode = (state?.mode ?? "OFF") as AgentMode;
+  const briefing = tick?.briefing;
+  const recommendations = tick?.recommendations ?? [];
+  const autoActions = tick?.autoActions ?? [];
+  const quickActionEnabled = (mode === "COPILOT" || mode === "PILOT") && !killed;
+  const budgetValue = Math.max(1, Math.min(50, Number(budget) || 6));
+
+  return (
+    <div className="space-y-6">
+      <PageHeader
+        title="ایجنت هوشمند"
+        description="هدایت کارها و وظایف درون فوکوس‌او‌اس — با کلید قطع اضطراری"
+        voiceClip="agent"
+      />
+
+      {/* Honest scope note — no fake phone-OS capability. */}
+      <Card className="border-dashed">
+        <CardContent className="flex gap-3 pt-4 text-xs leading-6 text-muted-foreground">
+          <AlertTriangle className="mt-0.5 size-4 shrink-0" aria-hidden="true" />
+          <p>
+            ایجنت فقط درون فوکوس‌او‌اس عمل می‌کند: برنامهٔ روز، وظایف، هشدار موعدها و جلسهٔ تمرکز.
+            کنترل سیستم‌عامل گوشی از طریق مرورگر ممکن نیست و هیچ توانایی ساختگی ادعا نمی‌شود. هر
+            اقدام خودکار لاگ می‌شود، سقف روزانه دارد و با کلید قطع اضطراری فوراً متوقف می‌گردد.
+          </p>
+        </CardContent>
+      </Card>
+
+      {/* Kill-switch banner */}
+      {killed ? (
+        <Card className="border-destructive bg-destructive/5">
+          <CardHeader className="pb-2">
+            <CardTitle className="flex items-center gap-2 text-destructive">
+              <ShieldBan className="size-5" aria-hidden="true" />
+              کلید قطع اضطراری فعال است
+            </CardTitle>
+            <CardDescription>
+              علت قطع: «{state?.killReason || "قطع اضطراری توسط کاربر"}»
+              {state?.killPreviousMode
+                ? ` — حالت پیش از قطع: ${agentModeLabel(state.killPreviousMode)}`
+                : ""}
+            </CardDescription>
+          </CardHeader>
+          <CardContent>
+            <Button
+              variant="outline"
+              className="border-destructive/40 text-destructive hover:bg-destructive/10"
+              onClick={() => setRearmOpen(true)}
+              disabled={busy !== null}
+            >
+              <ShieldCheck className="size-4" aria-hidden="true" />
+              بازنشانی کلید و فعال‌سازی مجدد
+            </Button>
+          </CardContent>
+        </Card>
+      ) : null}
+
+      {/* Mode ladder */}
+      <Card>
+        <CardHeader className="pb-3">
+          <CardTitle className="flex items-center gap-2">
+            <Bot className="size-5" aria-hidden="true" />
+            سطح اختیار ایجنت
+          </CardTitle>
+          <CardDescription>
+            {killed
+              ? "تا بازنشانی کلید، تغییر حالت قفل است."
+              : "ایجنت هرگز بدون اجازهٔ تو وارد نمی‌شود — هر سطح دقیقاً مشخص است چه می‌کند و چه کاری را نمی‌کند."}
+          </CardDescription>
+        </CardHeader>
+        <CardContent className="grid gap-3 sm:grid-cols-2">
+          {MODES.map((m) => {
+            const active = !killed && mode === m.value;
+            const disabled = killed || busy !== null;
+            return (
+              <button
+                key={m.value}
+                type="button"
+                onClick={() => changeMode(m.value)}
+                disabled={disabled}
+                aria-pressed={active}
+                className={cn(
+                  "rounded-xl border p-4 text-right transition-colors",
+                  active ? "border-foreground/60 bg-foreground/5" : "border-border hover:bg-muted/50",
+                  disabled && "cursor-not-allowed opacity-50"
+                )}
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <span className="flex items-center gap-2 font-semibold">
+                    <m.icon className="size-4" aria-hidden="true" />
+                    {m.label}
+                  </span>
+                  {busy === m.value ? <Loader2 className="size-4 animate-spin" aria-hidden="true" /> : null}
+                  {active ? <span className="text-xs text-muted-foreground">فعال</span> : null}
+                </div>
+                <p className="mt-1 text-sm font-medium">{m.title}</p>
+                <p className="mt-1 text-xs leading-5 text-muted-foreground">{m.description}</p>
+              </button>
+            );
+          })}
+        </CardContent>
+      </Card>
+
+      {/* Briefing */}
+      <Card>
+        <CardHeader className="pb-3">
+          <div className="flex items-center justify-between gap-2">
+            <CardTitle className="flex items-center gap-2">
+              <Gauge className="size-5" aria-hidden="true" />
+              ارزیابی وضعیت امروز
+            </CardTitle>
+            <Button variant="ghost" size="sm" onClick={runTick} disabled={killed}>
+              <RefreshCw className="size-4" aria-hidden="true" />
+              ضربان تازه
+            </Button>
+          </div>
+          <CardDescription>همهٔ اعداد از دادهٔ واقعی خودت — هیچ عددی ساخته نمی‌شود.</CardDescription>
+        </CardHeader>
+        <CardContent>
+          {briefing ? (
+            <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+              {[
+                { label: "وظایف باز", value: briefing.openTasks },
+                { label: "عقب‌افتاده", value: briefing.overdueTasks },
+                { label: "اقدام امروز", value: `${briefing.planDone}/${briefing.planItems}` },
+                { label: "تمرکز امروز", value: `${briefing.focusMinutesToday} دقیقه` },
+                {
+                  label: "برنامه‌ریزی‌شده",
+                  value: `${briefing.plannedMinutes}/${briefing.capacityMinutes} دقیقه`,
+                },
+                { label: "پروژهٔ فعال", value: briefing.activeMainProjects },
+                {
+                  label: "نزدیک‌ترین موعد",
+                  value: briefing.nextDue ? (briefing.nextDue.overdue ? "گذشته" : "پیش‌رو") : "—",
+                  title: briefing.nextDue?.title,
+                },
+                { label: "روز استراحت", value: briefing.restDay ? "بله" : "خیر" },
+              ].map((item) => (
+                <div key={item.label} className="rounded-lg border bg-muted/30 p-3">
+                  <p className="text-xs text-muted-foreground">{item.label}</p>
+                  <p className="mt-1 font-semibold" title={item.title}>
+                    {item.value}
+                  </p>
+                </div>
+              ))}
+            </div>
+          ) : (
+            <p className="text-sm text-muted-foreground">
+              {killed || mode === "OFF"
+                ? "برای ارزیابی وضعیت، ایجنت را روی یک حالت فعال بگذار یا «ضربان تازه» را بزن."
+                : "در حال دریافت وضعیت..."}
+            </p>
+          )}
+        </CardContent>
+      </Card>
+
+      {/* Recommendations + quick actions */}
+      <Card>
+        <CardHeader className="pb-3">
+          <CardTitle className="flex items-center gap-2">
+            <ListTodo className="size-5" aria-hidden="true" />
+            سه اقدام بعدی با چرایی
+          </CardTitle>
+          <CardDescription>
+            رتبه‌بندی موتور روزانهٔ فوکوس‌او‌اس روی وظایف واقعی تو — ایجنت وظیفهٔ تازه نمی‌سازد.
+          </CardDescription>
+        </CardHeader>
+        <CardContent className="space-y-3">
+          {killed || mode === "OFF" ? (
+            <EmptyState
+              icon={Bot}
+              title="ایجنت خاموش است"
+              hint="یک سطح اختیار انتخاب کن تا پیشنهادها با چرایی نمایش داده شود."
+            />
+          ) : recommendations.length === 0 ? (
+            <EmptyState
+              icon={Hourglass}
+              title="وظیفهٔ بازی برای پیشنهاد نیست"
+              hint="وقتی وظیفه‌ای اضافه کردی، ایجنت همان‌جا اولویت‌ها را می‌چیند."
+            />
+          ) : (
+            recommendations.map((rec, index) => (
+              <div key={rec.taskId} className="rounded-lg border p-3">
+                <div className="flex flex-wrap items-start justify-between gap-2">
+                  <p className="text-sm font-medium">
+                    {index + 1}. {rec.title}
+                  </p>
+                  {quickActionEnabled ? (
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      onClick={() => startFocus(rec.taskId, rec.plannedMinutes)}
+                      disabled={busy !== null}
+                    >
+                      {busy === `focus-${rec.taskId}` ? (
+                        <Loader2 className="size-3.5 animate-spin" aria-hidden="true" />
+                      ) : (
+                        <Play className="size-3.5" aria-hidden="true" />
+                      )}
+                      شروع تمرکز {rec.plannedMinutes} دقیقه
+                    </Button>
+                  ) : null}
+                </div>
+                {rec.reasons.length > 0 ? (
+                  <ul className="mt-2 list-disc space-y-0.5 pr-5 text-xs leading-5 text-muted-foreground">
+                    {rec.reasons.map((r) => (
+                      <li key={r}>{r}</li>
+                    ))}
+                  </ul>
+                ) : null}
+              </div>
+            ))
+          )}
+        </CardContent>
+      </Card>
+
+      {/* PILOT auto-action ledger */}
+      {mode === "PILOT" && !killed ? (
+        <Card>
+          <CardHeader className="pb-3">
+            <CardTitle className="flex items-center gap-2">
+              <Sparkles className="size-5" aria-hidden="true" />
+              دفتر اقدامات خودکار امروز
+            </CardTitle>
+            <CardDescription>
+              {tick
+                ? `${tick.actionsUsedToday}/${tick.actionsCapToday} از سقف روزانه`
+                : "در حال ضربان..."}{" "}
+              — هر اقدام در تاریخچهٔ تصمیم‌ها لاگ می‌شود.
+            </CardDescription>
+          </CardHeader>
+          <CardContent className="space-y-2">
+            {autoActions.length === 0 ? (
+              <p className="text-sm text-muted-foreground">
+                {tick?.skipped.capReached
+                  ? "سقف اقدامات روزانه پر شده است — فردا یا بعد از تغییر سقف ادامه می‌دهد."
+                  : tick?.skipped.quietHours
+                    ? "ساعات سکوت فعال است — ایجنت فعلاً هیچ اقدامی نمی‌زند."
+                    : "تا این لحظه اقدام خودکاری لازم نبوده است."}
+              </p>
+            ) : (
+              autoActions.map((a) => (
+                <div key={a.type} className="rounded-lg border bg-muted/30 p-3 text-sm">
+                  <p className="font-medium">{a.detail}</p>
+                  <p className="mt-1 text-xs text-muted-foreground">{a.reason}</p>
+                </div>
+              ))
+            )}
+          </CardContent>
+        </Card>
+      ) : null}
+
+      {/* Prefs editor */}
+      <Card>
+        <CardHeader className="pb-3">
+          <CardTitle className="flex items-center gap-2">
+            <Clock className="size-5" aria-hidden="true" />
+            تنظیمات ایجنت
+          </CardTitle>
+          <CardDescription>
+            سقف اقدامات خودکار روزانه و ساعات سکوت — همین تنظیمات در صفحهٔ «تنظیمات» هم در دسترس است.
+          </CardDescription>
+        </CardHeader>
+        <CardContent className="space-y-4">
+          <div className="grid gap-4 sm:grid-cols-3">
+            <div className="space-y-2">
+              <Label htmlFor="agent-budget">سقف اقدامات روزانه (۱ تا ۵۰)</Label>
+              <Input
+                id="agent-budget"
+                type="number"
+                min={1}
+                max={50}
+                value={budget}
+                onChange={(e) => setBudget(e.target.value)}
+                dir="ltr"
+              />
+            </div>
+            <div className="space-y-2">
+              <Label htmlFor="agent-quiet-start">شروع سکوت (ساعت)</Label>
+              <Input
+                id="agent-quiet-start"
+                type="number"
+                min={0}
+                max={23}
+                value={quietStart}
+                onChange={(e) => setQuietStart(e.target.value)}
+                dir="ltr"
+              />
+            </div>
+            <div className="space-y-2">
+              <Label htmlFor="agent-quiet-end">پایان سکوت (ساعت)</Label>
+              <Input
+                id="agent-quiet-end"
+                type="number"
+                min={0}
+                max={23}
+                value={quietEnd}
+                onChange={(e) => setQuietEnd(e.target.value)}
+                dir="ltr"
+              />
+            </div>
+          </div>
+          <Button onClick={savePrefs} disabled={busy !== null}>
+            {busy === "prefs" ? <Loader2 className="size-4 animate-spin" aria-hidden="true" /> : null}
+            ذخیرهٔ تنظیمات ایجنت
+          </Button>
+        </CardContent>
+      </Card>
+
+      {/* Emergency kill button */}
+      <Card className={cn(!killed && "border-destructive/40")}>
+        <CardHeader className="pb-2">
+          <CardTitle className="flex items-center gap-2 text-destructive">
+            <ShieldBan className="size-5" aria-hidden="true" />
+            کلید قطع اضطراری
+            <VoiceGuide clip="agent" compact className="ml-auto" />
+          </CardTitle>
+          <CardDescription>
+            یک ضربه — همهٔ رفتار ایجنت فوراً قطع می‌شود، علت ثبت می‌گردد و تا بازنشانی صریح، هیچ مسیری
+            فعال نمی‌شود. این قطع بعد از بستن صفحه هم باقی می‌ماند.
+          </CardDescription>
+        </CardHeader>
+        <CardContent>
+          <Button
+            variant="destructive"
+            size="lg"
+            className="w-full sm:w-auto"
+            onClick={() => setKillOpen(true)}
+            disabled={killed || busy !== null}
+          >
+            <ShieldBan className="size-4" aria-hidden="true" />
+            {killed ? "کلید فعال است" : "قطع فوری ایجنت"}
+          </Button>
+        </CardContent>
+      </Card>
+
+      {/* Kill dialog */}
+      <Dialog open={killOpen} onOpenChange={setKillOpen}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>قطع اضطراری ایجنت</DialogTitle>
+            <DialogDescription>
+              ایجنت بلافاصله خاموش می‌شود و تا بازنشانی صریح کلید، از هیچ مسیری فعال نمی‌شود. اگر علت
+              را بنویسی در تاریخچه ثبت می‌شود (اختیاری).
+            </DialogDescription>
+          </DialogHeader>
+          <div className="space-y-2">
+            <Label htmlFor="agent-kill-reason">علت قطع (اختیاری)</Label>
+            <Textarea
+              id="agent-kill-reason"
+              value={killReason}
+              onChange={(e) => setKillReason(e.target.value)}
+              placeholder="مثلاً: در جلسهٔ مهم هستم، هیچ هشداری نمی‌خواهم"
+              rows={3}
+            />
+          </div>
+          <DialogFooter>
+            <Button variant="ghost" onClick={() => setKillOpen(false)}>
+              انصراف
+            </Button>
+            <Button variant="destructive" onClick={kill} disabled={busy !== null}>
+              {busy === "kill" ? <Loader2 className="size-4 animate-spin" aria-hidden="true" /> : null}
+              قطع فوری
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      {/* Re-arm dialog */}
+      <Dialog open={rearmOpen} onOpenChange={setRearmOpen}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>بازنشانی کلید قطع اضطراری</DialogTitle>
+            <DialogDescription>
+              کلید پاک می‌شود و ایجنت روی حالتی که انتخاب می‌کنی دوباره شروع می‌شود.
+            </DialogDescription>
+          </DialogHeader>
+          <div className="space-y-2">
+            <Label htmlFor="agent-rearm-mode">حالت پس از بازنشانی</Label>
+            <div className="grid grid-cols-2 gap-2">
+              {MODES.filter((m) => m.value !== "OFF").map((m) => (
+                <button
+                  key={m.value}
+                  type="button"
+                  onClick={() => setRearmMode(m.value)}
+                  aria-pressed={rearmMode === m.value}
+                  className={cn(
+                    "rounded-lg border p-3 text-sm font-medium transition-colors",
+                    rearmMode === m.value
+                      ? "border-foreground/60 bg-foreground/5"
+                      : "border-border hover:bg-muted/50"
+                  )}
+                >
+                  {m.label}
+                </button>
+              ))}
+            </div>
+          </div>
+          <DialogFooter>
+            <Button variant="ghost" onClick={() => setRearmOpen(false)}>
+              انصراف
+            </Button>
+            <Button onClick={rearm} disabled={busy !== null}>
+              {busy === "rearm" ? <Loader2 className="size-4 animate-spin" aria-hidden="true" /> : null}
+              بازنشانی و فعال‌سازی
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+    </div>
+  );
+}

@@ -1,0 +1,314 @@
+/**
+ * AI Agent engine (wave #69 — «ایجنت هوشمند» + «کلید قطع اضطراری»).
+ *
+ * The agent is a poll-driven operator: one "tick" = one heartbeat that
+ * (1) assesses the user's real work state, (2) ranks the next best actions
+ * with honest reasons (it reuses the deterministic daily-suggest scorer —
+ * never invents work), and (3) depending on the mode, performs a bounded
+ * allowlist of AUTO actions.
+ *
+ * Mode contract (three laws):
+ *   OFF      — nothing happens, ever.
+ *   ADVISOR  — assessment + recommendations only (read-only).
+ *   COPILOT  — ADVISOR + one-tap quick actions the user confirms (client side).
+ *   PILOT    — COPILOT + bounded AUTO actions (ensure the day's plan,
+ *              deadline warnings), each logged, capped by prefs.
+ *
+ * Kill switch (کلید قطع اضطراری): a persistent DB fuse. Once blown
+ * (agentKilledAt set) EVERY agent entry point refuses until the user
+ * explicitly re-arms. The reason of the halt is recorded (three laws:
+ * any pause carries a reason).
+ *
+ * Honest scope: the agent guides work INSIDE FocusOS (plan, tasks, focus).
+ * A web app cannot control the phone's operating system — the UI says so
+ * plainly; no capability is ever faked.
+ */
+
+import { db } from "@/lib/db";
+import { writeAudit } from "@/lib/audit";
+import { notifyUser } from "@/lib/notifications";
+import { suggestDailyTasks, type Suggestion, type SuggestionTask } from "@/modules/execution/daily-suggest";
+import { startOfDayInTz, dayStringInTz } from "@/lib/time";
+import {
+  parseAgentMode,
+  parseAgentPrefs,
+  hourInTz,
+  isQuietHour,
+  resolveActionsCount,
+  type AgentMode,
+  type AgentPrefs,
+} from "@/lib/agent-prefs";
+
+export interface AgentBriefing {
+  today: string; // YYYY-MM-DD in the user tz
+  capacityMinutes: number;
+  plannedMinutes: number;
+  planItems: number;
+  planDone: number;
+  openTasks: number;
+  overdueTasks: number;
+  focusMinutesToday: number;
+  activeMainProjects: number;
+  restDay: boolean;
+  nextDue: { title: string; dueDate: string; overdue: boolean } | null;
+}
+
+export type AgentAutoActionType = "PLAN_ENSURED" | "DEADLINE_WARNING";
+
+export interface AgentAutoAction {
+  type: AgentAutoActionType;
+  detail: string; // honest Persian explanation of what actually happened
+  reason: string;
+}
+
+export interface AgentTickResult {
+  mode: AgentMode; // the mode the tick ran under (OFF after a kill)
+  killed: boolean;
+  killReason: string;
+  killPreviousMode: string;
+  skipped: { quietHours: boolean; capReached: boolean; noTasks: boolean };
+  briefing: AgentBriefing;
+  recommendations: Suggestion[];
+  autoActions: AgentAutoAction[];
+  actionsUsedToday: number;
+  actionsCapToday: number;
+  prefs: AgentPrefs;
+}
+
+const OPEN_STATUSES = new Set(["TODO", "IN_PROGRESS", "REVIEW"]);
+
+/**
+ * One agent heartbeat. Safe by construction: every write path is bounded,
+ * logged to AuditLog, capped per day, and suppressed by quiet hours / kill
+ * switch / rest day. Never throws for expected business states.
+ */
+export async function agentTick(
+  userId: string,
+  opts: { tz: string; todayIso?: string; now?: Date; ip?: string }
+): Promise<AgentTickResult> {
+  const now = opts.now ?? new Date();
+  const today = opts.todayIso ?? dayStringInTz(now, opts.tz);
+
+  const settings = await db.userSettings.upsert({
+    where: { userId },
+    create: { userId },
+    update: {},
+  });
+
+  const mode = parseAgentMode(settings.agentMode);
+  const prefs = parseAgentPrefs(settings.agentPrefs);
+  const killed = settings.agentKilledAt !== null && settings.agentKilledAt !== undefined;
+  const killReason = settings.agentKillReason ?? "";
+  const killPreviousMode = settings.agentPreviousMode ?? "";
+  const actionsUsedToday = resolveActionsCount(settings.agentActionsDate, settings.agentActionsCount, today);
+
+  // ── Ground truth: the user's REAL state (never invented) ──
+  const dayStart = startOfDayInTz(opts.tz, today);
+  const dayEnd = new Date(dayStart.getTime() + 86_400_000);
+
+  const [openTaskRows, plan, focusAgg, mainProjects] = await Promise.all([
+    db.task.findMany({
+      where: { userId, status: { in: [...OPEN_STATUSES] } },
+      include: { milestone: true },
+      orderBy: { createdAt: "asc" },
+      take: 200,
+    }),
+    db.dailyPlan.findUnique({
+      where: { userId_date: { userId, date: today } },
+      include: { items: { orderBy: { order: "asc" } } },
+    }),
+    db.timeEntry.aggregate({
+      _sum: { minutes: true },
+      where: { userId, source: "FOCUS", startedAt: { gte: dayStart, lt: dayEnd } },
+    }),
+    db.project.count({ where: { userId, role: "MAIN", status: "ACTIVE" } }),
+  ]);
+
+  // Dependents for scoring (mirrors the planner query shape).
+  const openIds = new Set(openTaskRows.map((t) => t.id));
+  const dependencies = openIds.size
+    ? await db.taskDependency.findMany({ where: { dependsOnTaskId: { in: [...openIds] } } })
+    : [];
+  const dependentsCount = new Map<string, number>();
+  for (const d of dependencies) {
+    if (openIds.has(d.taskId)) {
+      dependentsCount.set(d.dependsOnTaskId, (dependentsCount.get(d.dependsOnTaskId) ?? 0) + 1);
+    }
+  }
+
+  const scoringTasks: SuggestionTask[] = openTaskRows.map((t) => ({
+    id: t.id,
+    title: t.title,
+    priority: t.priority as SuggestionTask["priority"],
+    status: t.status,
+    estimatedMinutes: t.estimatedMinutes ?? 15,
+    dueDate: t.dueDate ? t.dueDate.toISOString() : null,
+    milestoneDueDate: t.milestone?.dueDate ? t.milestone.dueDate.toISOString() : null,
+    dependentsCount: dependentsCount.get(t.id) ?? 0,
+  }));
+
+  const suggest = suggestDailyTasks({
+    tasks: scoringTasks,
+    capacityMinutes: settings.dailyCapacityMinutes,
+    todayIso: today,
+    maxItems: 3,
+  });
+
+  const dueRows = openTaskRows
+    .filter((t) => t.dueDate instanceof Date)
+    .sort((a, b) => a.dueDate!.getTime() - b.dueDate!.getTime());
+  const nextDueRow = dueRows[0];
+  const nextDue = nextDueRow?.dueDate
+    ? {
+        title: nextDueRow.title,
+        dueDate: nextDueRow.dueDate.toISOString(),
+        overdue: nextDueRow.dueDate.getTime() < now.getTime(),
+      }
+    : null;
+
+  const briefing: AgentBriefing = {
+    today,
+    capacityMinutes: settings.dailyCapacityMinutes,
+    plannedMinutes: plan?.items.filter((i) => !i.done).reduce((s, i) => s + (i.plannedMinutes ?? 0), 0) ?? 0,
+    planItems: plan?.items.length ?? 0,
+    planDone: plan?.items.filter((i) => i.done).length ?? 0,
+    openTasks: openTaskRows.length,
+    overdueTasks: openTaskRows.filter((t) => t.dueDate instanceof Date && t.dueDate.getTime() < now.getTime()).length,
+    focusMinutesToday: focusAgg._sum.minutes ?? 0,
+    activeMainProjects: mainProjects,
+    restDay: plan?.isRestDay ?? false,
+    nextDue,
+  };
+
+  // ── Kill switch: the fuse is blown → NOTHING runs, honest state returned. ──
+  if (killed) {
+    return {
+      mode: "OFF",
+      killed: true,
+      killReason,
+      killPreviousMode,
+      skipped: { quietHours: false, capReached: false, noTasks: false },
+      briefing,
+      recommendations: [],
+      autoActions: [],
+      actionsUsedToday,
+      actionsCapToday: prefs.maxActionsPerDay,
+      prefs,
+    };
+  }
+
+  // ── OFF: recommendations stay silent; the user chose no agent. ──
+  if (mode === "OFF") {
+    return {
+      mode,
+      killed: false,
+      killReason,
+      killPreviousMode,
+      skipped: { quietHours: false, capReached: false, noTasks: false },
+      briefing,
+      recommendations: [],
+      autoActions: [],
+      actionsUsedToday,
+      actionsCapToday: prefs.maxActionsPerDay,
+      prefs,
+    };
+  }
+
+  const quietNow = isQuietHour(prefs, hourInTz(now, opts.tz));
+  const capReached = actionsUsedToday >= prefs.maxActionsPerDay;
+
+  const base: AgentTickResult = {
+    mode,
+    killed: false,
+    killReason,
+    killPreviousMode,
+    skipped: { quietHours: quietNow, capReached, noTasks: suggest.suggestions.length === 0 },
+    briefing,
+    recommendations: suggest.suggestions,
+    autoActions: [],
+    actionsUsedToday,
+    actionsCapToday: prefs.maxActionsPerDay,
+    prefs,
+  };
+
+  // Quiet hours: the agent makes no pushes (assessment still available on the page).
+  if (quietNow) {
+    return base;
+  }
+
+  const autoActions: AgentAutoAction[] = [];
+  let used = actionsUsedToday;
+
+  // ── PILOT auto-action 1: ensure today's plan exists (once per day, capped). ──
+  if (mode === "PILOT" && !capReached && !briefing.restDay && briefing.planItems === 0 && suggest.suggestions.length > 0) {
+    const planRow = await db.dailyPlan.upsert({
+      where: { userId_date: { userId, date: today } },
+      create: { userId, date: today, capacityMinutes: settings.dailyCapacityMinutes },
+      update: {},
+    });
+    let order = 10;
+    for (const s of suggest.suggestions) {
+      await db.dailyPlanItem.create({
+        data: {
+          planId: planRow.id,
+          taskId: s.taskId,
+          title: s.title,
+          plannedMinutes: s.plannedMinutes,
+          order: order++,
+          suggestionScore: s.score,
+          reasonsJson: JSON.stringify(s.reasons ?? []),
+          source: "SYSTEM",
+        },
+      });
+    }
+    autoActions.push({
+      type: "PLAN_ENSURED",
+      detail: `${suggest.suggestions.length} اقدام برای امروز در برنامه ثبت شد`,
+      reason: "خلبان: برنامهٔ روز خالی بود و وظیفهٔ واقعی برای شروع وجود دارد",
+    });
+    used += 1;
+    await writeAudit({
+      userId,
+      action: "agent.plan_ensured",
+      entity: "DailyPlan",
+      entityId: planRow.id,
+      meta: { date: today, items: suggest.suggestions.length, mode },
+      ip: opts.ip,
+    });
+  }
+
+  // ── PILOT auto-action 2: deadline warnings (deduped per day, capped). ──
+  if (mode === "PILOT" && !briefing.restDay && briefing.overdueTasks > 0 && used < prefs.maxActionsPerDay) {
+    await notifyUser(userId, {
+      type: "SYSTEM",
+      title: "هشدار موعد ایجنت",
+      body: `${briefing.overdueTasks} وظیفهٔ باز موعدش گذشته است. اولویت اول: «${suggest.suggestions[0]?.title ?? briefing.nextDue?.title ?? ""}»`,
+      linkUrl: "/tasks",
+      relatedId: `agent-deadline-${today}`,
+    });
+    autoActions.push({
+      type: "DEADLINE_WARNING",
+      detail: `هشدار برای ${briefing.overdueTasks} وظیفهٔ عقب‌افتاده ارسال شد`,
+      reason: "خلبان: موعد گذشته بدون اقدام، ریسک اجرا را بالا می‌برد",
+    });
+    used += 1;
+    await writeAudit({
+      userId,
+      action: "agent.deadline_warning",
+      entity: "Task",
+      meta: { date: today, overdue: briefing.overdueTasks, mode },
+      ip: opts.ip,
+    });
+  }
+
+  if (autoActions.length > 0) {
+    await db.userSettings.update({
+      where: { userId },
+      data: { agentActionsDate: today, agentActionsCount: used, agentLastTickAt: now },
+    });
+  } else {
+    await db.userSettings.update({ where: { userId }, data: { agentLastTickAt: now } });
+  }
+
+  return { ...base, autoActions, actionsUsedToday: used };
+}

@@ -551,6 +551,16 @@ export const settingsUpdateSchema = z.object({
   focusDefaultMinutes: z.number().int().min(5).max(240).optional(),
   focusDurations: z.array(z.number().int().min(5).max(240)).min(1).max(10).optional(),
   focusDailyGoalMinutes: z.number().int().min(0).max(960).optional(),
+  // ── AI Agent preferences (wave #69 — «ایجنت هوشمند») ──
+  // Bounded like every other pref: the parser (src/lib/agent-prefs.ts) is
+  // the honest fallback authority; the schema is the input gate.
+  agentPrefs: z
+    .object({
+      maxActionsPerDay: z.number().int().min(1).max(50),
+      quietStartHour: z.number().int().min(0).max(23),
+      quietEndHour: z.number().int().min(0).max(23),
+    })
+    .optional(),
   // ── Personal Operating Profile ──
   skills: z.array(z.string().trim().min(1).max(60)).max(30).optional(),
   weeklyFreeHours: z.number().int().min(0).max(100).optional(),
@@ -564,6 +574,15 @@ export const settingsUpdateSchema = z.object({
   longTermGoals: z.string().max(2000).optional(),
   // Set to true only by the profile-save action → stamps profileCompletedAt.
   markProfileComplete: z.boolean().optional(),
+});
+
+// ---------- agent (wave #69 — «ایجنت هوشمند») ----------
+export const AGENT_MODE_VALUES = ["OFF", "ADVISOR", "COPILOT", "PILOT"] as const;
+export const agentModeSchema = z.object({
+  mode: z.enum(AGENT_MODE_VALUES),
+});
+export const agentKillSchema = z.object({
+  reason: z.string().trim().max(300).optional().nullable(),
 });
 
 // ---------- decisions ----------
