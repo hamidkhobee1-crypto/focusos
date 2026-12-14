@@ -65,3 +65,41 @@ describe("pickPersianVoice", () => {
     expect(pickPersianVoice([])).toBeNull();
   });
 });
+
+/**
+ * Wave #66 — the speaker preference («انتخاب گویندهٔ حرفه‌ای»): choosing
+ * «فرید» steers the name match toward a Farid-named neural voice BEFORE the
+ * generic order, while the default (dilara) keeps the original behavior.
+ * Degrades honestly: without the requested voice the original order still
+ * guarantees a Persian voice — never silence.
+ */
+describe("pickPersianVoice speaker preference (wave #66)", () => {
+  it("prefers a Farid-named voice when the user chose the male speaker", () => {
+    const picked = pickPersianVoice(
+      [v("Google فارسی", "fa-IR"), v("Microsoft Farid Online (Natural)", "en-US")],
+      "farid",
+    );
+    expect(picked?.name).toContain("Farid");
+  });
+
+  it("prefers a Dilara-named voice for the default female speaker", () => {
+    const picked = pickPersianVoice(
+      [v("Google فارسی", "fa-IR"), v("Microsoft Dilara Online (Natural)", "en-US")],
+      "dilara",
+    );
+    expect(picked?.name).toContain("Dilara");
+  });
+
+  it("falls back to the fa-IR voice when the chosen speaker is unavailable", () => {
+    const picked = pickPersianVoice([v("Google فارسی", "fa-IR")], "farid");
+    expect(picked?.lang).toBe("fa-IR");
+  });
+
+  it("falls back to the generic Persian-name match for an unknown speaker request", () => {
+    const picked = pickPersianVoice(
+      [v("Microsoft Persian", "en-US"), v("Other", "de-DE")],
+      "farid",
+    );
+    expect(picked?.name).toBe("Microsoft Persian");
+  });
+});

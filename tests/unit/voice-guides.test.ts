@@ -10,9 +10,19 @@ import { VOICE_GUIDE_CLIPS } from "@/lib/voice-guide-clips";
  * (or an orphan MP3 nobody can play). This test pins the two together and
  * verifies every file is a real, non-trivial MP3 payload — a placeholder or
  * truncated clip must fail the build, per the no-mocks rule.
+ *
+ * Wave #66 — the professional speaker choice ships TWO full packs with the
+ * SAME clip list (Dilara in guides/, Farid in guides-farid/) plus a short
+ * sample clip per speaker (voice-samples/dilara.mp3, voice-samples/farid.mp3)
+ * for the Settings preview. A missing Farid clip would make the speaker
+ * switch break mid-clip, so BOTH packs are pinned identically and loudly.
  */
 
-const GUIDES_DIR = path.resolve(__dirname, "../../public/audio/guides");
+const PUBLIC_AUDIO = path.resolve(__dirname, "../../public/audio");
+const SPEAKER_DIRS = [
+  path.join(PUBLIC_AUDIO, "guides"),
+  path.join(PUBLIC_AUDIO, "guides-farid"),
+];
 
 function mp3HeaderOk(buf: Buffer): boolean {
   if (buf.length < 4) return false;
@@ -22,23 +32,52 @@ function mp3HeaderOk(buf: Buffer): boolean {
   return buf.subarray(0, 3).toString("latin1") === "ID3";
 }
 
-describe("shipped Persian voice guides", () => {
-  const shipped = readdirSync(GUIDES_DIR).filter((f) => f.endsWith(".mp3")).sort();
+describe("shipped Persian voice guides (both speaker packs)", () => {
   const declared = [...VOICE_GUIDE_CLIPS].map((c) => `${c}.mp3`).sort();
 
-  it("declares exactly the clips that exist on disk (no 404 buttons, no orphan files)", () => {
-    expect(declared.length, "component clip list must not be empty").toBeGreaterThan(0);
-    expect(shipped).toEqual(declared);
+  for (const dir of SPEAKER_DIRS) {
+    const packName = path.basename(dir);
+    describe(`pack: ${packName}`, () => {
+      const shipped = readdirSync(dir).filter((f) => f.endsWith(".mp3")).sort();
+
+      it("declares exactly the clips that exist on disk (no 404 buttons, no orphan files)", () => {
+        expect(declared.length, "component clip list must not be empty").toBeGreaterThan(0);
+        expect(shipped).toEqual(declared);
+      });
+
+      it("every clip is a real, non-trivial MP3 payload (not a placeholder)", () => {
+        for (const file of shipped) {
+          const full = path.join(dir, file);
+          expect(statSync(full).isFile(), file).toBe(true);
+          const buf = readFileSync(full);
+          // Full narrations are ~50-70s (>=300KB); short intro clips were >=80KB.
+          // 15KB is a generous floor well below any real clip.
+          expect(buf.length, `${file} too small to be a real narration`).toBeGreaterThan(15_000);
+          expect(mp3HeaderOk(buf), `${file} lacks MP3 frame sync/ID3 magic`).toBe(true);
+        }
+      });
+    });
+  }
+});
+
+/**
+ * Wave #66 — the Settings speaker card previews each voice from a short
+ * sample clip (public/audio/voice-samples/<speaker>.mp3). Exactly the two
+ * shipped speakers, both real MP3 payloads — a broken preview must fail the
+ * build, not the user's ears.
+ */
+describe("shipped speaker sample clips (wave #66)", () => {
+  const samplesDir = path.join(PUBLIC_AUDIO, "voice-samples");
+  const shipped = readdirSync(samplesDir).filter((f) => f.endsWith(".mp3")).sort();
+
+  it("has exactly one sample per shipped speaker (dilara + farid)", () => {
+    expect(shipped).toEqual(["dilara.mp3", "farid.mp3"]);
   });
 
-  it("every clip is a real, non-trivial MP3 payload (not a placeholder)", () => {
+  it("every sample is a real MP3 payload", () => {
     for (const file of shipped) {
-      const full = path.join(GUIDES_DIR, file);
-      expect(statSync(full).isFile(), file).toBe(true);
-      const buf = readFileSync(full);
-      // Full narrations are ~50-70s (>=300KB); short intro clips were >=80KB.
-      // 15KB is a generous floor well below any real clip.
-      expect(buf.length, `${file} too small to be a real narration`).toBeGreaterThan(15_000);
+      const buf = readFileSync(path.join(samplesDir, file));
+      expect(buf.length, `${file} too small to be a real sample`).toBeGreaterThan(5_000);
       expect(mp3HeaderOk(buf), `${file} lacks MP3 frame sync/ID3 magic`).toBe(true);
     }
   });

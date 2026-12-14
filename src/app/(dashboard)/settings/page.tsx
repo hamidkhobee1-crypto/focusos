@@ -12,12 +12,15 @@ import {
   FlaskConical,
   KeyRound,
   Loader2,
+  Mic,
   Palette,
+  Play,
   RefreshCw,
   Save,
   Check,
   ScrollText,
   Settings2,
+  Square,
   Timer,
   Trash2,
   TriangleAlert,
@@ -71,6 +74,18 @@ import {
   writeVoiceFeedbackPref,
 } from "@/lib/voice-feedback-pref";
 import { setVoiceFeedbackEnabled } from "@/lib/voice-announce";
+import { haltSharedGuide } from "@/lib/guide-audio";
+import {
+  VOICE_SPEAKERS,
+  voiceSampleSrc,
+} from "@/lib/voice-guide-clips";
+import type { VoiceSpeakerId } from "@/lib/voice-speaker-pref";
+import {
+  applyVoiceSpeakerPref,
+  getVoiceSpeaker,
+  setVoiceSpeaker,
+  subscribeVoiceSpeaker,
+} from "@/lib/voice-speaker-pref";
 import { DEFAULT_THEME, THEME_MERGED_PRESETS, isThemeValue, type ThemeValue } from "@/lib/theme";
 import type { BackupRecord } from "@/components/shared/api-types";
 import type { AuditEventDto } from "@/lib/audit";
@@ -87,6 +102,14 @@ const TIMEZONES = [
 ] as const;
 
 const CURRENCIES = ["IRR", "USD", "EUR"] as const;
+
+/**
+ * Wave #66 — the sample-preview player lives at MODULE scope (not a React
+ * ref): it is only touched inside click handlers, never during render, and
+ * the react-hooks ref rule stays satisfied. One player per app — starting a
+ * new sample replaces the previous one.
+ */
+let previewAudio: HTMLAudioElement | null = null;
 
 // Persian labels for known audit actions; unknown actions are shown raw —
 // never fabricated or hidden.
@@ -213,6 +236,16 @@ export default function SettingsPage() {
   // server setting: audio capability differs per device. Default ON (the
   // voice contract) until the stored pref says otherwise.
   const [voiceFeedback, setVoiceFeedback] = React.useState(true);
+  // Wave #66 — per-device speaker choice (dilara/farid), device-local like
+  // the spoken-feedback flag. Read through the self-initializing external
+  // store (no setState-in-effect): the Settings card, every guide player and
+  // the runtime announcer all follow the same live value.
+  const speaker = React.useSyncExternalStore(
+    subscribeVoiceSpeaker,
+    getVoiceSpeaker,
+    () => "dilara" as VoiceSpeakerId,
+  );
+  const [samplePlaying, setSamplePlaying] = React.useState<VoiceSpeakerId | null>(null);
   const [timezone, setTimezone] = React.useState("Asia/Tehran");
   const [tzBusy, setTzBusy] = React.useState(false);
   const [capacity, setCapacity] = React.useState("180");
@@ -430,6 +463,19 @@ export default function SettingsPage() {
     );
   }, []);
 
+  // Wave #66 — sync the external store with the stored device pref on mount
+  // (a store write, not React state) so the card reflects the real choice.
+  React.useEffect(() => {
+    applyVoiceSpeakerPref(window.localStorage);
+  }, []);
+
+  // Leaving the page must never leave the sample preview playing.
+  React.useEffect(() => {
+    return () => {
+      previewAudio?.pause();
+    };
+  }, []);
+
   // Toast BEFORE the flag flips (decision #23): the wrapper announces while
   // the flag is still live, so turning the feedback OFF speaks one final
   // confirmation — a graceful goodbye — and turning it ON confirms audibly.
@@ -442,6 +488,38 @@ export default function SettingsPage() {
     setVoiceFeedback(enabled);
     setVoiceFeedbackEnabled(enabled);
     writeVoiceFeedbackPref(window.localStorage, enabled);
+  };
+
+  // Wave #66 — apply the speaker choice: persists per device and broadcasts
+  // to every mounted guide player; the runtime announcer reads the store at
+  // speak time, so the next spoken message follows immediately.
+  const changeSpeaker = (id: VoiceSpeakerId) => {
+    setVoiceSpeaker(id, window.localStorage);
+    toast.success(
+      id === "farid"
+        ? "گویندهٔ راهنما به «فرید» تغییر کرد — همهٔ راهنماها از پخش بعدی با همین صدا خوانده می‌شوند."
+        : "گویندهٔ راهنما به «دلارا» تغییر کرد — همهٔ راهنماها از پخش بعدی با همین صدا خوانده می‌شوند.",
+    );
+  };
+
+  /** Short sample per speaker; halts any playing guide first (one voice at a time). */
+  const previewSpeaker = (id: VoiceSpeakerId) => {
+    haltSharedGuide();
+    const audio = previewAudio ?? new Audio();
+    previewAudio = audio;
+    if (samplePlaying === id) {
+      audio.pause();
+      audio.currentTime = 0;
+      setSamplePlaying(null);
+      return;
+    }
+    audio.src = voiceSampleSrc(id);
+    audio.onended = () => setSamplePlaying(null);
+    void audio.play().catch(() => {
+      setSamplePlaying(null);
+      toast.error("پخش نمونهٔ صدا ممکن نشد — دوباره تلاش کنید.");
+    });
+    setSamplePlaying(id);
   };
 
   const saveTimezone = async () => {
@@ -914,6 +992,80 @@ export default function SettingsPage() {
             onCheckedChange={changeVoiceFeedback}
             aria-label="پاسخ صوتی پیام‌ها"
           />
+        </CardContent>
+      </Card>
+
+      {/* Wave #66 — the professional speaker choice («انتخاب گویندهٔ حرفه‌ای»): */}
+      {/* two pre-generated studio-quality packs + per-device preference.     */}
+      <Card>
+        <CardHeader className="pb-3">
+          <CardTitle className="flex items-center gap-2 text-base">
+            <Mic className="size-4" aria-hidden="true" />
+            گویندهٔ راهنمای صوتی
+          </CardTitle>
+          <CardDescription>
+            نمونهٔ هر گوینده را بشنوید و صدا را انتخاب کنید — هر دو با کیفیت استودیویی پیش‌تولید شده‌اند.
+          </CardDescription>
+        </CardHeader>
+        <CardContent className="space-y-3">
+          <div className="grid gap-3 sm:grid-cols-2">
+            {VOICE_SPEAKERS.map((sp) => {
+              const active = speaker === sp.id;
+              const samplePlayingActive = samplePlaying === sp.id;
+              return (
+                <div
+                  key={sp.id}
+                  className={cn(
+                    "rounded-lg border p-3 transition-colors",
+                    active ? "border-primary bg-primary/5" : "border-border",
+                  )}
+                >
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="min-w-0 space-y-1">
+                      <p className="text-sm font-semibold">{sp.label}</p>
+                      <p className="text-xs leading-5 text-muted-foreground">{sp.description}</p>
+                      <p className="text-[11px] text-muted-foreground" dir="ltr">{sp.neural}</p>
+                    </div>
+                    <Button
+                      type="button"
+                      variant={samplePlayingActive ? "default" : "outline"}
+                      size="icon"
+                      className="size-9 shrink-0"
+                      onClick={() => previewSpeaker(sp.id)}
+                      aria-pressed={samplePlayingActive}
+                      aria-label={samplePlayingActive ? "توقف نمونهٔ صدا" : `پخش نمونهٔ صدای ${sp.label}`}
+                    >
+                      {samplePlayingActive ? (
+                        <Square className="size-4" aria-hidden="true" />
+                      ) : (
+                        <Play className="size-4" aria-hidden="true" />
+                      )}
+                    </Button>
+                  </div>
+                  <Button
+                    type="button"
+                    variant={active ? "default" : "outline"}
+                    size="sm"
+                    className="mt-3 h-9 w-full"
+                    onClick={() => changeSpeaker(sp.id)}
+                    aria-pressed={active}
+                  >
+                    {active ? (
+                      <>
+                        <Check className="size-4" aria-hidden="true" />
+                        گویندهٔ فعلی
+                      </>
+                    ) : (
+                      "انتخاب این گوینده"
+                    )}
+                  </Button>
+                </div>
+              );
+            })}
+          </div>
+          <p className="text-xs leading-6 text-muted-foreground">
+            انتخاب روی همین دستگاه ذخیره می‌شود؛ راهنماهای همهٔ صفحه‌ها از پخش بعدی با صدای انتخابی خوانده می‌شوند و پیام‌های صوتی پویا هم اگر صدای همان گوینده روی دستگاه موجود باشد از آن استفاده می‌کنند. اگر دستگاه صدای گویندهٔ انتخابی را نداشته باشد، بهترین صدای فارسی دستگاه جایگزین می‌شود — صدا قطع نمی‌شود و هیچ بخشی از کار نمی‌افتد.
+          </p>
         </CardContent>
       </Card>
 

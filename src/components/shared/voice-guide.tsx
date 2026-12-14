@@ -36,6 +36,11 @@ import {
   type PlaybackState,
 } from "@/lib/voice-guide-playback";
 import { VOICE_GUIDE_TRANSCRIPTS } from "@/lib/voice-guide-transcripts";
+import { guideSrc } from "@/lib/voice-guide-clips";
+import {
+  getVoiceSpeaker,
+  subscribeVoiceSpeaker,
+} from "@/lib/voice-speaker-pref";
 import { cn } from "@/lib/utils";
 
 // Single source of truth lives in the pure data module; re-exported here for
@@ -54,6 +59,17 @@ interface VoiceGuideProps {
 
 export function VoiceGuide({ clip, compact = false, className }: VoiceGuideProps) {
   const [playing, setPlaying] = React.useState(false);
+  // Wave #66 — the device-local speaker choice decides which pre-generated
+  // pack plays. An external store (voice-speaker-pref) read through
+  // useSyncExternalStore: changing the speaker in Settings re-renders every
+  // mounted player; the NEXT play uses the new speaker (playback in flight
+  // is not hijacked). No setState-in-effect, no hydration mismatch: SSR
+  // renders the Dilara snapshot, the client re-reads its stored choice.
+  const speaker = React.useSyncExternalStore(
+    subscribeVoiceSpeaker,
+    getVoiceSpeaker,
+    () => "dilara" as const,
+  );
   // Ownership token: several VoiceGuide instances can render at once (page
   // header + dialog forms, tabs, help index…) — often with the same clip id —
   // so ownership must be per component INSTANCE, not per clip.
@@ -96,7 +112,7 @@ export function VoiceGuide({ clip, compact = false, className }: VoiceGuideProps
     // in-flight spoken announcement before its own audio begins.
     voiceAnnouncer.cancel();
     voiceGuidePlayback.start(instanceId, clip);
-    audio.src = `/audio/guides/${clip}.mp3`;
+    audio.src = guideSrc(clip, speaker);
     audio.onended = () => voiceGuidePlayback.stop(instanceId);
     audio.onerror = () => {
       voiceGuidePlayback.stop(instanceId);

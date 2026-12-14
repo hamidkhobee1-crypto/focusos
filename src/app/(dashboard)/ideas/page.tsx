@@ -5,6 +5,7 @@ import {
   Archive,
   ArchiveRestore,
   ArrowLeftRight,
+  Eye,
   GitCompare,
   GitMerge,
   Lightbulb,
@@ -48,12 +49,14 @@ import { Textarea } from "@/components/ui/textarea";
 import { Badge } from "@/components/ui/badge";
 import { EmptyState } from "@/components/shared/empty-state";
 import { PageHeader } from "@/components/shared/page-header";
+import { useSettings } from "@/components/shared/settings-context";
 import { Pager, type PagerInfo } from "@/components/shared/pager";
 import { StatusBadge } from "@/components/shared/status-badge";
 import { ConfirmDialog } from "@/components/shared/confirm-dialog";
 import { ApiClientError, api } from "@/components/shared/api-client";
 import { useDebouncedValue } from "@/hooks/use-debounced-value";
-import { formatFa } from "@/components/shared/format";
+import { formatFa, formatDateTimeFa } from "@/components/shared/format";
+import { IdeaGlanceDialog } from "@/components/ideas/idea-glance-dialog";
 import type {
   DuplicatePair,
   Idea,
@@ -265,6 +268,9 @@ function ideaToForm(idea: Idea): IdeaFormState {
 }
 
 export default function IdeasPage() {
+  // Wave #66 — Jalali dates on the inbox cards follow the account timezone.
+  const { settings } = useSettings();
+  const tz = settings?.timezone ?? "Asia/Tehran";
   const [ideas, setIdeas] = React.useState<Idea[]>([]);
   const [hasMoreIdeas, setHasMoreIdeas] = React.useState(false);
   const [ideaPage, setIdeaPage] = React.useState(1);
@@ -277,6 +283,10 @@ export default function IdeasPage() {
   const [selectedTags, setSelectedTags] = React.useState<string[]>([]);
   const [formOpen, setFormOpen] = React.useState(false);
   const [editingId, setEditingId] = React.useState<string | null>(null);
+  // Wave #66 — the read-first inbox: card tap opens the comprehensive
+  // «نمایش در یک نگاه» dialog; the pencil still goes straight to the form.
+  const [glanceOpen, setGlanceOpen] = React.useState(false);
+  const [glanceTarget, setGlanceTarget] = React.useState<Idea | null>(null);
   const [form, setForm] = React.useState<IdeaFormState>(emptyForm);
   const [saving, setSaving] = React.useState(false);
   const [deleteTarget, setDeleteTarget] = React.useState<Idea | null>(null);
@@ -1081,7 +1091,11 @@ export default function IdeasPage() {
               <li key={idea.id}>
                 <Card
                   className="cursor-pointer py-0 transition-shadow hover:shadow-md"
-                  onClick={() => openEdit(idea)}
+                  onClick={() => {
+                    setGlanceTarget(idea);
+                    setGlanceOpen(true);
+                  }}
+                  aria-label={`نمایش در یک نگاه: ${idea.title}`}
                 >
                   <CardContent className="p-4">
                     <div className="flex flex-wrap items-start justify-between gap-2">
@@ -1093,6 +1107,9 @@ export default function IdeasPage() {
                             <Badge variant="secondary">امتیاز: {formatFa(Math.round(idea.score.finalScore * 10) / 10)}</Badge>
                           ) : null}
                           {idea.category ? <Badge variant="outline">{idea.category}</Badge> : null}
+                          <Badge variant="outline" className="text-muted-foreground">
+                            ویرایش: {formatDateTimeFa(idea.updatedAt, tz)}
+                          </Badge>
                           {idea.intelligence ? (
                             idea.intelligence.bucket === "MERGE_CANDIDATE" && idea.status === "BACKLOG" ? (
                               <button
@@ -1182,6 +1199,18 @@ export default function IdeasPage() {
                         <Button
                           variant="ghost"
                           size="icon"
+                          onClick={() => {
+                            setGlanceTarget(idea);
+                            setGlanceOpen(true);
+                          }}
+                          aria-label={`نمایش در یک نگاه: ${idea.title}`}
+                          title="نمایش در یک نگاه — همهٔ فیلدها بدون ویرایش"
+                        >
+                          <Eye className="size-4" aria-hidden="true" />
+                        </Button>
+                        <Button
+                          variant="ghost"
+                          size="icon"
                           onClick={() => openEdit(idea)}
                           aria-label={`ویرایش ${idea.title}`}
                         >
@@ -1221,6 +1250,17 @@ export default function IdeasPage() {
       {!loading && ideaPager !== null && visibleIdeas.length > 0 && (
         <Pager info={ideaPager} onPage={(p) => setIdeaPage(p)} disabled={loading} />
       )}
+
+      {/* Wave #66 — «نمایش در یک نگاه»: the comprehensive read-only view. */}
+      <IdeaGlanceDialog
+        idea={glanceTarget}
+        open={glanceOpen}
+        onOpenChange={setGlanceOpen}
+        onEdit={(idea) => {
+          setGlanceOpen(false);
+          openEdit(idea);
+        }}
+      />
 
       {/* Smart Intake: one sentence → review → save with provenance */}
       <Dialog open={intakeOpen} onOpenChange={setIntakeOpen}>

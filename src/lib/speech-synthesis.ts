@@ -15,6 +15,7 @@
  */
 
 import type { AnnouncerSpeaker } from "./voice-announce";
+import { getVoiceSpeaker } from "./voice-speaker-pref";
 
 export interface SpeechVoiceInfo {
   name: string;
@@ -28,13 +29,25 @@ export interface SpeechVoiceInfo {
  * NAME advertises Persian (Edge neural voices are matched this way), then
  * the engine default — the utterance still carries lang="fa-IR" so the
  * engine may resolve it at speak time.
+ *
+ * Wave #66 — the speaker preference steers the name match BEFORE the
+ * generic order: choosing «فرید» prefers a Farid-named neural voice and
+ * «دلارا» (the default) a Dilara-named one. When the platform has no such
+ * voice the original order still guarantees a Persian voice — the choice
+ * degrades honestly to the device's best Persian voice, never to silence.
  */
-export function pickPersianVoice(voices: SpeechVoiceInfo[]): SpeechVoiceInfo | null {
+export function pickPersianVoice(
+  voices: SpeechVoiceInfo[],
+  speaker: "dilara" | "farid" = "dilara",
+): SpeechVoiceInfo | null {
   if (voices.length === 0) return null;
+  const wanted = speaker === "farid" ? /farid/i : /dilara/i;
+  const preferred = voices.find((v) => wanted.test(v.name));
+  if (preferred) return preferred;
   const fa = voices.filter((v) => v.lang.toLowerCase().startsWith("fa"));
   const faIR = fa.find((v) => v.lang.toLowerCase().startsWith("fa-ir")) ?? fa[0];
   if (faIR) return faIR;
-  const byName = voices.find((v) => /dilara|persian|فارسی/i.test(v.name));
+  const byName = voices.find((v) => /dilara|farid|persian|فارسی/i.test(v.name));
   if (byName) return byName;
   return voices.find((v) => v.default) ?? voices[0];
 }
@@ -47,7 +60,10 @@ export function createSpeechSpeaker(): AnnouncerSpeaker | null {
   return {
     speak(text: string): void {
       try {
-        const voice = pickPersianVoice(synth.getVoices());
+        // Wave #66: the speaker preference is read at SPEAK time (not once at
+        // creation) so changing it in Settings applies to the next message
+        // without a reload.
+        const voice = pickPersianVoice(synth.getVoices(), getVoiceSpeaker());
         const utterance = new SpeechSynthesisUtterance(text);
         const voiceLang = voice?.lang ?? "";
         utterance.lang =

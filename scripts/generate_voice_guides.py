@@ -31,15 +31,35 @@ focus sessions (default 25), profile-fit mix 30/25/25/20, one main + one
 research project, and the honesty guards (no invented competitor brands or
 citations, advisory-only research, nothing saved without review).
 
-Regenerate:  python3 scripts/generate_voice_guides.py
+Regenerate:  python3 scripts/generate_voice_guides.py                # Dilara pack
+            python3 scripts/generate_voice_guides.py --voice fa-IR-FaridNeural
             python3 scripts/generate_voice_guides.py --only experiments,decisions
+            python3 scripts/generate_voice_guides.py --samples       # both speaker previews
 Requires:    pip install edge-tts   +   ffmpeg/ffprobe on PATH
             (network access to the Microsoft TTS endpoint)
 
+Wave #66 — «انتخاب گویندهٔ حرفه‌ای» + تلفظ حرفه‌ای‌تر: TWO pre-generated
+speaker packs ship as static assets — fa-IR-DilaraNeural (female,
+public/audio/guides/<name>.mp3, the original contract) and fa-IR-FaridNeural
+(male, public/audio/guides-farid/<name>.mp3) — both rendered with the SAME
+segmented + loudness-normalized pipeline so quality is identical; the user
+picks the speaker in Settings (device-local pref) and both the guide player
+and the runtime spoken feedback follow it. A short sample clip per speaker
+(public/audio/voice-samples/<speaker>.mp3) is generated too so the choice
+can be previewed BEFORE switching.
+
+Pronunciation (تلفظ) is fixed at SYNTHESIS time by the TTS_LEXEMES map:
+Latin tokens inside the Persian narration (CSV, API, Workers AI, OpenAI,
+EXIT, Milestone…) are rewritten to phonetic Persian before they reach the
+TTS engine — ONLY for audio. The transcripts module (captions) keeps the
+human spelling byte-exact via scripts/sync-transcripts.py, which parses
+GUIDES — the lexeme layer must therefore never be applied to GUIDES itself,
+only inside the render helpers.
+
 tests/unit/voice-guides.test.ts pins src/lib/voice-guide-clips.ts to the
-files on disk — add the clip there AND to the component list together.
-tests/unit/voice-coverage.test.ts additionally pins every wired dialog
-file to its exact form clip.
+files on disk (BOTH packs) — add the clip there AND to the component list
+together. tests/unit/voice-coverage.test.ts additionally pins every wired
+dialog file to its exact form clip.
 """
 
 import asyncio
@@ -59,6 +79,26 @@ VOICE = "fa-IR-DilaraNeural"
 # -8% felt slow/draggy (owner: «روان‌تر») — -5% stays slightly slowed for
 # clarity across ages 17-70 while reading noticeably more fluent.
 RATE = "-5%"
+# Wave #66 — the professional speaker choice («انتخاب گویندهٔ حرفه‌ای»):
+# exactly two curated Persian neural voices; the id is the storage value of
+# the device-local preference and the sample-clip file name.
+SPEAKERS = {
+    "dilara": "fa-IR-DilaraNeural",  # female — the original guide contract
+    "farid": "fa-IR-FaridNeural",    # male — professional alternative
+}
+# Pronunciation layer (تلفظ): Latin tokens the Persian neural voices read
+# awkwardly, rewritten to phonetic Persian for AUDIO ONLY — captions keep
+# the human spelling. Word-boundary, case-sensitive as written in GUIDES.
+TTS_LEXEMES = {
+    "CSV": "سی‌اس‌وی",
+    "API": "اِی‌پی‌آی",
+    "OpenAI": "اوپن‌اِی‌آی",
+    "Workers": "ورکرز",
+    "EXIT": "اگزیت",
+    "Milestone": "مایلستون",
+    "FocusOS": "فوکوس‌اُ‌اِس",
+    "OfficeFlow": "آفیس‌فلو",
+}
 # Calibrated inter-sentence pauses (seconds) by the terminator that PRECEDES
 # the gap — the fluency gain of decision #62.
 GAP_BY_TERMINATOR = {"؟": 0.42, "!": 0.42, ".": 0.30, "؛": 0.24, ":": 0.24}
@@ -74,6 +114,22 @@ SENTENCE_CONCURRENCY = 4
 MIN_CLIP_BYTES = 15_000
 MIN_CLIP_SECONDS = 25.0
 OUT_DIR = os.path.join(os.path.dirname(__file__), "..", "public", "audio", "guides")
+SAMPLES_DIR = os.path.join(os.path.dirname(__file__), "..", "public", "audio", "voice-samples")
+# Short identical preview sentence for both speakers (wave #66) — long enough
+# to judge tone and pace, short enough to listen twice.
+SAMPLE_TEXT = (
+    "سلام؛ این نمونهٔ صدای راهنمای فوکوس‌او‌اس است. "
+    "هر بخش از برنامه با همین صدا توضیح داده می‌شود: کوتاه، شفاف و با مثال‌های واقعی. "
+    "اگر این صدا را می‌پسندید، در تنظیمات آن را انتخاب کنید؛ هر زمان می‌توانید گویندهٔ دیگری بشنوید."
+)
+
+def _tts_text(text: str) -> str:
+    """Audio-only pronunciation layer: rewrite Latin tokens to phonetic
+    Persian before synthesis. GUIDES/transcripts keep the human spelling."""
+    out = text
+    for token, spoken in TTS_LEXEMES.items():
+        out = re.sub(rf"\b{re.escape(token)}\b", spoken, out)
+    return out
 
 GUIDES: dict[str, str] = {
     "dashboard": (
@@ -180,6 +236,7 @@ GUIDES: dict[str, str] = {
         "در تنظیمات، برنامه را با زندگی خودتان هماهنگ می‌کنید. "
         "تم را از دو بسته انتخاب کنید: «تم‌های فوکوس‌او‌اس» با پالت‌های اصلی محصول، و «بسته‌ی تم آفی‌س‌فلو» با پالت‌های حرفه‌ای‌تر — در مجموع بیست‌ودو حالت آماده، از تاریک و اقیانوس و غروب تا کاغذی و نیمه‌شب و شفق. "
         "برای مطالعه‌ی طولانی، تم «کاغذی» خوش‌خوان‌ترین است. "
+        "صدای راهنما را هم همین‌جا انتخاب کنید: در کارت «گویندهٔ راهنمای صوتی» نمونهٔ هر دو صدا را بشنوید — دلارا، صدای زنانه، یا فرید، صدای مردانه؛ هر دو با کیفیت استودیویی ضبط شده‌اند و انتخاب روی همین دستگاه ذخیره می‌شود و به پیام‌های صوتی هم اعمال می‌شود. "
         "ظرفیت روزانه را با واقعیت زندگی‌تان تنظیم کنید — همین عدد است که برنامه‌ی روزانه را واقعی نگه می‌دارد. "
         "منطقه‌ی زمانی و ارز را درست کنید و گذرواژه را همین‌جا عوض کنید. "
         "مهم‌ترین کار هر چند هفته یک بار: از بخش پشتیبان، بکاپ کامل بگیرید — یک فایل که همه‌ی داده‌هایتان را دارد. "
@@ -404,10 +461,11 @@ def gap_after(sentence: str) -> float:
 
 
 async def _tts_sentence(sentence: str, out_path: str, sem: asyncio.Semaphore) -> None:
+    spoken = _tts_text(sentence)
     for attempt in range(1, 4):
         try:
             async with sem:
-                communicate = edge_tts.Communicate(sentence, VOICE, rate=RATE)
+                communicate = edge_tts.Communicate(spoken, VOICE, rate=RATE)
                 await communicate.save(out_path)
             return
         except Exception as exc:  # noqa: BLE001 — honest retries below
@@ -496,9 +554,10 @@ async def _render_segmented(name: str, text: str, workdir: str) -> str:
 async def _render_single(name: str, text: str, workdir: str) -> str:
     """Honest fallback: one-shot synthesis, still loudness-normalized."""
     raw = os.path.join(workdir, f"{name}-raw.mp3")
+    spoken = _tts_text(text)
     for attempt in range(1, 4):
         try:
-            communicate = edge_tts.Communicate(text, VOICE, rate=RATE)
+            communicate = edge_tts.Communicate(spoken, VOICE, rate=RATE)
             await communicate.save(raw)
             break
         except Exception as exc:  # noqa: BLE001 — honest retries below
@@ -557,8 +616,71 @@ async def generate_all(only: list[str] | None = None) -> None:
     print(f"Done: {len(selected)} clips -> {os.path.abspath(OUT_DIR)}")
 
 
+async def generate_samples() -> None:
+    """Wave #66 — one short preview clip per speaker (public/audio/
+    voice-samples/<speaker>.mp3) so the settings page can play the choice
+    BEFORE switching. Same segmented + loudness pipeline, same guards — a
+    broken sample is never left on disk."""
+    if not shutil.which("ffmpeg"):
+        sys.exit("ffmpeg is required on PATH for the decision-62 audio pipeline")
+    global VOICE, OUT_DIR
+    os.makedirs(SAMPLES_DIR, exist_ok=True)
+    failed: list[str] = []
+    for speaker_id, voice_name in SPEAKERS.items():
+        out_path = os.path.join(SAMPLES_DIR, f"{speaker_id}.mp3")
+        if os.path.exists(out_path):
+            os.unlink(out_path)
+        VOICE = voice_name
+        OUT_DIR = SAMPLES_DIR  # segmented helper writes per-clip temp files only
+        globals()["VOICE"] = VOICE
+        globals()["OUT_DIR"] = OUT_DIR
+        with tempfile.TemporaryDirectory(prefix=f"voice-sample-{speaker_id}-") as workdir:
+            final_path = None
+            try:
+                final_path = await _render_segmented(f"sample-{speaker_id}", SAMPLE_TEXT, workdir)
+            except Exception as exc:  # noqa: BLE001 — honest fallback below
+                print(f"FALLBACK sample-{speaker_id}.mp3: segmented failed ({type(exc).__name__}: {exc}); trying single-shot")
+                try:
+                    final_path = await _render_single(f"sample-{speaker_id}", SAMPLE_TEXT, workdir)
+                except Exception as exc2:  # noqa: BLE001 — fail loudly below
+                    print(f"FAIL sample-{speaker_id}.mp3: single-shot also failed ({type(exc2).__name__}: {exc2})")
+            if final_path is not None and os.path.exists(final_path):
+                shutil.move(final_path, out_path)
+        if not os.path.exists(out_path):
+            failed.append(speaker_id)
+            continue
+        size = os.path.getsize(out_path)
+        duration = _clip_duration(out_path)
+        if size < 5_000:
+            sys.exit(f"FAIL sample-{speaker_id}.mp3 suspiciously small ({size} bytes)")
+        if 0 < duration < 8.0:
+            sys.exit(f"FAIL sample-{speaker_id}.mp3 suspiciously short ({duration:.1f}s)")
+        print(f"OK sample-{speaker_id}.mp3 ({size} bytes, {duration:.0f}s)")
+    if failed:
+        sys.exit(f"FAILED samples: {', '.join(failed)}")
+    print(f"Done: speaker samples -> {os.path.abspath(SAMPLES_DIR)}")
+
+
 if __name__ == "__main__":
     _only: list[str] | None = None
-    if len(sys.argv) > 2 and sys.argv[1] == "--only":
-        _only = [s.strip() for s in sys.argv[2].split(",") if s.strip()]
-    asyncio.run(generate_all(_only))
+    _argv = sys.argv[1:]
+    # Wave #66 — speaker selection for pack generation + sample-clip mode.
+    # --voice <name> re-renders the WHOLE pack with that neural voice into the
+    # matching directory (guides for Dilara, guides-farid for Farid). The
+    # globals are rebound at module scope so every helper sees the choice.
+    if _argv and _argv[0] == "--voice":
+        if len(_argv) < 2 or _argv[1] not in SPEAKERS.values():
+            sys.exit(f"--voice must be one of: {', '.join(SPEAKERS.values())}")
+        VOICE = _argv[1]
+        _speaker = next(k for k, v in SPEAKERS.items() if v == VOICE)
+        OUT_DIR = os.path.join(os.path.dirname(__file__), "..", "public", "audio",
+                               "guides" if _speaker == "dilara" else f"guides-{_speaker}")
+        globals()["VOICE"] = VOICE
+        globals()["OUT_DIR"] = OUT_DIR
+        _argv = _argv[2:]
+    if _argv and _argv[0] == "--samples":
+        asyncio.run(generate_samples())
+    else:
+        if _argv and _argv[0] == "--only":
+            _only = [s.strip() for s in _argv[1].split(",") if s.strip()]
+        asyncio.run(generate_all(_only))
