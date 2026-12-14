@@ -136,32 +136,34 @@ PYEOF
     else bad "round-trip of the 5 parameter families failed (HTTP $GC)"; fi
   fi
 
-  # D/E/F — the three page contracts really in the SSR HTML
-  page_contains() { # url needle label
-    local CODE="000" BODY="/tmp/s66-page.html"
-    for t in 1 2 3; do
-      CODE=$(curl -s -b "$COOKIE" -o "$BODY" -w '%{http_code}' --max-time 25 "$BASE$1" || echo 000)
-      [ "$CODE" = "200" ] && break
-      echo "  (page $1 attempt $t → $CODE, honest retry)"; sleep 4
-    done
-    if [ "$CODE" = "200" ] && grep -q "$2" "$BODY"; then ok "$3 present on $1"; else bad "$3 missing on $1 (HTTP $CODE)"; fi
+  # D/E/F/G — page contracts live in the DEPLOYED JS CHUNKS (the app shell
+  # renders these pages client-side after hydration, so the SSR HTML only
+  # carries skeletons — decision #21's «bundle truth» is the honest instrument).
+  collect_chunks() { # url outfile
+    curl -s -b "$COOKIE" --max-time 25 "$BASE$1" | grep -oE '/_next/static/chunks/[^" ]+\.js' | sort -u >> "$2"
   }
-  page_contains "/weekly-review" "دریافت هوشمند" "«دریافت هوشمند» weekly-review smart button"
-  page_contains "/ideas" "نمایش در یک نگاه" "«نمایش در یک نگاه» idea glance"
-  page_contains "/settings" "گویندهٔ راهنمای صوتی" "«گویندهٔ راهنمای صوتی» settings card"
-
-  # G — bundle truth: deployed chunks carry the pref key + farid pack dir
-  local CHUNKS
-  CHUNKS=$(curl -s -b "$COOKIE" --max-time 25 "$BASE/ideas" | grep -oE '/_next/static/chunks/[a-z0-9]+\.js' | sort -u | head -6)
-  local FOUND_PREF="no" FOUND_PACK="no"
-  for c in $CHUNKS; do
-    curl -s -b "$COOKIE" --max-time 20 "$BASE$c" > /tmp/s66-chunk.js 2>/dev/null || continue
+  local CHUNK_LIST="/tmp/s66-chunks-$TAG.txt"
+  : > "$CHUNK_LIST"
+  collect_chunks "/weekly-review" "$CHUNK_LIST"
+  collect_chunks "/ideas" "$CHUNK_LIST"
+  collect_chunks "/settings" "$CHUNK_LIST"
+  local FOUND_WR="no" FOUND_GLANCE="no" FOUND_SPEAKER="no" FOUND_PREF="no" FOUND_PACK="no"
+  local CHUNK_TOTAL
+  CHUNK_TOTAL=$(sort -u "$CHUNK_LIST" | wc -l)
+  for c in $(sort -u "$CHUNK_LIST"); do
+    curl -s --max-time 20 "$BASE$c" > /tmp/s66-chunk.js 2>/dev/null || continue
+    grep -q "دریافت هوشمند" /tmp/s66-chunk.js && FOUND_WR="yes"
+    grep -q "نمایش در یک نگاه" /tmp/s66-chunk.js && FOUND_GLANCE="yes"
+    grep -q "گویندهٔ راهنمای صوتی" /tmp/s66-chunk.js && FOUND_SPEAKER="yes"
     grep -q "focusos.voiceSpeaker" /tmp/s66-chunk.js && FOUND_PREF="yes"
     grep -q "guides-farid" /tmp/s66-chunk.js && FOUND_PACK="yes"
-    [ "$FOUND_PREF" = "yes" ] && [ "$FOUND_PACK" = "yes" ] && break
   done
-  [ "$FOUND_PREF" = "yes" ] && ok "bundle truth: focusos.voiceSpeaker in deployed chunks" || bad "bundle truth: focusos.voiceSpeaker NOT found in chunks"
-  [ "$FOUND_PACK" = "yes" ] && ok "bundle truth: guides-farid pack path in deployed chunks" || bad "bundle truth: guides-farid NOT found in chunks"
+  [ "$CHUNK_TOTAL" -ge 5 ] && ok "collected $CHUNK_TOTAL unique deployed chunks from 3 pages" || bad "too few chunks collected ($CHUNK_TOTAL)"
+  [ "$FOUND_WR" = "yes" ] && ok "bundle truth: weekly-review «دریافت هوشمند» in deployed chunks" || bad "bundle truth: weekly-review smart button missing"
+  [ "$FOUND_GLANCE" = "yes" ] && ok "bundle truth: «نمایش در یک نگاه» in deployed chunks" || bad "bundle truth: idea glance missing"
+  [ "$FOUND_SPEAKER" = "yes" ] && ok "bundle truth: «گویندهٔ راهنمای صوتی» in deployed chunks" || bad "bundle truth: settings speaker card missing"
+  [ "$FOUND_PREF" = "yes" ] && ok "bundle truth: focusos.voiceSpeaker in deployed chunks" || bad "bundle truth: focusos.voiceSpeaker NOT found"
+  [ "$FOUND_PACK" = "yes" ] && ok "bundle truth: guides-farid pack path in deployed chunks" || bad "bundle truth: guides-farid NOT found"
 
   # H — cleanup the probe idea (real DELETE) + steady health
   if [ -n "$IDEA_ID" ]; then
