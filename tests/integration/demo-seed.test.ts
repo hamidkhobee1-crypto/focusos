@@ -121,6 +121,25 @@ describe("seedDemoWorkspace", () => {
     const foreignIdeas = await db.idea.findMany({ where: { userId: otherUserId } });
     expect(foreignIdeas.length).toBe(0);
   });
+
+  it("self-heals a PARTIAL seed instead of stranding it (live finding, wave #65)", async () => {
+    // Simulate the live DB-timeout window: marker ideas committed, everything
+    // after (project → … → launch items) lost. The next seed must clear the
+    // partial state and replay fresh — never a stranded half-demo, never a
+    // stacked double-demo.
+    await db.idea.create({
+      data: {
+        userId: otherUserId,
+        title: `${DEMO_PREFIX}Partial — FocusOS`,
+        status: "BACKLOG",
+        intakeSource: "MANUAL",
+      },
+    });
+    const counts = await seedDemoWorkspace(otherUserId);
+    expect(counts.launchItems).toBe(9);
+    expect(counts.projects).toBe(1);
+    expect(await db.idea.count({ where: { userId: otherUserId, title: { startsWith: DEMO_PREFIX } } })).toBe(2);
+  });
 });
 
 describe("clearDemoWorkspace", () => {

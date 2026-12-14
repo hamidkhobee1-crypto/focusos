@@ -80,11 +80,25 @@ async function demoRowExists(userId: string): Promise<boolean> {
 /** Seed a full sample workspace. Throws an honest ApiError(409) on duplicate. */
 export async function seedDemoWorkspace(userId: string): Promise<DemoSeedCounts> {
   if (await demoRowExists(userId)) {
-    throw new ApiError(
-      409,
-      "DEMO_EXISTS",
-      "دادهٔ نمونه از قبل موجود است؛ برای پاک‌سازی از دکمهٔ «پاک‌سازی دادهٔ نمونه» استفاده کنید."
-    );
+    // Partial-seed self-heal (live finding, wave #65): a DB-timeout window can
+    // land a PARTIAL demo — the marker ideas commit while later rows are lost
+    // to the documented 5s DB_TIMEOUT. Refusing with 409 would strand the
+    // owner with a half-built sample, so the product's own marker-scoped
+    // clear runs first and the seed replays fresh. A COMPLETE demo (seeded
+    // down to its last entity, the post-launch items) still answers the
+    // honest 409 — double-seeding is never stacked.
+    const launchItems = await db.launchItem.count({
+      where: { userId, title: { startsWith: DEMO_PREFIX } },
+    });
+    if (launchItems === 0) {
+      await clearDemoWorkspace(userId);
+    } else {
+      throw new ApiError(
+        409,
+        "DEMO_EXISTS",
+        "دادهٔ نمونه از قبل موجود است؛ برای پاک‌سازی از دکمهٔ «پاک‌سازی دادهٔ نمونه» استفاده کنید."
+      );
+    }
   }
 
   /* ── Ideas — FocusOS itself, from zero to hundred ──────────────────── */
