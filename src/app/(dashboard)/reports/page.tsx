@@ -223,7 +223,7 @@ export default function ReportsPage() {
             `وظایف باز: ${formatFa(exec.openTasks)}`,
             `انجام‌شده این هفته: ${formatFa(exec.doneThisWeek)}`,
             ...exec.milestones.map(
-              (m) => `Milestone: ${m.title} — ${m.overdue ? "عقب‌افتاده" : "سر موعد"}`
+              (m) => `نقطهٔ عطف: ${m.title} — ${m.overdue ? "عقب‌افتاده" : "سر موعد"}`
             ),
           ]),
       },
@@ -458,12 +458,12 @@ export default function ReportsPage() {
           <CardHeader className="pb-3">
             <CardTitle className="flex items-center gap-2 text-base">
               <CalendarClock className="size-4" aria-hidden="true" />
-              Milestoneهای باز
+              نقاط عطف باز
             </CardTitle>
           </CardHeader>
           <CardContent>
             {report.execution.milestones.length === 0 ? (
-              <p className="text-sm text-muted-foreground">Milestone بازی وجود ندارد.</p>
+              <p className="text-sm text-muted-foreground">نقطهٔ عطف باز وجود ندارد.</p>
             ) : (
               <ul className="space-y-2">
                 {report.execution.milestones.map((m) => (

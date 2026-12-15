@@ -307,17 +307,17 @@ export function TaskFormDialog({
               </Select>
             </div>
             <div className="space-y-2">
-              <Label htmlFor="task-milestone">Milestone (اختیاری)</Label>
+              <Label htmlFor="task-milestone">نقطهٔ عطف (اختیاری)</Label>
               <Select
                 value={form.milestoneId || "NONE"}
                 onValueChange={(v) => setForm((p) => ({ ...p, milestoneId: v === "NONE" ? "" : v }))}
                 disabled={!form.projectId || milestonesLoading}
               >
                 <SelectTrigger id="task-milestone" className="w-full">
-                  <SelectValue placeholder={milestonesLoading ? "در حال بارگذاری..." : "بدون Milestone"} />
+                  <SelectValue placeholder={milestonesLoading ? "در حال بارگذاری..." : "بدون نقطهٔ عطف"} />
                 </SelectTrigger>
                 <SelectContent>
-                  <SelectItem value="NONE">بدون Milestone</SelectItem>
+                  <SelectItem value="NONE">بدون نقطهٔ عطف</SelectItem>
                   {projectMilestones.map((m) => (
                     <SelectItem key={m.id} value={m.id}>
                       {m.title}

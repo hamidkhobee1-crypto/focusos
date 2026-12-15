@@ -71,10 +71,10 @@ export function suggestDailyTasks(input: {
       if (d >= 0) {
         const prox = d <= 3 ? 30 : d <= 7 ? 20 : d <= 14 ? 10 : 4;
         score += prox;
-        reasons.push(d <= 7 ? "مربوط به Milestone نزدیک" : "مربوط به Milestone جاری");
+        reasons.push(d <= 7 ? "مربوط به نقطهٔ عطف نزدیک" : "مربوط به نقطهٔ عطف جاری");
       } else {
         score += 24;
-        reasons.push("Milestone موعدش گذشته است");
+        reasons.push("نقطهٔ عطف موعدش گذشته است");
       }
     }
     score += PRIORITY_WEIGHT[t.priority];

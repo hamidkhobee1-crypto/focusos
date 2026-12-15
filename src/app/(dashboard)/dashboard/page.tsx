@@ -693,7 +693,7 @@ export default function DashboardPage() {
                 </div>
                 <Progress value={report.execution.progressPercent} aria-label="پیشرفت پروژه اصلی" />
                 <p className="text-sm text-muted-foreground">
-                  پیشرفت: {formatFa(report.execution.progressPercent)}٪ — تعداد Milestoneهای باز:{" "}
+                  پیشرفت: {formatFa(report.execution.progressPercent)}٪ — تعداد نقاط عطف باز:{" "}
                   {formatFa(report.execution.milestones.length)}
                 </p>
               </div>

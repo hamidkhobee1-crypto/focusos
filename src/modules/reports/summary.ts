@@ -163,7 +163,7 @@ export async function buildReport(userId: string, tzOverride?: string) {
   if (!primary) warnings.push("هیچ پروژه‌ی اصلی فعالی ندارید — از صندوق ایده‌ها یکی را انتخاب کنید.");
   if (overdueTasks > 0) warnings.push(`${overdueTasks} وظیفه از موعدش گذشته است.`);
   if (blockedTasks > 0) warnings.push(`${blockedTasks} وظیفه در وضعیت مسدود است.`);
-  if (overdueMilestones.length > 0) warnings.push(`${overdueMilestones.length} Milestone از موعد گذشته است.`);
+  if (overdueMilestones.length > 0) warnings.push(`${overdueMilestones.length} نقطهٔ عطف از موعد گذشته است.`);
 
   return {
     generatedAt: now.toISOString(),

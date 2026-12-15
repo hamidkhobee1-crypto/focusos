@@ -10,6 +10,7 @@ import {
   DatabaseBackup,
   DownloadCloud,
   FlaskConical,
+  FileUp,
   KeyRound,
   Loader2,
   Mic,
@@ -324,6 +325,11 @@ export default function SettingsPage() {
   const [restoreParsed, setRestoreParsed] = React.useState<unknown>(null);
   const [restoreOpen, setRestoreOpen] = React.useState(false);
   const [restoreBusy, setRestoreBusy] = React.useState(false);
+  // Wave #75 — the raw `<input type="file">` rendered the browser-default
+  // English caption («No file chosen / Choose File») inside the Persian UI.
+  // The picker is now a styled Persian label + hidden input; the chosen
+  // filename is shown here.
+  const [restoreFileName, setRestoreFileName] = React.useState<string | null>(null);
   const [backups, setBackups] = React.useState<BackupRecord[]>([]);
   const [backupsLoading, setBackupsLoading] = React.useState(true);
   // Decision #43 — sample workspace (seed/clear); null = idle.
@@ -1698,13 +1704,36 @@ export default function SettingsPage() {
             </Button>
             <div className="space-y-2">
               <Label htmlFor="backup-restore-file">بازیابی از فایل</Label>
-              <Input
+              {/* Wave #75 — Persian-labeled file picker (the browser-default
+                  «No file chosen / Choose File» was English text leaking into
+                  the RTL template). The input stays fully functional and
+                  keyboard/AT reachable; only its visual shell changed. */}
+              <input
                 id="backup-restore-file"
                 type="file"
                 accept=".json"
-                onChange={(e) => void onRestoreFile(e.target.files?.[0] ?? null)}
-                className="w-64"
+                onChange={(e) => {
+                  const f = e.target.files?.[0] ?? null;
+                  setRestoreFileName(f ? f.name : null);
+                  void onRestoreFile(f);
+                }}
+                className="sr-only"
               />
+              <div className="flex flex-wrap items-center gap-2">
+                <Button
+                  type="button"
+                  variant="outline"
+                  className="h-11"
+                  disabled={restoreBusy}
+                  onClick={() => document.getElementById("backup-restore-file")?.click()}
+                >
+                  <FileUp className="size-4" aria-hidden="true" />
+                  انتخاب فایل JSON
+                </Button>
+                <span className="min-w-0 max-w-56 truncate text-sm text-muted-foreground">
+                  {restoreFileName ?? "فایلی انتخاب نشده است"}
+                </span>
+              </div>
             </div>
           </div>
 

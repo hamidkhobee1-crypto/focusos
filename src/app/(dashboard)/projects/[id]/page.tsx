@@ -261,7 +261,7 @@ export default function ProjectDetailPage({ params }: { params: Promise<{ id: st
   const addMilestone = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!milestoneForm.title.trim()) {
-      toast.error("عنوان Milestone الزامی است.");
+      toast.error("عنوان نقطهٔ عطف الزامی است.");
       return;
     }
     setBusy(true);
@@ -751,7 +751,7 @@ export default function ProjectDetailPage({ params }: { params: Promise<{ id: st
       >
         <TabsList className="flex h-auto w-full flex-wrap justify-start gap-1">
           <TabsTrigger value="goals">اهداف ({formatFa(goals.length)})</TabsTrigger>
-          <TabsTrigger value="milestones">Milestoneها ({formatFa(milestones.length)})</TabsTrigger>
+          <TabsTrigger value="milestones">نقاط عطف ({formatFa(milestones.length)})</TabsTrigger>
           <TabsTrigger value="phases">فازها ({formatFa(phases.length)})</TabsTrigger>
           <TabsTrigger value="deliverables">تحویل‌دادنی‌ها ({formatFa(deliverables.length)})</TabsTrigger>
           <TabsTrigger value="tasks">وظایف ({formatFa(tasks.length)})</TabsTrigger>
@@ -831,10 +831,10 @@ export default function ProjectDetailPage({ params }: { params: Promise<{ id: st
         <TabsContent value="milestones" className="space-y-3 pt-4">
           <Button onClick={() => setMilestoneOpen(true)} className="h-11">
             <Plus className="size-4" aria-hidden="true" />
-            Milestone جدید
+            نقطهٔ عطف جدید
           </Button>
           {milestones.length === 0 ? (
-            <EmptyState icon={Flag} title="Milestoneی ثبت نشده" hint="نقاط عطف پروژه را با موعد مشخص تعریف کنید." />
+            <EmptyState icon={Flag} title="نقطهٔ عطفی ثبت نشده" hint="نقاط عطف پروژه را با موعد مشخص تعریف کنید." />
           ) : (
             <ul className="space-y-2">
               {milestones.map((m) => {
@@ -1305,7 +1305,7 @@ export default function ProjectDetailPage({ params }: { params: Promise<{ id: st
 
       {openMilestones.length > 0 ? (
         <p className="text-xs text-muted-foreground">
-          {formatFa(openMilestones.length)} Milestone باز باقی مانده است.
+          {formatFa(openMilestones.length)} نقطهٔ عطف باز باقی مانده است.
         </p>
       ) : null}
 
@@ -1471,7 +1471,7 @@ export default function ProjectDetailPage({ params }: { params: Promise<{ id: st
         <DialogContent className="sm:max-w-md">
           <DialogHeader>
             <DialogTitle className="flex flex-wrap items-center gap-2">
-              Milestone جدید
+              نقطهٔ عطف جدید
               <VoiceGuide clip="project-detail-form" compact />
             </DialogTitle>
             <DialogDescription>نقطه‌ی عطف قابل بررسی با موعد مشخص.</DialogDescription>
@@ -1516,7 +1516,7 @@ export default function ProjectDetailPage({ params }: { params: Promise<{ id: st
               <JalaliDateInput
                 id="milestone-due"
                 mode="local"
-                ariaLabel="موعد Milestone"
+                ariaLabel="موعد نقطهٔ عطف"
                 value={milestoneForm.dueDate}
                 onChange={(v) => setMilestoneForm((p) => ({ ...p, dueDate: v }))}
               />

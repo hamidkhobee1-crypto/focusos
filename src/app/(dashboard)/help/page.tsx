@@ -227,7 +227,7 @@ const VOICE_GUIDE_SECTIONS = [
   {
     clip: "project-detail-form",
     label: "پنجره‌های صفحه‌ی پروژه",
-    summary: "Milestone با موعد مشخص، تحویل‌دادنی متصل به وظیفه و افزودن شواهد پیشرفت واقعی.",
+    summary: "نقطهٔ عطف با موعد مشخص، تحویل‌دادنی متصل به وظیفه و افزودن شواهد پیشرفت واقعی.",
   },
   {
     clip: "post-launch",
