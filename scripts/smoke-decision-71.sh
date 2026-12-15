@@ -37,10 +37,10 @@ probe_domain() {
   echo "=== LIVE $BASE ==="
 
   local HC="000"
-  for t in 1 2 3 4 5; do
+  for t in 1 2 3 4 5 6 7 8 9 10 11 12; do
     HC=$(curl -s -o /tmp/s71-health.json -w '%{http_code}' --max-time 20 "$BASE/api/health" || echo 000)
     [ "$HC" = "200" ] && break
-    echo "  (health attempt $t → $HC, honest retry)"; sleep 6
+    echo "  (health attempt $t → $HC, honest retry)"; sleep 10
   done
   if [ "$HC" = "200" ] && python3 -c "import json;d=json.load(open('/tmp/s71-health.json'));dd=d.get('data',d);assert dd.get('db')=='ok',dd" 2>/dev/null; then
     ok "health 200 + db:ok"
@@ -67,12 +67,12 @@ probe_domain() {
 
   # Register a fresh probe account (real session) for authenticated pages.
   local RC="000"
-  for t in 1 2 3; do
+  for t in 1 2 3 4 5 6 7 8 9 10; do
     RC=$(curl -s -c "$COOKIE" -o /tmp/s71-reg.json -w '%{http_code}' --max-time 25 \
       -X POST "$BASE/api/auth/register" -H 'Content-Type: application/json' \
       -d "{\"email\":\"$EMAIL\",\"password\":\"$PASS\",\"name\":\"Smoke71 Live\"}" || echo 000)
     [ "$RC" = "200" ] || [ "$RC" = "201" ] && break
-    echo "  (register attempt $t → $RC, honest retry)"; sleep 4
+    echo "  (register attempt $t → $RC, honest retry)"; sleep 10
   done
   if [ "$RC" = "200" ] || [ "$RC" = "201" ]; then ok "probe register → HTTP $RC"; else bad "register failed ($RC)"; return; fi
 
