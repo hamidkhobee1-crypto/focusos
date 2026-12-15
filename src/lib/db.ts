@@ -2,6 +2,7 @@ import { PrismaClient } from "@prisma/client";
 import { PrismaLibSQL as PrismaLibSQLNode } from "@prisma/adapter-libsql";
 import { PrismaLibSQL as PrismaLibSQLWeb } from "@prisma/adapter-libsql/web";
 import { DB_QUERY_TIMEOUT_MS, withTimeout } from "@/lib/db-timeout";
+import { READ_MODEL_ACTIONS, withTransientRetry } from "@/lib/db-retry";
 
 /**
  * FocusOS database client.
@@ -67,7 +68,17 @@ function createPrismaClient(): PrismaClientWithTx {
   const bounded = client.$extends({
     query: {
       $allOperations({ operation, args, query }) {
-        return withTimeout(query(args), DB_QUERY_TIMEOUT_MS, `db:${operation}`);
+        const boundedOnce = () =>
+          withTimeout(query(args), DB_QUERY_TIMEOUT_MS, `db:${operation}`);
+        // Wave #73: pure reads are safe to re-run verbatim (structural
+        // idempotency), so ONE bounded transient retry rides out the
+        // documented short Turso DB_TIMEOUT windows (README wave #72/#73).
+        // Writes keep the single bounded attempt — their server-side state
+        // after a timeout is unknown and a retry could double-apply.
+        if (READ_MODEL_ACTIONS.has(operation)) {
+          return withTransientRetry(boundedOnce);
+        }
+        return boundedOnce();
       },
     },
   });

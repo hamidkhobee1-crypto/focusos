@@ -13,6 +13,7 @@
 
 import { NextResponse } from "next/server";
 import { db } from "@/lib/db";
+import { withTransientRetry } from "@/lib/db-retry";
 
 export const dynamic = "force-dynamic";
 
@@ -28,7 +29,11 @@ export async function buildHealthResponse(prisma: HealthProbe): Promise<NextResp
   let dbOk = true;
   let rateLimitTable: "ok" | "error" = "error";
   try {
-    await prisma.$queryRaw`SELECT 1`;
+    // Wave #73: each probe rides ONE bounded transient retry so a single
+    // short Turso DB_TIMEOUT window no longer flips an uptime probe red.
+    // Honesty contract unchanged: after BOTH attempts fail the answer is
+    // still a real 503 — the retry never fakes availability.
+    await withTransientRetry(() => prisma.$queryRaw`SELECT 1`);
   } catch {
     dbOk = false;
   }
@@ -37,7 +42,7 @@ export async function buildHealthResponse(prisma: HealthProbe): Promise<NextResp
       // Boundary cast: the probe only reads a bare count() — no args, no
       // mutation — through the same typed delegate the limiter itself uses.
       const counter = prisma.rateLimitWindow as { count: () => Promise<number> };
-      await counter.count();
+      await withTransientRetry(() => counter.count());
       rateLimitTable = "ok";
     } catch {
       rateLimitTable = "error";
