@@ -72,10 +72,9 @@ jobs:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
       - name: Ensure VAPID keypair exists on the Worker (wave #74 phone push — generated once, never printed)
         run: |
-          # One bounded retry per Cloudflare API call — the CF API has the same
-          # transient-window reality the Turso DB windows documented in waves
-          # #63/#72/#73. Every retry is a READ or a same-value PUT on the
-          # VAPID pair; nothing here is user data.
+          # Bounded retry wrapper — the Cloudflare API has transient windows
+          # (documented Turso/CF reality, waves #63/#72/#73). Nothing user-data
+          # is retried; these calls touch only the VAPID pair.
           cf_retry() {
             local attempt
             for attempt in 1 2 3; do
@@ -85,8 +84,18 @@ jobs:
             done
             return 1
           }
-          HAS_PUB=$(cf_retry bunx wrangler secret list --name focusos | python3 -c "import sys,json;print('yes' if any(s.get('name')=='VAPID_PUBLIC_KEY' for s in json.load(sys.stdin)) else 'no')")
-          HAS_PRIV=$(cf_retry bunx wrangler secret list --name focusos | python3 -c "import sys,json;print('yes' if any(s.get('name')=='VAPID_PRIVATE_KEY' for s in json.load(sys.stdin)) else 'no')")
+          # Raw REST API with the REAL response printed (wrangler masks server
+          # errors as "unknown error 10013" — the honest body matters when a
+          # secret PUT misbehaves).
+          CF_AUTH="Authorization: Bearer $CLOUDFLARE_API_TOKEN"
+          ACCOUNT_ID=$(curl -sS -H "$CF_AUTH" "https://api.cloudflare.com/client/v4/accounts" | python3 -c "import sys,json;d=json.load(sys.stdin);print(d['result'][0]['id'])")
+          SECRETS_URL="https://api.cloudflare.com/client/v4/accounts/$ACCOUNT_ID/workers/scripts/focusos/secrets"
+          cf_secret_names() {
+            curl -sS -H "$CF_AUTH" "$SECRETS_URL" | python3 -c "import sys,json;print(' '.join(s['name'] for s in json.load(sys.stdin).get('result') or []))"
+          }
+          NAMES=$(cf_retry cf_secret_names) || exit 1
+          HAS_PUB=$(python3 -c "import sys;print('yes' if 'VAPID_PUBLIC_KEY' in sys.argv[1].split() else 'no')" "$NAMES")
+          HAS_PRIV=$(python3 -c "import sys;print('yes' if 'VAPID_PRIVATE_KEY' in sys.argv[1].split() else 'no')" "$NAMES")
           if [ "$HAS_PUB" = "no" ] || [ "$HAS_PRIV" = "no" ]; then
             # Regenerate BOTH when either is missing — a half-rotated pair would
             # sign with a private key no client subscribed to. The browser
@@ -95,12 +104,17 @@ jobs:
             bun scripts/generate-vapid-keys.ts --out-json /tmp/vapid.json
             PUB=$(python3 -c "import json;print(json.load(open('/tmp/vapid.json'))['publicKey'])")
             PRIV=$(python3 -c "import json;print(json.load(open('/tmp/vapid.json'))['privateKey'])")
-            printf '%s' "$PUB" > /tmp/vapid_pub
-            printf '%s' "$PRIV" > /tmp/vapid_priv
-            # stdin via file (not pipe): a retried PUT must still read the value.
-            cf_retry bunx wrangler secret put VAPID_PUBLIC_KEY < /tmp/vapid_pub
-            cf_retry bunx wrangler secret put VAPID_PRIVATE_KEY < /tmp/vapid_priv
-            rm -f /tmp/vapid.json /tmp/vapid_pub /tmp/vapid_priv
+            put_secret() {
+              local name="$1" value="$2" resp
+              resp=$(curl -sS -X PUT -H "$CF_AUTH" -H "Content-Type: application/json" \
+                --data "$(python3 -c "import json,sys;print(json.dumps({'name':sys.argv[1],'text':sys.argv[2],'type':'secret_text'}))" "$name" "$value")" \
+                "$SECRETS_URL")
+              echo "$resp" | python3 -c "import sys,json;d=json.load(sys.stdin);print('put', sys.argv[1], 'success:', d.get('success'), 'errors:', d.get('errors'))" "$name"
+              echo "$resp" | python3 -c "import sys,json;sys.exit(0 if json.load(sys.stdin).get('success') else 1)"
+            }
+            cf_retry put_secret VAPID_PUBLIC_KEY "$PUB" || exit 1
+            cf_retry put_secret VAPID_PRIVATE_KEY "$PRIV" || exit 1
+            rm -f /tmp/vapid.json
             echo "VAPID keypair generated and stored on the Worker"
           else
             echo "VAPID keypair already present — leaving the existing value untouched"
