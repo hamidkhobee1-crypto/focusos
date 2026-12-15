@@ -28,6 +28,15 @@ export const FORM_SUGGEST_KINDS = [
   "exit-strategy",
   "weekly-review",
   "opportunity",
+  // Wave 72 — «این دکمه در تمام بخش‌ها باید باشد»: the seven remaining
+  // creation surfaces of the execution system, same honest DNA.
+  "goal",
+  "milestone",
+  "deliverable",
+  "phase",
+  "pause-reason",
+  "complete-reason",
+  "finance-note",
 ] as const;
 
 export type FormSuggestKind = (typeof FORM_SUGGEST_KINDS)[number];
@@ -41,6 +50,13 @@ export const FORM_SUGGEST_KIND_LABELS: Record<FormSuggestKind, string> = {
   "exit-strategy": "استراتژی خروج",
   "weekly-review": "بازنگری هفتگی",
   opportunity: "فرصت جدید",
+  goal: "افزودن هدف",
+  milestone: "Milestone جدید",
+  deliverable: "تحویل‌دادنی جدید",
+  phase: "فاز جدید",
+  "pause-reason": "توقف پروژه",
+  "complete-reason": "پایان ساخت پروژه",
+  "finance-note": "ثبت تراکنش مالی",
 };
 
 /* ------------------------------- contracts ------------------------------- */
@@ -111,6 +127,53 @@ export const opportunitySuggestSchema = z.object({
   notes: z.string().max(500).default(""),
 });
 
+/* ------------------- wave 72 — every remaining form ------------------- */
+
+/** هدف پروژه — the inline «عنوان هدف جدید» input on the project page. */
+export const goalSuggestSchema = z.object({
+  title: z.string().min(2).max(200),
+});
+
+/** Milestone — title + description only; the date stays in the user's Jalali picker. */
+export const milestoneSuggestSchema = z.object({
+  title: z.string().min(2).max(200),
+  description: z.string().max(2000).default(""),
+});
+
+/** تحویل‌دادنی — title + description only; task link stays user-picked. */
+export const deliverableSuggestSchema = z.object({
+  title: z.string().min(2).max(200),
+  description: z.string().max(2000).default(""),
+});
+
+/** فاز — one title (the order stays the user's own ordering). */
+export const phaseSuggestSchema = z.object({
+  title: z.string().min(2).max(200),
+});
+
+/** توقف پروژه — the mandatory reason, drafted from the project's real state. */
+export const pauseReasonSuggestSchema = z.object({
+  reason: z.string().min(5).max(1000),
+});
+
+/** پایان ساخت — the mandatory EXIT reason (same envelope as projectCompleteSchema). */
+export const completeReasonSuggestSchema = z.object({
+  reason: z.string().min(5).max(1000),
+});
+
+/**
+ * ثبت تراکنش مالی — classification + wording ONLY. The schema structurally
+ * cannot carry an amount, a date or a status: money numbers and ledger facts
+ * are the user's alone (honesty contract — the assistant never proposes a
+ * figure it cannot know).
+ */
+export const financeNoteSuggestSchema = z.object({
+  type: z.enum(["INCOME", "EXPENSE"]),
+  kind: z.enum(["ACTUAL", "ESTIMATED", "POTENTIAL"]),
+  category: z.string().max(60).default(""),
+  description: z.string().max(2000).default(""),
+});
+
 export const FORM_SUGGEST_SCHEMAS: Record<FormSuggestKind, z.ZodType> = {
   task: taskSuggestSchema,
   risk: riskSuggestSchema,
@@ -120,6 +183,13 @@ export const FORM_SUGGEST_SCHEMAS: Record<FormSuggestKind, z.ZodType> = {
   "exit-strategy": exitStrategySuggestSchema,
   "weekly-review": weeklyReviewSuggestSchema,
   opportunity: opportunitySuggestSchema,
+  goal: goalSuggestSchema,
+  milestone: milestoneSuggestSchema,
+  deliverable: deliverableSuggestSchema,
+  phase: phaseSuggestSchema,
+  "pause-reason": pauseReasonSuggestSchema,
+  "complete-reason": completeReasonSuggestSchema,
+  "finance-note": financeNoteSuggestSchema,
 };
 
 /* ------------------------------ input context ----------------------------- */
@@ -129,6 +199,10 @@ export interface FormSuggestContext {
   projectTitle?: string;
   projectDescription?: string;
   projectRole?: string;
+  /** Real lifecycle status of the resolved project (wave 72 — pause/complete grounding). */
+  projectStatus?: string;
+  /** Real counts of the resolved project's own tasks (wave 72). */
+  taskStats?: { done: number; open: number };
   /** Real idea title linked to the project (server-resolved). */
   ideaTitle?: string;
   ideaProblem?: string;
@@ -148,6 +222,13 @@ const KIND_CONTRACT: Record<FormSuggestKind, string> = {
   "exit-strategy": '{"continueCondition":"...","reviseCondition":"...","stopCondition":"...","targetMetric":"..."}',
   "weekly-review": '{"builtWhat":"...","evidenceSummary":"...","hypothesesConfirmed":"...","hypothesesRejected":"...","blockers":"...","nextKeyAction":"..."}',
   opportunity: '{"title":"...","description":"...","pros":["..."],"cons":["..."],"suggestedAction":"...","notes":"..."}',
+  goal: '{"title":"هدف قابل اندازه‌گیری برای این پروژه"}',
+  milestone: '{"title":"...","description":"چه چیزی در این نقطهٔ عطف بررسی می‌شود"}',
+  deliverable: '{"title":"...","description":"چه خروجی ملموسی باید تحویل شود"}',
+  phase: '{"title":"عنوان فاز بعدی"}',
+  "pause-reason": '{"reason":"دلیل توقف بر پایهٔ وضعیت واقعی — قابل ویرایش"}',
+  "complete-reason": '{"reason":"دلیل پایان ساخت بر پایهٔ وضعیت واقعی — قابل ویرایش"}',
+  "finance-note": '{"type":"INCOME|EXPENSE","kind":"ACTUAL|ESTIMATED|POTENTIAL","category":"...","description":"..."}',
 };
 
 const KIND_GUIDE: Record<FormSuggestKind, string> = {
@@ -159,6 +240,13 @@ const KIND_GUIDE: Record<FormSuggestKind, string> = {
   "exit-strategy": "سه شرط استراتژی خروج پروژهٔ زیر را پیشنهاد بده: چه زمانی ادامه دهم، چه زمانی مسیر را بازنگری کنم، چه زمانی متوقف کنم — هر شرط قابل‌اندازه‌گیری و صادقانه.",
   "weekly-review": "پیش‌نویس بازنگری هفتگی بر پایهٔ اعداد واقعی هفتهٔ زیر پیشنهاد بده؛ چه ساخته شد، کدام فرض‌ها تأیید/رد شد، موانع و اقدام کلیدی هفتهٔ بعد.",
   opportunity: "یک فرصت واقع‌بینانهٔ مرتبط با ایده/پروژهٔ زیر پیشنهاد بده (کانال فروش، بازار، همکاری یا راه توزیع)؛ توضیح کوتاه، حداکثر سه امتیاز و سه محدودیت، و یک اقدام مشخصِ همین‌هفته‌قابل‌انجام برای سنجشش.",
+  goal: "یک هدف کوچک و قابل اندازه‌گیری برای پیشبرد پروژهٔ زیر پیشنهاد بده؛ عنوان کوتاه و عینی، نه آرزوی بزرگ.",
+  milestone: "یک نقطهٔ عطف واقع‌بینانهٔ پروژهٔ زیر را پیشنهاد بده؛ توضیح بنویس دقیقاً چه چیزی در آن بررسی می‌شود.",
+  deliverable: "یک خروجی ملموس که پایان‌بخش این پروژه است پیشنهاد بده؛ توضیح بنویس چه چیزی تحویل می‌شود.",
+  phase: "عنوان فاز منطقی بعدی پروژهٔ زیر را پیشنهاد بده؛ کوتاه و عینی.",
+  "pause-reason": "یک پیش‌نویس دلیل توقف بر پایهٔ فقط داده‌های واقعی زیر پیشنهاد بده (وضعیت پروژه، تعداد وظایف انجام‌شده و باز)؛ هیچ دلیل احتمالی یا عذری از خودت نساز و چیزهایی که در داده نیست را ذکر نکن.",
+  "complete-reason": "یک پیش‌نویس دلیل پایان ساخت بر پایهٔ فقط داده‌های واقعی زیر پیشنهاد بده (وضعیت پروژه، تعداد وظایف انجام‌شده و باز)؛ هیچ ادعایی دربارهٔ آمادگی بازار یا فروش نساز و چیزهایی که در داده نیست را ذکر نکن.",
+  "finance-note": "فقط دسته‌بندی و wording تراکنش را پیشنهاد بده: نوع (درآمد/هزینه)، نوع رقم (واقعی/برآوردی/بالقوه)، دسته و شرح کوتاه بر پایهٔ پروژهٔ زیر. هرگز هیچ مبلغ یا تاریخی پیشنهاد نکن — مبلغ و تاریخ فقط با کاربر است.",
 };
 
 function sanitizeCtx(value: string | undefined, maxLen: number): string {
@@ -185,6 +273,10 @@ ${KIND_CONTRACT[kind]}
   const dataLines = [
     ctx.projectTitle ? `پروژه: ${sanitizeCtx(ctx.projectTitle, 200)}` : "",
     ctx.projectRole ? `نقش پروژه: ${ctx.projectRole === "MAIN" ? "اصلی" : "تحقیقاتی"}` : "",
+    ctx.projectStatus ? `وضعیت پروژه: ${sanitizeCtx(ctx.projectStatus, 40)}` : "",
+    ctx.taskStats
+      ? `وظایف واقعی این پروژه: ${ctx.taskStats.done} انجام‌شده، ${ctx.taskStats.open} باز`
+      : "",
     ctx.projectDescription ? `توصیف پروژه: ${sanitizeCtx(ctx.projectDescription, 800)}` : "",
     ctx.ideaTitle ? `ایدهٔ مرتبط: ${sanitizeCtx(ctx.ideaTitle, 200)}` : "",
     ctx.ideaProblem ? `مسئلهٔ ایده: ${sanitizeCtx(ctx.ideaProblem, 500)}` : "",

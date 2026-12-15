@@ -767,7 +767,20 @@ export default function ProjectDetailPage({ params }: { params: Promise<{ id: st
               onChange={(e) => setGoalTitle(e.target.value)}
               placeholder="عنوان هدف جدید..."
               aria-label="عنوان هدف"
-              className="h-11"
+              className="h-11 min-w-40 flex-1"
+            />
+            {/* Wave 72 — «دریافت هوشمند» in افزودن هدف too: a grounded,
+                measurable goal title, editable before saving. */}
+            <SmartFillButton
+              kind="goal"
+              projectId={id}
+              formHint={goalTitle}
+              onApply={(fields) => {
+                if (typeof fields.title === "string" && fields.title.trim()) {
+                  setGoalTitle(fields.title);
+                }
+              }}
+              className="shrink-0"
             />
             <Button onClick={() => void addGoal()} disabled={busy} className="h-11 shrink-0">
               <Plus className="size-4" aria-hidden="true" />
@@ -879,7 +892,20 @@ export default function ProjectDetailPage({ params }: { params: Promise<{ id: st
               onChange={(e) => setPhaseTitle(e.target.value)}
               placeholder="عنوان فاز جدید..."
               aria-label="عنوان فاز"
-              className="h-11 flex-1"
+              className="h-11 min-w-40 flex-1"
+            />
+            {/* Wave 72 — «دریافت هوشمند» drafts the next phase title; the
+                order number stays the user's own ordering. */}
+            <SmartFillButton
+              kind="phase"
+              projectId={id}
+              formHint={phaseTitle}
+              onApply={(fields) => {
+                if (typeof fields.title === "string" && fields.title.trim()) {
+                  setPhaseTitle(fields.title);
+                }
+              }}
+              className="shrink-0"
             />
             <Input
               type="number"
@@ -1407,6 +1433,18 @@ export default function ProjectDetailPage({ params }: { params: Promise<{ id: st
           <form onSubmit={submitTabComplete} className="space-y-4">
             <div className="space-y-2">
               <Label htmlFor="tab-complete-reason">دلیل پایان ساخت</Label>
+              {/* Wave 72 — the same «دریافت هوشمند» control as the header dialog. */}
+              <SmartFillButton
+                kind="complete-reason"
+                projectId={id}
+                formHint={tabCompleteReason}
+                onApply={(fields) => {
+                  if (typeof fields.reason === "string" && fields.reason.trim()) {
+                    setTabCompleteReason(fields.reason);
+                  }
+                }}
+                className="w-full"
+              />
               <Textarea
                 id="tab-complete-reason"
                 value={tabCompleteReason}
@@ -1439,6 +1477,21 @@ export default function ProjectDetailPage({ params }: { params: Promise<{ id: st
             <DialogDescription>نقطه‌ی عطف قابل بررسی با موعد مشخص.</DialogDescription>
           </DialogHeader>
           <form onSubmit={addMilestone} className="space-y-4">
+            {/* Wave 72 — «دریافت هوشمند»: title + description draft; the
+                due date stays in the user's Jalali picker. */}
+            <SmartFillButton
+              kind="milestone"
+              projectId={id}
+              formHint={milestoneForm.title}
+              onApply={(fields) =>
+                setMilestoneForm((p) => ({
+                  ...p,
+                  title: typeof fields.title === "string" && fields.title.trim() ? fields.title : p.title,
+                  description: typeof fields.description === "string" ? fields.description : p.description,
+                }))
+              }
+              className="w-full"
+            />
             <div className="space-y-2">
               <Label htmlFor="milestone-title">عنوان</Label>
               <Input
@@ -1491,6 +1544,21 @@ export default function ProjectDetailPage({ params }: { params: Promise<{ id: st
             <DialogDescription>خروجی مشخصی که در پایان باید تحویل شود.</DialogDescription>
           </DialogHeader>
           <form onSubmit={addDeliverable} className="space-y-4">
+            {/* Wave 72 — «دریافت هوشمند»: title + description draft; the task
+                link stays the user's own choice. */}
+            <SmartFillButton
+              kind="deliverable"
+              projectId={id}
+              formHint={deliverableForm.title}
+              onApply={(fields) =>
+                setDeliverableForm((p) => ({
+                  ...p,
+                  title: typeof fields.title === "string" && fields.title.trim() ? fields.title : p.title,
+                  description: typeof fields.description === "string" ? fields.description : p.description,
+                }))
+              }
+              className="w-full"
+            />
             <div className="space-y-2">
               <Label htmlFor="deliverable-title">عنوان</Label>
               <Input

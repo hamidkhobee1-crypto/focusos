@@ -25,7 +25,16 @@ type FormKind =
   | "experiment"
   | "exit-strategy"
   | "weekly-review"
-  | "opportunity";
+  | "opportunity"
+  // Wave 72 — «این دکمه در تمام بخش‌ها باید باشد»: the seven remaining
+  // creation surfaces carry the same control.
+  | "goal"
+  | "milestone"
+  | "deliverable"
+  | "phase"
+  | "pause-reason"
+  | "complete-reason"
+  | "finance-note";
 
 interface SmartFillButtonProps {
   kind: FormKind;

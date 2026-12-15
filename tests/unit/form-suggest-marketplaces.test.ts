@@ -9,6 +9,7 @@ import {
   FORM_SUGGEST_KINDS,
   FORM_SUGGEST_SCHEMAS,
   buildFormSuggestMessages,
+  financeNoteSuggestSchema,
 } from "@/lib/ai/form-suggest";
 import {
   MARKETPLACE_DISCLAIMER,
@@ -16,9 +17,16 @@ import {
 } from "@/modules/opportunities/marketplaces";
 
 describe("formSuggestSchemas", () => {
-  it("has a schema for every kind (8 forms — wave 67 added the opportunity form)", () => {
-    expect(FORM_SUGGEST_KINDS).toHaveLength(8);
+  it("has a schema for every kind (15 forms — wave 67 added the opportunity form, wave 72 the remaining seven)", () => {
+    expect(FORM_SUGGEST_KINDS).toHaveLength(15);
     expect(FORM_SUGGEST_KINDS).toContain("opportunity");
+    expect(FORM_SUGGEST_KINDS).toContain("goal");
+    expect(FORM_SUGGEST_KINDS).toContain("milestone");
+    expect(FORM_SUGGEST_KINDS).toContain("deliverable");
+    expect(FORM_SUGGEST_KINDS).toContain("phase");
+    expect(FORM_SUGGEST_KINDS).toContain("pause-reason");
+    expect(FORM_SUGGEST_KINDS).toContain("complete-reason");
+    expect(FORM_SUGGEST_KINDS).toContain("finance-note");
     for (const kind of FORM_SUGGEST_KINDS) {
       expect(FORM_SUGGEST_SCHEMAS[kind]).toBeDefined();
     }
@@ -72,6 +80,78 @@ describe("formSuggestSchemas", () => {
     expect(schema.safeParse(base).success).toBe(true);
     expect(schema.safeParse({ ...base, probability: 0 }).success).toBe(false);
     expect(schema.safeParse({ ...base, impact: 6 }).success).toBe(false);
+  });
+
+  /* --------------------- wave 72 — the remaining forms --------------------- */
+
+  it("goal/milestone/deliverable/phase: title required, honest scope", () => {
+    const goal = FORM_SUGGEST_SCHEMAS.goal!;
+    expect(goal.safeParse({ title: "رساندن نرخ ثبت‌نام به ۱۰٪" }).success).toBe(true);
+    expect(goal.safeParse({ title: "" }).success).toBe(false);
+
+    const milestone = FORM_SUGGEST_SCHEMAS.milestone!;
+    expect(milestone.safeParse({ title: "نسخهٔ آزمایشی آماده", description: "اولین جلسهٔ بازبینی با پنج کاربر" }).success).toBe(true);
+    expect(milestone.safeParse({ title: "" }).success).toBe(false);
+
+    const deliverable = FORM_SUGGEST_SCHEMAS.deliverable!;
+    expect(deliverable.safeParse({ title: "کاتالوگ محصول", description: "" }).success).toBe(true);
+
+    const phase = FORM_SUGGEST_SCHEMAS.phase!;
+    expect(phase.safeParse({ title: "فاز آزمون بازار" }).success).toBe(true);
+    expect(phase.safeParse({ title: "x" }).success).toBe(false);
+  });
+
+  it("pause/complete reasons: same envelope as the real validation (min 5)", () => {
+    const pause = FORM_SUGGEST_SCHEMAS["pause-reason"]!;
+    expect(pause.safeParse({ reason: "دو هفته بدون هیچ وظیفهٔ انجام‌شده" }).success).toBe(true);
+    expect(pause.safeParse({ reason: "کم" }).success).toBe(false);
+
+    const complete = FORM_SUGGEST_SCHEMAS["complete-reason"]!;
+    expect(complete.safeParse({ reason: "نسخهٔ اول کامل و عرضه شد" }).success).toBe(true);
+    expect(complete.safeParse({ reason: "حله" }).success).toBe(false);
+  });
+
+  it("finance-note: structurally CANNOT carry amount/date/status — the honesty boundary", () => {
+    const schema = FORM_SUGGEST_SCHEMAS["finance-note"]!;
+    expect(schema.safeParse({ type: "INCOME", kind: "ESTIMATED", category: "فروش", description: "پیش‌فروش بستهٔ اول" }).success).toBe(true);
+    expect(schema.safeParse({ type: "TRANSFER", kind: "ACTUAL", category: "", description: "" }).success).toBe(false);
+    expect(schema.safeParse({ type: "INCOME", kind: "IMAGINARY", category: "", description: "" }).success).toBe(false);
+    // The schema's own keys never include a money figure, a date or the
+    // settlement status — the assistant never proposes what only the user knows.
+    const keys = Object.keys(financeNoteSuggestSchema.shape);
+    expect(keys).toEqual(expect.arrayContaining(["type", "kind", "category", "description"]));
+    expect(keys).not.toContain("amount");
+    expect(keys).not.toContain("occurredAt");
+    expect(keys).not.toContain("status");
+  });
+
+  it("wave-72 prompts ground pause/complete/finance in real data and forbid invention", () => {
+    const [pauseSystem, pauseUser] = buildFormSuggestMessages("pause-reason", {
+      projectTitle: "پروژهٔ واقعی",
+      projectStatus: "BLOCKED",
+      taskStats: { done: 3, open: 9 },
+    });
+    expect(pauseSystem.content).toContain("هیچ دلیل احتمالی یا عذری از خودت نساز");
+    expect(pauseUser.content).toContain("وضعیت پروژه: BLOCKED");
+    expect(pauseUser.content).toContain("3 انجام‌شده، 9 باز");
+
+    const [completeSystem] = buildFormSuggestMessages("complete-reason", {
+      projectStatus: "ACTIVE",
+      taskStats: { done: 12, open: 2 },
+    });
+    expect(completeSystem.content).toContain("هیچ ادعایی دربارهٔ آمادگی بازار یا فروش نساز");
+
+    const [financeSystem] = buildFormSuggestMessages("finance-note", { projectTitle: "فروشگاه کیف" });
+    expect(financeSystem.content).toContain("هرگز هیچ مبلغ یا تاریخی پیشنهاد نکن");
+  });
+
+  it("task-stats context rides the user message for project-grounded kinds", () => {
+    const [, user] = buildFormSuggestMessages("goal", {
+      projectTitle: "پروژهٔ واقعی",
+      projectStatus: "ACTIVE",
+      taskStats: { done: 5, open: 4 },
+    });
+    expect(user.content).toContain("وظایف واقعی این پروژه: 5 انجام‌شده، 4 باز");
   });
 
   it("exit-strategy: all three conditions are mandatory", () => {

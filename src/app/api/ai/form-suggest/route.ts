@@ -46,8 +46,19 @@ async function resolveContext(
     projectTitle: project?.title ?? undefined,
     projectDescription: project?.description || undefined,
     projectRole: project?.role ?? undefined,
+    // Wave 72 — real lifecycle state + real task counts so the pause/complete
+    // reason drafts (and every goal/milestone draft) are grounded, not invented.
+    projectStatus: project?.status ?? undefined,
     formHint: formHint || undefined,
   };
+
+  if (project) {
+    const [done, open] = await Promise.all([
+      db.task.count({ where: { projectId: project.id, userId, status: "DONE" } }),
+      db.task.count({ where: { projectId: project.id, userId, status: { not: "DONE" } } }),
+    ]);
+    ctx.taskStats = { done, open };
+  }
 
   if (project?.ideaId) {
     const idea = await db.idea.findFirst({

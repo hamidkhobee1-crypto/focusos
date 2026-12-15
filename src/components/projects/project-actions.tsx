@@ -17,6 +17,7 @@ import {
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { ConfirmDialog } from "@/components/shared/confirm-dialog";
+import { SmartFillButton } from "@/components/shared/smart-fill-button";
 import { ApiClientError, api } from "@/components/shared/api-client";
 import { VoiceGuide } from "@/components/shared/voice-guide";
 import type { Project } from "@/components/shared/api-types";
@@ -229,6 +230,20 @@ export function ProjectActionButtons({ project, onChanged, compact = false }: Pr
           </DialogHeader>
           <div className="space-y-2">
             <Label htmlFor={`pause-reason-${project.id}`}>دلیل توقف</Label>
+            {/* Wave 72 — «دریافت هوشمند» drafts the mandatory reason from the
+                project's real state; the user reviews and edits before any
+                save (nothing is auto-submitted). */}
+            <SmartFillButton
+              kind="pause-reason"
+              projectId={project.id}
+              formHint={pauseReason}
+              onApply={(fields) => {
+                if (typeof fields.reason === "string" && fields.reason.trim()) {
+                  setPauseReason(fields.reason);
+                }
+              }}
+              className="w-full"
+            />
             <Textarea
               id={`pause-reason-${project.id}`}
               value={pauseReason}
@@ -272,6 +287,19 @@ export function ProjectActionButtons({ project, onChanged, compact = false }: Pr
           </DialogHeader>
           <div className="space-y-2">
             <Label htmlFor={`complete-reason-${project.id}`}>دلیل پایان ساخت</Label>
+            {/* Wave 72 — the same «دریافت هوشمند» control: a grounded, editable
+                draft of the EXIT reason. */}
+            <SmartFillButton
+              kind="complete-reason"
+              projectId={project.id}
+              formHint={completeReason}
+              onApply={(fields) => {
+                if (typeof fields.reason === "string" && fields.reason.trim()) {
+                  setCompleteReason(fields.reason);
+                }
+              }}
+              className="w-full"
+            />
             <Textarea
               id={`complete-reason-${project.id}`}
               value={completeReason}

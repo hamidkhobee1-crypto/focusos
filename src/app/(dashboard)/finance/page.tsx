@@ -42,6 +42,7 @@ import {
 import { Textarea } from "@/components/ui/textarea";
 import { ConfirmDialog } from "@/components/shared/confirm-dialog";
 import { EmptyState } from "@/components/shared/empty-state";
+import { SmartFillButton } from "@/components/shared/smart-fill-button";
 import { PageHeader } from "@/components/shared/page-header";
 import { AiInsightButton } from "@/components/shared/ai-insight-button";
 import { VoiceGuide } from "@/components/shared/voice-guide";
@@ -453,6 +454,27 @@ export default function FinancePage() {
               مبلغ به ریال و به‌صورت عدد صحیح ثبت می‌شود. تراکنش «در انتظار» فقط پس از تسویه واقعی وارد سود می‌شود.
             </DialogDescription>
           </DialogHeader>
+          {/* Wave 72 — «دریافت هوشمند» for the ledger too, with the honest
+              boundary built in: the draft covers type / number-kind / category
+              / wording ONLY — never the amount, the date or the settlement
+              status, because those are facts only the user knows. */}
+          {!editTarget ? (
+            <SmartFillButton
+              kind="finance-note"
+              projectId={form.projectId !== "NONE" ? form.projectId : undefined}
+              formHint={form.description}
+              onApply={(fields) =>
+                setForm((f) => ({
+                  ...f,
+                  type: fields.type === "INCOME" || fields.type === "EXPENSE" ? fields.type : f.type,
+                  kind: fields.kind === "ACTUAL" || fields.kind === "ESTIMATED" || fields.kind === "POTENTIAL" ? fields.kind : f.kind,
+                  category: typeof fields.category === "string" && fields.category.trim() ? fields.category : f.category,
+                  description: typeof fields.description === "string" ? fields.description : f.description,
+                }))
+              }
+              className="w-full"
+            />
+          ) : null}
           <div className="grid gap-4 py-2">
             <div className="grid grid-cols-2 gap-3">
               <div className="space-y-2">
