@@ -120,7 +120,9 @@ describe("syncDeadlineReminders", () => {
   });
 
   it("never throws even when its queries cannot run (best-effort)", async () => {
-    // Empty user id: no rows match; the contract is «resolves, not rejects».
-    await expect(syncDeadlineReminders("", now)).resolves.toBeUndefined();
+    // Empty user id: no rows match; the contract is «resolves, not rejects»,
+    // and since wave #76 the answer also carries the honest created count —
+    // zero here, never a fabricated number.
+    await expect(syncDeadlineReminders("", now)).resolves.toEqual({ created: 0 });
   });
 });

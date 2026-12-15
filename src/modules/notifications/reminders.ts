@@ -43,13 +43,19 @@ async function alreadyNotified(
 
 /**
  * Create missing deadline reminders for the user. Called from the
- * notifications GET before listing, so opening the bell is also the sync
- * trigger — no cron, no extra scheduler surface in V1.
+ * notifications GET before listing (opening the bell is also a sync
+ * trigger) AND from the scheduled reminder sweep (wave #76), so reminders
+ * materialize — and ride the wave-#74 phone push — even when no page is
+ * open. No throws, no duplicates.
+ *
+ * Returns the honest count of NEW rows this sync created ({ created: 0 }
+ * when nothing was due or everything was already notified) so the sweep's
+ * summary never invents work.
  */
 export async function syncDeadlineReminders(
   userId: string,
   now: number = Date.now()
-): Promise<void> {
+): Promise<{ created: number }> {
   try {
     const dueUpper = now + REMINDER_WINDOW_HOURS * 3_600_000;
 
@@ -89,7 +95,9 @@ export async function syncDeadlineReminders(
       await notifyUser(userId, { ...copy, relatedId: task.id });
       created += 1;
     }
+    return { created };
   } catch (error) {
     console.error("[reminders] deadline reminder sync failed (best-effort):", error);
+    return { created: 0 };
   }
 }
