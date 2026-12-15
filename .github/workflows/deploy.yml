@@ -72,8 +72,21 @@ jobs:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
       - name: Ensure VAPID keypair exists on the Worker (wave #74 phone push — generated once, never printed)
         run: |
-          HAS_PUB=$(bunx wrangler secret list --name focusos | python3 -c "import sys,json;print('yes' if any(s.get('name')=='VAPID_PUBLIC_KEY' for s in json.load(sys.stdin)) else 'no')")
-          HAS_PRIV=$(bunx wrangler secret list --name focusos | python3 -c "import sys,json;print('yes' if any(s.get('name')=='VAPID_PRIVATE_KEY' for s in json.load(sys.stdin)) else 'no')")
+          # One bounded retry per Cloudflare API call — the CF API has the same
+          # transient-window reality the Turso DB windows documented in waves
+          # #63/#72/#73. Every retry is a READ or a same-value PUT on the
+          # VAPID pair; nothing here is user data.
+          cf_retry() {
+            local attempt
+            for attempt in 1 2 3; do
+              if "$@"; then return 0; fi
+              echo "attempt $attempt of the Cloudflare API call failed — retrying in 10s"
+              sleep 10
+            done
+            return 1
+          }
+          HAS_PUB=$(cf_retry bunx wrangler secret list --name focusos | python3 -c "import sys,json;print('yes' if any(s.get('name')=='VAPID_PUBLIC_KEY' for s in json.load(sys.stdin)) else 'no')")
+          HAS_PRIV=$(cf_retry bunx wrangler secret list --name focusos | python3 -c "import sys,json;print('yes' if any(s.get('name')=='VAPID_PRIVATE_KEY' for s in json.load(sys.stdin)) else 'no')")
           if [ "$HAS_PUB" = "no" ] || [ "$HAS_PRIV" = "no" ]; then
             # Regenerate BOTH when either is missing — a half-rotated pair would
             # sign with a private key no client subscribed to. The browser
@@ -82,9 +95,12 @@ jobs:
             bun scripts/generate-vapid-keys.ts --out-json /tmp/vapid.json
             PUB=$(python3 -c "import json;print(json.load(open('/tmp/vapid.json'))['publicKey'])")
             PRIV=$(python3 -c "import json;print(json.load(open('/tmp/vapid.json'))['privateKey'])")
-            printf '%s' "$PUB" | bunx wrangler secret put VAPID_PUBLIC_KEY
-            printf '%s' "$PRIV" | bunx wrangler secret put VAPID_PRIVATE_KEY
-            rm -f /tmp/vapid.json
+            printf '%s' "$PUB" > /tmp/vapid_pub
+            printf '%s' "$PRIV" > /tmp/vapid_priv
+            # stdin via file (not pipe): a retried PUT must still read the value.
+            cf_retry bunx wrangler secret put VAPID_PUBLIC_KEY < /tmp/vapid_pub
+            cf_retry bunx wrangler secret put VAPID_PRIVATE_KEY < /tmp/vapid_priv
+            rm -f /tmp/vapid.json /tmp/vapid_pub /tmp/vapid_priv
             echo "VAPID keypair generated and stored on the Worker"
           else
             echo "VAPID keypair already present — leaving the existing value untouched"
