@@ -277,28 +277,40 @@ export async function agentTick(
     });
   }
 
-  // ── PILOT auto-action 2: deadline warnings (deduped per day, capped). ──
+  // ── PILOT auto-action 2: deadline warnings — ONE per day per user. ──
+  // Wave #71: the scheduled heartbeat runs the tick up to 12×/day, so a
+  // repeated "overdue" push for the same task set would become noise. The
+  // dedupe key already carries the date (agent-deadline-<today>); the engine
+  // now checks it before writing, making the warning genuinely once-per-day
+  // instead of "until the cap absorbs it" (honest: LESS push, never more).
   if (mode === "PILOT" && !briefing.restDay && briefing.overdueTasks > 0 && used < prefs.maxActionsPerDay) {
-    await notifyUser(userId, {
-      type: "SYSTEM",
-      title: "هشدار موعد ایجنت",
-      body: `${briefing.overdueTasks} وظیفهٔ باز موعدش گذشته است. اولویت اول: «${suggest.suggestions[0]?.title ?? briefing.nextDue?.title ?? ""}»`,
-      linkUrl: "/tasks",
-      relatedId: `agent-deadline-${today}`,
+    const deadlineDedupeId = `agent-deadline-${today}`;
+    const alreadyNotified = await db.notification.findFirst({
+      where: { userId, type: "SYSTEM", relatedId: deadlineDedupeId },
+      select: { id: true },
     });
-    autoActions.push({
-      type: "DEADLINE_WARNING",
-      detail: `هشدار برای ${briefing.overdueTasks} وظیفهٔ عقب‌افتاده ارسال شد`,
-      reason: "خلبان: موعد گذشته بدون اقدام، ریسک اجرا را بالا می‌برد",
-    });
-    used += 1;
-    await writeAudit({
-      userId,
-      action: "agent.deadline_warning",
-      entity: "Task",
-      meta: { date: today, overdue: briefing.overdueTasks, mode },
-      ip: opts.ip,
-    });
+    if (!alreadyNotified) {
+      await notifyUser(userId, {
+        type: "SYSTEM",
+        title: "هشدار موعد ایجنت",
+        body: `${briefing.overdueTasks} وظیفهٔ باز موعدش گذشته است. اولویت اول: «${suggest.suggestions[0]?.title ?? briefing.nextDue?.title ?? ""}»`,
+        linkUrl: "/tasks",
+        relatedId: deadlineDedupeId,
+      });
+      autoActions.push({
+        type: "DEADLINE_WARNING",
+        detail: `هشدار برای ${briefing.overdueTasks} وظیفهٔ عقب‌افتاده ارسال شد`,
+        reason: "خلبان: موعد گذشته بدون اقدام، ریسک اجرا را بالا می‌برد",
+      });
+      used += 1;
+      await writeAudit({
+        userId,
+        action: "agent.deadline_warning",
+        entity: "Task",
+        meta: { date: today, overdue: briefing.overdueTasks, mode },
+        ip: opts.ip,
+      });
+    }
   }
 
   if (autoActions.length > 0) {

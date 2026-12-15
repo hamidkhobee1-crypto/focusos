@@ -95,3 +95,6 @@ tool-results/
 
 # vitest cache
 .vitest/
+
+# wrangler local dev secrets (never committed)
+.dev.vars

@@ -55,6 +55,22 @@ jobs:
           AUTH_SECRET: ${{ secrets.AUTH_SECRET }}
           APP_URL: ${{ vars.APP_URL }}
 
+      # Wave #71 — the scheduled agent heartbeat needs a gate secret on the
+      # Worker. Generated ONCE (first deploy after this change) and left
+      # untouched afterwards; the value never appears in logs — openssl
+      # pipes it straight into wrangler secret put.
+      - name: Ensure AGENT_SWEEP_SECRET exists on the Worker (generated once, never printed)
+        run: |
+          EXISTS=$(bunx wrangler secret list --name focusos | python3 -c "import sys,json;print('yes' if any(s.get('name')=='AGENT_SWEEP_SECRET' for s in json.load(sys.stdin)) else 'no')")
+          if [ "$EXISTS" = "no" ]; then
+            openssl rand -base64 32 | bunx wrangler secret put AGENT_SWEEP_SECRET
+            echo "AGENT_SWEEP_SECRET generated and stored on the Worker"
+          else
+            echo "AGENT_SWEEP_SECRET already present — leaving the existing value untouched"
+          fi
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+
       - name: Deploy
         uses: cloudflare/wrangler-action@v4
         with:

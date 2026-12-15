@@ -311,6 +311,12 @@ export default function AgentPage() {
   const autoActions = tick?.autoActions ?? [];
   const quickActionEnabled = (mode === "COPILOT" || mode === "PILOT") && !killed;
   const budgetValue = Math.max(1, Math.min(50, Number(budget) || 6));
+  const lastTickFa = state?.lastTickAt
+    ? new Date(state.lastTickAt).toLocaleString("fa-IR-u-ca-persian", {
+        dateStyle: "medium",
+        timeStyle: "short",
+      })
+    : null;
 
   return (
     <div className="space-y-6">
@@ -324,11 +330,25 @@ export default function AgentPage() {
       <Card className="border-dashed">
         <CardContent className="flex gap-3 pt-4 text-xs leading-6 text-muted-foreground">
           <AlertTriangle className="mt-0.5 size-4 shrink-0" aria-hidden="true" />
-          <p>
-            ایجنت فقط درون فوکوس‌او‌اس عمل می‌کند: برنامهٔ روز، وظایف، هشدار موعدها و جلسهٔ تمرکز.
-            کنترل سیستم‌عامل گوشی از طریق مرورگر ممکن نیست و هیچ توانایی ساختگی ادعا نمی‌شود. هر
-            اقدام خودکار لاگ می‌شود، سقف روزانه دارد و با کلید قطع اضطراری فوراً متوقف می‌گردد.
-          </p>
+          <div className="space-y-2">
+            <p>
+              ایجنت فقط درون فوکوس‌او‌اس عمل می‌کند: برنامهٔ روز، وظایف، هشدار موعدها و جلسهٔ تمرکز.
+              کنترل سیستم‌عامل گوشی از طریق مرورگر ممکن نیست و هیچ توانایی ساختگی ادعا نمی‌شود. هر
+              اقدام خودکار لاگ می‌شود، سقف روزانه دارد و با کلید قطع اضطراری فوراً متوقف می‌گردد.
+            </p>
+            <p>
+              <span className="font-medium text-foreground">ضربان زمان‌بندی‌شده:</span> ایجنت هر ۲
+              ساعت یک‌بار در پس‌زمینه بررسی می‌کند — حتی وقتی این صفحه باز نیست؛ ساعات سکوت، سقف
+              روزانه و کلید قطع اضطراری همچنان برای هر کاربر معتبرند و کاربر خاموش هرگز لمس
+              نمی‌شود.
+            </p>
+            {lastTickFa ? (
+              <p className="flex items-center gap-1.5">
+                <Clock className="size-3.5 shrink-0" aria-hidden="true" />
+                <span>آخرین ضربان: {lastTickFa}</span>
+              </p>
+            ) : null}
+          </div>
         </CardContent>
       </Card>
 

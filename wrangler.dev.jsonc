@@ -1,0 +1,22 @@
+// Local workerd verification config (wave #71) — mirrors wrangler.jsonc
+// MINUS the remote-only bindings (`ai`) that force a remote proxy session
+// and demand CLOUDFLARE_API_TOKEN in non-interactive environments.
+//
+// Purpose: offline end-to-end verification of the scheduled agent heartbeat
+// (`bunx wrangler dev --config wrangler.dev.jsonc --test-scheduled`), with
+// secrets from `.dev.vars` (gitignored) and a scratch LibSQL file DB.
+// NEVER used for deploy — deploy always uses wrangler.jsonc.
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "focusos-local-verify",
+  "main": "worker.ts",
+  "compatibility_date": "2025-11-01",
+  "compatibility_flags": ["nodejs_compat"],
+  "assets": {
+    "directory": ".open-next/assets",
+    "binding": "ASSETS"
+  },
+  "triggers": {
+    "crons": ["0 */2 * * *"]
+  }
+}

@@ -3,10 +3,15 @@
 // Secrets: bunx wrangler secret put DATABASE_URL
 //          bunx wrangler secret put DATABASE_AUTH_TOKEN
 //          bunx wrangler secret put AUTH_SECRET
+//          AGENT_SWEEP_SECRET is generated ONCE by the deploy pipeline
+//          (deploy.yml) — never committed, never printed.
 {
   "$schema": "node_modules/wrangler/config-schema.json",
   "name": "focusos",
-  "main": ".open-next/worker.js",
+  // موج ۷۱ — main سفارشی: الگوی رسمی opennext (opennext.js.org/cloudflare/
+  // howtos/custom-worker) — worker.ts همتِ fetch تولیدشده را بازصادره می‌کند
+  // و handler scheduled ضربان زمان‌بندی‌شدهٔ ایجنت را اضافه می‌کند.
+  "main": "worker.ts",
   "compatibility_date": "2025-11-01",
   "compatibility_flags": ["nodejs_compat"],
   "ai": {
@@ -25,5 +30,12 @@
     "enabled": true,
     "head_sampling_rate": 1,
     "redact_query_string": true
+  },
+  // موج ۷۱ — ضربان زمان‌بندی‌شدهٔ ایجنت: هر ۲ ساعت یک‌بار handler scheduled
+  // مسیر /api/agent/sweep را درون-فرآیندی اجرا می‌کند. ساعات سکوت، سقف
+  // روزانه و کلید قطع اضطراری همچنان «برای هر کاربر» در موتور موج ۶۹ اعمال
+  // می‌شوند؛ کاربر OFF هرگز لمس نمی‌شود.
+  "triggers": {
+    "crons": ["0 */2 * * *"]
   }
 }
