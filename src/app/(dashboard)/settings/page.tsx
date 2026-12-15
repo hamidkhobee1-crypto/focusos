@@ -71,6 +71,7 @@ import { api } from "@/components/shared/api-client";
 import { useSettings } from "@/components/shared/settings-context";
 import { ConfirmDialog } from "@/components/shared/confirm-dialog";
 import { AgentSettingsCard } from "@/components/shared/agent-settings-card";
+import { PushSettingsCard } from "@/components/shared/push-settings-card";
 import { currencyLabel, formatDateFa, formatFa } from "@/components/shared/format";
 import { cn } from "@/lib/utils";
 import { Switch } from "@/components/ui/switch";
@@ -1464,6 +1465,11 @@ export default function SettingsPage() {
       {/* Wave #69 — AI agent settings (owner request: ایجنت هوشمند + کلید قطع
           اضطراری). Self-contained card: mode ladder, prefs, kill switch. */}
       <AgentSettingsCard />
+
+      {/* Wave #74 — real phone delivery (owner request: «نوفیکشن روی پیام روی
+          گوشی می‌آید؟»). Self-contained card: honest support matrix, enable,
+          REAL test send, per-device delivery bookkeeping. */}
+      <PushSettingsCard />
 
       {/* Currency */}
       <Card>

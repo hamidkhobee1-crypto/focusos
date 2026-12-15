@@ -118,9 +118,14 @@ function clamp(value: string, max: number): string {
  * console error, no rethrow). Copy fields are clamped defensively; the Zod
  * schema on the reader is not consulted here because notifications are
  * internal, not user input.
+ *
+ * Wave #74: a successfully written row also rides a real Web Push message to
+ * every subscribed device (fan-out best-effort by contract — never throws,
+ * never fakes delivery, never blocks the notifying flow beyond bounded sends).
  */
 export async function notifyUser(userId: string, copy: NotifyCopy): Promise<void> {
   const linkUrl = copy.linkUrl?.trim();
+  let created = false;
   try {
     await db.notification.create({
       data: {
@@ -132,7 +137,23 @@ export async function notifyUser(userId: string, copy: NotifyCopy): Promise<void
         relatedId: copy.relatedId?.trim() ? copy.relatedId.trim() : null,
       },
     });
+    created = true;
   } catch (error) {
     console.error("[notifications] failed to write notification:", error);
+  }
+  if (created) {
+    try {
+      const { fanOutPush } = await import("@/lib/push-fanout");
+      await fanOutPush(userId, {
+        title: clamp(copy.title, MAX_TITLE),
+        body: clamp(copy.body ?? "", MAX_BODY),
+        link: linkUrl && linkUrl.startsWith("/") ? linkUrl : undefined,
+        tag: copy.relatedId?.trim() ? `${copy.type}:${copy.relatedId.trim()}` : copy.type,
+      });
+    } catch (error) {
+      // fanOutPush is already never-throwing; this guard keeps the contract
+      // bullet-proof even if the dynamic import itself fails.
+      console.error("[notifications] push fan-out crashed (honest, non-fatal):", error);
+    }
   }
 }

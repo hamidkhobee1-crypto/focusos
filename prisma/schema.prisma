@@ -53,6 +53,7 @@ model User {
   deliverables      Deliverable[]
   taskChecklists    TaskChecklist[]
   notifications     Notification[]
+  pushSubscriptions PushSubscription[]
   radarAnalyses     RadarAnalysis[]
   researchRuns      ResearchRun[]
   launchItems       LaunchItem[]
@@ -723,6 +724,32 @@ model Notification {
   @@index([userId, readAt])
   @@index([userId, createdAt])
   @@index([userId, type, relatedId])
+}
+
+// Real phone delivery (wave #74) — Web Push subscriptions (RFC 8030/8291/8292).
+// One row per browser/PWA that accepted a push subscription. The endpoint is
+// the push service URL the browser handed out (unique — a device re-subscribing
+// to the same service overwrites its row via upsert). Keys are the RFC 8291
+// client keys (p256dh = ECDH public, auth = shared auth secret), stored
+// verbatim: they are not secrets in our threat model — anyone who has them
+// still cannot read anything (the payload is encrypted to them, not from them).
+// lastSentAt/lastError keep the delivery bookkeeping honest — the settings
+// card shows real per-device state, never a fabricated "delivered".
+model PushSubscription {
+  id          String    @id @default(cuid())
+  userId      String
+  endpoint    String    @unique
+  p256dh      String
+  auth        String
+  deviceLabel String    @default("")
+  userAgent   String    @default("")
+  lastSentAt  DateTime?
+  lastError   String?
+  createdAt   DateTime  @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
 }
 
 // Radar analysis history (decision #40). Every AI revenue-radar run over the

@@ -70,6 +70,27 @@ jobs:
           fi
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      - name: Ensure VAPID keypair exists on the Worker (wave #74 phone push — generated once, never printed)
+        run: |
+          HAS_PUB=$(bunx wrangler secret list --name focusos | python3 -c "import sys,json;print('yes' if any(s.get('name')=='VAPID_PUBLIC_KEY' for s in json.load(sys.stdin)) else 'no')")
+          HAS_PRIV=$(bunx wrangler secret list --name focusos | python3 -c "import sys,json;print('yes' if any(s.get('name')=='VAPID_PRIVATE_KEY' for s in json.load(sys.stdin)) else 'no')")
+          if [ "$HAS_PUB" = "no" ] || [ "$HAS_PRIV" = "no" ]; then
+            # Regenerate BOTH when either is missing — a half-rotated pair would
+            # sign with a private key no client subscribed to. The browser
+            # binds subscriptions to the public key, so rotation invalidates
+            # existing subscriptions; that only happens when a key was lost.
+            bun scripts/generate-vapid-keys.ts --out-json /tmp/vapid.json
+            PUB=$(python3 -c "import json;print(json.load(open('/tmp/vapid.json'))['publicKey'])")
+            PRIV=$(python3 -c "import json;print(json.load(open('/tmp/vapid.json'))['privateKey'])")
+            printf '%s' "$PUB" | bunx wrangler secret put VAPID_PUBLIC_KEY
+            printf '%s' "$PRIV" | bunx wrangler secret put VAPID_PRIVATE_KEY
+            rm -f /tmp/vapid.json
+            echo "VAPID keypair generated and stored on the Worker"
+          else
+            echo "VAPID keypair already present — leaving the existing value untouched"
+          fi
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
 
       - name: Deploy
         uses: cloudflare/wrangler-action@v4
