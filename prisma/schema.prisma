@@ -752,6 +752,25 @@ model PushSubscription {
   @@index([userId])
 }
 
+// Server-managed configuration (wave #74b). The VAPID keypair lives here
+// instead of Worker secrets: the Cloudflare secrets-PUT endpoint failed with
+// the account-wide "unknown error 10013" across every deploy attempt and its
+// raw REST form (GET works, PUT consistently 500s — a documented Cloudflare
+// failure mode, workers-sdk #8657/#16571, community Nov 2026), and push must
+// not stay blocked on a broken external endpoint. The pair is generated ONCE
+// by the app itself and stored in the same DB it serves. Honest tradeoff,
+// documented in README #74(8): a full DB leak additionally grants the ability
+// to send push as FocusOS (subscription rows alone are bound to the
+// applicationServerKey by the push services, so the private key is the one
+// extra capability). Env vars (wrangler secrets) still take precedence when
+// present — the secrets path stays available for future hardening.
+model ServerConfig {
+  key       String   @id
+  value     String
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+}
+
 // Radar analysis history (decision #40). Every AI revenue-radar run over the
 // user's own idea is persisted so «تاریخچهٔ تحلیل» stays reachable — the user
 // can revisit past hypotheses and compare how their thinking evolved. The

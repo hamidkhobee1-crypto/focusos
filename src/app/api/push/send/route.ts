@@ -8,14 +8,15 @@
 // unreachable endpoint must answer { sent: 0, failed: 1 } — the sender ran.
 
 import { ApiError, jsonOk, withApi } from "@/lib/api/response";
-import { pushConfigured } from "@/lib/env";
+import { resolveVapidKeys } from "@/lib/push-vapid";
 import { fanOutPush, pushTestPayload } from "@/lib/push-fanout";
 
 export const POST = withApi(
   { auth: true, rateLimit: { max: 6, windowMs: 60_000, key: "push:test" } },
   async ({ user }) => {
     if (!user) throw new ApiError(401, "UNAUTHORIZED", "برای این عملیات باید وارد سیستم شوید.");
-    if (!pushConfigured()) {
+    const keys = await resolveVapidKeys();
+    if (!keys) {
       throw new ApiError(
         503,
         "PUSH_NOT_CONFIGURED",

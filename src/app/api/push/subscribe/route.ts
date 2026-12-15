@@ -13,7 +13,7 @@
 import { z } from "zod";
 import { ApiError, jsonOk, withApi } from "@/lib/api/response";
 import { db } from "@/lib/db";
-import { pushConfigured } from "@/lib/env";
+import { resolveVapidKeys } from "@/lib/push-vapid";
 import { MAX_PUSH_TARGETS } from "@/lib/push-fanout";
 
 const B64U_RE = /^[A-Za-z0-9\-_]+$/;
@@ -48,7 +48,8 @@ export const POST = withApi(
   { auth: true, rateLimit: { max: 20, windowMs: 60_000, key: "push:subscribe" } },
   async ({ req, user }) => {
     if (!user) throw new ApiError(401, "UNAUTHORIZED", "برای این عملیات باید وارد سیستم شوید.");
-    if (!pushConfigured()) {
+    const keys = await resolveVapidKeys();
+    if (!keys) {
       throw new ApiError(
         503,
         "PUSH_NOT_CONFIGURED",

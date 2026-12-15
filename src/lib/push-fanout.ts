@@ -17,27 +17,14 @@
 
 import { db } from "@/lib/db";
 import { DbTimeoutError, withTimeout } from "@/lib/db-timeout";
-import { bytesToB64u, sendWebPush, type VapidKeys } from "@/lib/web-push";
+import { resolveVapidKeys } from "@/lib/push-vapid";
+import { bytesToB64u, sendWebPush } from "@/lib/web-push";
 
 /** Hard cap on devices addressed by one fan-out (matches the subscribe cap). */
 export const MAX_PUSH_TARGETS = 10;
 
 /** Hard deadline for one push-service POST (mirrors DB_QUERY_TIMEOUT_MS). */
 export const PUSH_SEND_TIMEOUT_MS = 5_000;
-
-export function vapidKeysFromEnv(): VapidKeys | null {
-  // Call-time reads (same Workers constraint as pushConfigured): secrets are
-  // only populated inside a request context — a module-init snapshot would
-  // always be empty on the deployment.
-  const publicKey = process.env.VAPID_PUBLIC_KEY ?? "";
-  const privateKey = process.env.VAPID_PRIVATE_KEY ?? "";
-  if (!publicKey || !privateKey) return null;
-  return {
-    publicKey,
-    privateKey,
-    subject: process.env.VAPID_SUBJECT ?? "mailto:focusos@example.com",
-  };
-}
 
 /** The SW-facing payload — public/sw.js builds the Notification from it. */
 export interface PushPayload {
@@ -66,7 +53,7 @@ export async function fanOutPush(
   payload: PushPayload,
   fetchImpl: typeof fetch = fetch,
 ): Promise<FanOutSummary | null> {
-  const keys = vapidKeysFromEnv();
+  const keys = await resolveVapidKeys();
   if (!keys) return null;
   try {
     const subs = await db.pushSubscription.findMany({

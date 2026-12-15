@@ -21,9 +21,10 @@ import { NextRequest } from "next/server";
 import { db } from "@/lib/db";
 import { hashPassword } from "@/lib/auth/password";
 import { signSession } from "@/lib/auth/session";
-import { fanOutPush, vapidKeysFromEnv, pushTestPayload, MAX_PUSH_TARGETS } from "@/lib/push-fanout";
+import { fanOutPush, pushTestPayload, MAX_PUSH_TARGETS } from "@/lib/push-fanout";
+import { resolveVapidKeys, VAPID_CONFIG_KEY } from "@/lib/push-vapid";
 import { notifyUser } from "@/lib/notifications";
-import { generateVapidKeys } from "@/lib/web-push";
+import { b64uToBytes, generateVapidKeys } from "@/lib/web-push";
 
 const state = vi.hoisted(() => ({ token: "" }));
 vi.mock("next/headers", () => ({
@@ -93,7 +94,7 @@ afterAll(() => {
   delete process.env.VAPID_PRIVATE_KEY;
 });
 
-const okFetch = vi.fn(async () => new Response(null, { status: 201 }));
+const okFetch = vi.fn(async (_input: RequestInfo | URL, _init?: RequestInit) => new Response(null, { status: 201 }));
 
 describe("fanOutPush — honest delivery bookkeeping", () => {
   it("records sent/pruned/failed per device with real row updates", async () => {
@@ -136,13 +137,62 @@ describe("fanOutPush — honest delivery bookkeeping", () => {
     expect(body.byteLength).toBeGreaterThan(86);
   });
 
-  it("returns null (push honestly OFF) when the VAPID secrets are absent", async () => {
+  it("auto-generates and STORES the keypair when neither env nor DB has one (wave #74b)", async () => {
     delete process.env.VAPID_PUBLIC_KEY;
+    delete process.env.VAPID_PRIVATE_KEY;
     try {
-      expect(await fanOutPush(userId, pushTestPayload(), okFetch as unknown as typeof fetch)).toBeNull();
-      expect(okFetch).not.toHaveBeenCalled();
+      const before = await db.serverConfig.findUnique({ where: { key: VAPID_CONFIG_KEY } });
+      expect(before).toBeNull();
+      const keys = await resolveVapidKeys();
+      expect(keys).not.toBeNull();
+      expect(b64uToBytes(keys!.publicKey).length).toBe(65);
+      const row = await db.serverConfig.findUnique({ where: { key: VAPID_CONFIG_KEY } });
+      expect(row).not.toBeNull();
+      // The generated pair is the one the fan-out really uses.
+      const solo = await db.user.create({
+        data: {
+          email: `push-autogen-${Date.now()}@focusos.local`,
+          name: "Push Autogen",
+          passwordHash: await hashPassword("Password123"),
+          settings: { create: {} },
+        },
+      });
+      await db.pushSubscription.create({
+        data: { userId: solo.id, endpoint: `https://push.invalid/autogen-${Date.now()}`, ...CLIENT_KEYS },
+      });
+      const summary = await fanOutPush(solo.id, pushTestPayload(), okFetch as unknown as typeof fetch);
+      expect(summary).toEqual({ total: 1, sent: 1, failed: 0, pruned: 0 });
+      const authHeader = (okFetch.mock.calls[0]?.[1] as RequestInit).headers as Record<string, string>;
+      expect(authHeader.Authorization).toContain(`k=${keys!.publicKey}`);
     } finally {
       process.env.VAPID_PUBLIC_KEY = vapid.publicKey;
+      process.env.VAPID_PRIVATE_KEY = vapid.privateKey;
+    }
+  });
+
+  it("prefers the stored ServerConfig row when env is absent, and validates a corrupted row honestly", async () => {
+    delete process.env.VAPID_PUBLIC_KEY;
+    delete process.env.VAPID_PRIVATE_KEY;
+    try {
+      const stored = await generateVapidKeys();
+      await db.serverConfig.upsert({
+        where: { key: VAPID_CONFIG_KEY },
+        create: {
+          key: VAPID_CONFIG_KEY,
+          value: JSON.stringify({ publicKey: stored.publicKey, privateKey: stored.privateKey, subject: "mailto:stored@example.com", createdAt: "2026" }),
+        },
+        update: { value: JSON.stringify({ publicKey: stored.publicKey, privateKey: stored.privateKey, subject: "mailto:stored@example.com", createdAt: "2026" }) },
+      });
+      const keys = await resolveVapidKeys();
+      expect(keys?.publicKey).toBe(stored.publicKey);
+      expect(keys?.subject).toBe("mailto:stored@example.com");
+      // A corrupted row must refuse honestly, never half-work.
+      await db.serverConfig.update({ where: { key: VAPID_CONFIG_KEY }, data: { value: "{broken" } });
+      expect(await resolveVapidKeys()).toBeNull();
+    } finally {
+      process.env.VAPID_PUBLIC_KEY = vapid.publicKey;
+      process.env.VAPID_PRIVATE_KEY = vapid.privateKey;
+      await db.serverConfig.deleteMany({ where: { key: VAPID_CONFIG_KEY } });
     }
   });
 
@@ -165,7 +215,6 @@ describe("fanOutPush — honest delivery bookkeeping", () => {
     });
     const summary = await fanOutPush(solo.id, pushTestPayload(), crashing as unknown as typeof fetch);
     expect(summary).toEqual({ total: 1, sent: 0, failed: 1, pruned: 0 });
-    expect(vapidKeysFromEnv()).not.toBeNull();
   });
 });
 
@@ -291,16 +340,21 @@ describe("POST /api/push/send + GET /api/push — honest summaries and degradati
     expect(json.data.pruned).toBe(0);
   });
 
-  it("degrades honestly to 503 when the server is unconfigured", async () => {
+  it("stays configured with the DB-resolved keypair even without env secrets (wave #74b)", async () => {
     delete process.env.VAPID_PUBLIC_KEY;
     delete process.env.VAPID_PRIVATE_KEY;
     try {
-      const res = await testPOST(pushRequest("/api/push/send", "POST"));
-      expect(res.status).toBe(503);
       const statusRes = await pushGET(pushRequest("/api/push", "GET"));
+      expect(statusRes.status).toBe(200);
       const statusJson = (await statusRes.json()) as { data: { configured: boolean; publicKey: string | null } };
-      expect(statusJson.data.configured).toBe(false);
-      expect(statusJson.data.publicKey).toBeNull();
+      expect(statusJson.data.configured).toBe(true);
+      expect(b64uToBytes(statusJson.data.publicKey!).length).toBe(65);
+      // The send route answers with a REAL honest summary, not a fake success.
+      const res = await testPOST(pushRequest("/api/push/send", "POST"));
+      expect(res.status).toBe(200);
+      const json = (await res.json()) as { data: { total: number; sent: number; failed: number } };
+      expect(json.data.sent).toBe(0);
+      expect(json.data.failed).toBeGreaterThan(0);
     } finally {
       process.env.VAPID_PUBLIC_KEY = vapid.publicKey;
       process.env.VAPID_PRIVATE_KEY = vapid.privateKey;
@@ -337,10 +391,13 @@ describe("wave-74 wiring — source pins", () => {
     expect(settings).toContain("PushSettingsCard");
     const notifications = readFileSync(join(root, "src/lib/notifications.ts"), "utf8");
     expect(notifications).toContain("fanOutPush");
+    // Wave #74b: the deploy workflow no longer touches the broken CF secrets
+    // endpoint for VAPID — the DB-resolver owns it (auto-generates once).
     const deploy = readFileSync(join(root, ".github/workflows/deploy.yml"), "utf8");
-    expect(deploy).toContain("VAPID_PUBLIC_KEY");
-    expect(deploy).toContain("VAPID_PRIVATE_KEY");
-    expect(deploy).toContain("generate-vapid-keys.ts");
+    expect(deploy).not.toContain("VAPID_PUBLIC_KEY");
+    const resolver = readFileSync(join(root, "src/lib/push-vapid.ts"), "utf8");
+    expect(resolver).toContain("VAPID_CONFIG_KEY");
+    expect(resolver).toContain("generateVapidKeys()");
   });
 
   it("the service worker is shipped as a static public asset", () => {
