@@ -13,6 +13,7 @@ import {
   KeyRound,
   Loader2,
   Mic,
+  Gauge,
   Palette,
   Play,
   Plus,
@@ -90,6 +91,14 @@ import {
   setVoiceSpeaker,
   subscribeVoiceSpeaker,
 } from "@/lib/voice-speaker-pref";
+import type { VoiceSpeedId } from "@/lib/voice-speed-pref";
+import {
+  applyVoiceSpeedPref,
+  getVoiceSpeed,
+  getVoiceSpeedNumber,
+  setVoiceSpeed,
+  subscribeVoiceSpeed,
+} from "@/lib/voice-speed-pref";
 import type { VoiceCaptionPref } from "@/lib/voice-caption-pref";
 import {
   applyVoiceCaptionPref,
@@ -262,6 +271,14 @@ export default function SettingsPage() {
     () => "dilara" as VoiceSpeakerId,
   );
   const [samplePlaying, setSamplePlaying] = React.useState<VoiceSpeakerId | null>(null);
+  // Wave #70 — per-device playback speed («سرعت پخش»): the honest answer to
+  // «گویش‌های دیگر» — no dialect voice exists to fabricate, so the closest
+  // REAL voice customization is the same studio voice at a chosen pace.
+  const speed = React.useSyncExternalStore(
+    subscribeVoiceSpeed,
+    getVoiceSpeed,
+    () => "1" as VoiceSpeedId,
+  );
   // Wave #68 — per-device caption-bar visibility (owner request: on mobile
   // the guide text box must not show). Same device-local contract as the
   // speaker choice; the layout-mounted bar follows this live value.
@@ -509,6 +526,11 @@ export default function SettingsPage() {
     applyVoiceCaptionPref(window.localStorage);
   }, []);
 
+  // Wave #70 — sync the playback-speed store with the stored device pref.
+  React.useEffect(() => {
+    applyVoiceSpeedPref(window.localStorage);
+  }, []);
+
   // Leaving the page must never leave the sample preview playing.
   React.useEffect(() => {
     return () => {
@@ -552,6 +574,23 @@ export default function SettingsPage() {
         : pref === "always"
           ? "کادر متن راهنمای صوتی در همهٔ دستگاه‌ها نشان داده می‌شود."
           : "کادر متن راهنمای صوتی فقط در دسکتاپ نشان داده می‌شود — در موبایل حذف شد.",
+    );
+  };
+
+  // Wave #70 — playback speed: persists per device and broadcasts to every
+  // mounted guide player; a guide that is already playing picks the new rate
+  // up live (no restart), and the runtime announcer multiplies its calm
+  // baseline (0.95) by the same ratio.
+  const changeVoiceSpeed = (id: VoiceSpeedId) => {
+    setVoiceSpeed(id, window.localStorage);
+    toast.success(
+      id === "0.75"
+        ? "سرعت پخش راهنمای صوتی آهسته شد (۰٫۷۵×) — برای تمرکز و یادداشت‌برداری."
+        : id === "1.25"
+          ? "سرعت پخش راهنمای صوتی تندتر شد (۱٫۲۵×)."
+          : id === "1.5"
+            ? "سرعت پخش راهنمای صوتی روی حالت بسیار تند گذاشته شد (۱٫۵×)."
+            : "سرعت پخش راهنمای صوتی روی ریتم استودیویی برگشت (۱×).",
     );
   };
 
@@ -626,6 +665,9 @@ export default function SettingsPage() {
       return;
     }
     audio.src = voiceSampleSrc(id);
+    // Wave #70 — the sample preview honors the device speed too, so the user
+    // judges the voice at the pace guides will actually play.
+    audio.playbackRate = getVoiceSpeedNumber();
     audio.onended = () => setSamplePlaying(null);
     void audio.play().catch(() => {
       setSamplePlaying(null);
@@ -1178,6 +1220,15 @@ export default function SettingsPage() {
           <p className="text-xs leading-6 text-muted-foreground">
             انتخاب روی همین دستگاه ذخیره می‌شود؛ راهنماهای همهٔ صفحه‌ها از پخش بعدی با صدای انتخابی خوانده می‌شوند و پیام‌های صوتی پویا هم اگر صدای همان گوینده روی دستگاه موجود باشد از آن استفاده می‌کنند. اگر دستگاه صدای گویندهٔ انتخابی را نداشته باشد، بهترین صدای فارسی دستگاه جایگزین می‌شود — صدا قطع نمی‌شود و هیچ بخشی از کار نمی‌افتد.
           </p>
+          {/* Wave #70 — the honest «گویش‌های دیگر» boundary, stated in the UI
+              where the choice is made: the provider has exactly two REAL
+              Persian voices; dialects do not exist to fabricate. */}
+          <div className="rounded-lg border border-border bg-muted/40 p-3">
+            <p className="text-xs font-semibold">پاسخ صادقانه دربارهٔ «گویش‌های دیگر»</p>
+            <p className="mt-1 text-xs leading-6 text-muted-foreground">
+              ارائه‌دهندهٔ صدای عصبی استودیویی در حال حاضر دقیقاً دو صدای واقعی فارسی دارد — دلارا و فرید، هر دو فارسی معیار. صدای عصبی برای گویش‌های منطقه‌ای (اصفهانی، شیرازی، خراسانی و …) یا گونه‌های خانوادهٔ فارسی مثل دری و کردی در هیچ ارائه‌دهندهٔ قابل‌دسترسی وجود ندارد؛ صدای زبان‌های دیگر (آذری، پشتو و …) هم با متن فارسی «لهجه» نمی‌سازد — صدای زبان اشتباه است، نه گویش. قرارداد صداقت فوکوس‌او‌اس اجازه نمی‌دهد گویش جعلی بسازیم؛ اگر ارائه‌دهنده روزی صدای فارسی واقعی تازه‌ای بیاورد، بلافاصله به‌عنوان گویندهٔ سوم اضافه می‌شود. تا آن زمان، نزدیک‌ترین تنظیم واقعی صدا — سرعت پخش — در کارت بعدی در اختیار شماست.
+            </p>
+          </div>
         </CardContent>
       </Card>
 
@@ -1214,6 +1265,45 @@ export default function SettingsPage() {
           </div>
           <p className="text-xs leading-6 text-muted-foreground">
             این تنظیم روی همین دستگاه ذخیره می‌شود و بلافاصله اعمال می‌شود؛ پخش صدا به هیچ حالتی وابسته نیست — حتی با «هرگز»، خود راهنمای صوتی همان‌طور پخش می‌شود، فقط کادر متن حذف می‌شود. اگر دستگاه بی‌صدا است یا لازم است متن را بخوانید، «همیشه» را انتخاب کنید.
+          </p>
+        </CardContent>
+      </Card>
+
+      {/* Wave #70 — playback speed (the honest answer to «گویش‌های دیگر»):
+          the same studio voice at a pace the listener chooses. Device-local;
+          default stays the decision-#62 studio pace (1×). */}
+      <Card>
+        <CardHeader className="pb-3">
+          <CardTitle className="flex items-center gap-2 text-base">
+            <Gauge className="size-4" aria-hidden="true" />
+            سرعت پخش راهنمای صوتی
+          </CardTitle>
+          <CardDescription>
+            همان صدای استودیویی، با سرعتی که خودتان انتخاب می‌کنید — از پخش بعدی اعمال می‌شود و تغییرش وسط پخش هم بلافاصله اثر می‌گذارد.
+          </CardDescription>
+        </CardHeader>
+        <CardContent className="space-y-3">
+          <div className="flex flex-col gap-3 sm:flex-row sm:items-end">
+            <div className="flex-1 space-y-2">
+              <Label htmlFor="settings-voice-speed">چه سرعتی؟</Label>
+              <Select
+                value={speed}
+                onValueChange={(v) => changeVoiceSpeed(v as VoiceSpeedId)}
+              >
+                <SelectTrigger id="settings-voice-speed" className="w-full">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="0.75">آهسته — برای تمرکز و یادداشت‌برداری (۰٫۷۵×)</SelectItem>
+                  <SelectItem value="1">ریتم استودیویی — پیش‌فرض (۱×)</SelectItem>
+                  <SelectItem value="1.25">تندتر — برای مرور سریع (۱٫۲۵×)</SelectItem>
+                  <SelectItem value="1.5">بسیار تند (۱٫۵×)</SelectItem>
+                </SelectContent>
+              </Select>
+            </div>
+          </div>
+          <p className="text-xs leading-6 text-muted-foreground">
+            این تنظیم روی همین دستگاه ذخیره می‌شود؛ راهنماهای صوتی از پخش بعدی با همین سرعت خوانده می‌شوند و اگر وسط پخش تغییرش دهید بلافاصله اثر می‌گذارد. پیام‌های صوتی پویا هم همان نسبت را روی ریتم آرام خودشان می‌گیرند و نمونهٔ صدای گوینده‌ها هم با همین سرعت پخش می‌شود. سرعت، صدای گوینده را عوض نمی‌کند — همان صدای واقعی استودیویی است که خودتان انتخاب کرده‌اید.
           </p>
         </CardContent>
       </Card>

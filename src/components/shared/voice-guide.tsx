@@ -42,6 +42,11 @@ import {
   subscribeVoiceSpeaker,
 } from "@/lib/voice-speaker-pref";
 import {
+  getVoiceSpeed,
+  getVoiceSpeedNumber,
+  subscribeVoiceSpeed,
+} from "@/lib/voice-speed-pref";
+import {
   getVoiceCaption,
   subscribeVoiceCaption,
 } from "@/lib/voice-caption-pref";
@@ -74,6 +79,19 @@ export function VoiceGuide({ clip, compact = false, className }: VoiceGuideProps
     getVoiceSpeaker,
     () => "dilara" as const,
   );
+  // Wave #70 — the device-local playback speed («سرعت پخش»). Read through the
+  // same external-store pattern: changing it in Settings applies to the next
+  // play AND — via the effect below — live to a guide that is already
+  // playing, without stopping it.
+  const speed = React.useSyncExternalStore(
+    subscribeVoiceSpeed,
+    getVoiceSpeed,
+    () => "1" as const,
+  );
+  React.useEffect(() => {
+    const audio = getSharedAudio();
+    if (audio) audio.playbackRate = getVoiceSpeedNumber();
+  }, [speed]);
   // Ownership token: several VoiceGuide instances can render at once (page
   // header + dialog forms, tabs, help index…) — often with the same clip id —
   // so ownership must be per component INSTANCE, not per clip.
@@ -117,6 +135,9 @@ export function VoiceGuide({ clip, compact = false, className }: VoiceGuideProps
     voiceAnnouncer.cancel();
     voiceGuidePlayback.start(instanceId, clip);
     audio.src = guideSrc(clip, speaker);
+    // Wave #70 — the device-local speed is applied at every play (a stale
+    // playbackRate from a previous session must never survive).
+    audio.playbackRate = getVoiceSpeedNumber();
     audio.onended = () => voiceGuidePlayback.stop(instanceId);
     audio.onerror = () => {
       voiceGuidePlayback.stop(instanceId);

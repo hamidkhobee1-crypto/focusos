@@ -16,6 +16,7 @@
 
 import type { AnnouncerSpeaker } from "./voice-announce";
 import { getVoiceSpeaker } from "./voice-speaker-pref";
+import { getVoiceSpeedNumber } from "./voice-speed-pref";
 
 export interface SpeechVoiceInfo {
   name: string;
@@ -72,7 +73,9 @@ export function createSpeechSpeaker(): AnnouncerSpeaker | null {
         // Decision #62: the pre-generated guides were re-mastered at a
         // gently fluent pace; runtime feedback follows at 0.95 — calmer and
         // easier to follow than the browser default of 1.0.
-        utterance.rate = 0.95;
+        // Wave #70: the device-local speed ratio (سرعت پخش) rides on top of
+        // that calm baseline — the SAME knob steers guides and announcements.
+        utterance.rate = 0.95 * getVoiceSpeedNumber();
         synth.speak(utterance);
       } catch {
         // Speech is an enhancement — never break the toast flow over it.
