@@ -13,6 +13,17 @@ useDefault = true
     # redact=true» — configuration prose AFTER the word API, entropy-tripped.
     # No token/credential exists in the file (verified by hand, 2026-12-11).
     '''scripts/reportgen/gen_phase_i_report\.js''',
+    # Wave #74 push fixtures — audit-reviewed false positives, no credentials.
+    # The vector file's «privateKey» is the FIXED MATHEMATICAL REFERENCE key
+    # (the scalar 0x01..0x20) burned into the pywebpush reference vector so
+    # the aes128gcm ciphertext is reproducible byte-for-byte; it encrypts
+    # nothing real and derives no real account. Verified by hand, 2026-12-15.
+    '''tests/fixtures/web-push-vector\.json''',
+    # The integration test's CLIENT_KEYS are obviously-fake probe keys: the
+    # p256dh/auth pair from the reference vector and endpoints on the
+    # reserved .invalid TLD — a push service can never be reached there.
+    # Verified by hand, 2026-12-15.
+    '''tests/integration/push-delivery\.test\.ts''',
   ]
   regexes = [
     '''observability\.enabled=true''',

@@ -36,7 +36,7 @@ vi.mock("next/headers", () => ({
 import { GET as pushGET } from "@/app/api/push/route";
 import { POST as subscribePOST, subscribeSchema } from "@/app/api/push/subscribe/route";
 import { POST as unsubscribePOST } from "@/app/api/push/unsubscribe/route";
-import { POST as testPOST } from "@/app/api/push/test/route";
+import { POST as testPOST } from "@/app/api/push/send/route";
 
 let userId: string;
 let otherUserId: string;
@@ -277,12 +277,12 @@ describe("POST /api/push/unsubscribe — strict ownership", () => {
   });
 });
 
-describe("POST /api/push/test + GET /api/push — honest summaries and degradation", () => {
+describe("POST /api/push/send + GET /api/push — honest summaries and degradation", () => {
   it("reports a real failed send against an unreachable endpoint (sender really ran)", async () => {
     await db.pushSubscription.create({
       data: { userId, endpoint: `https://push.invalid/probe-${Date.now()}`, ...CLIENT_KEYS },
     });
-    const res = await testPOST(pushRequest("/api/push/test", "POST"));
+    const res = await testPOST(pushRequest("/api/push/send", "POST"));
     expect(res.status).toBe(200);
     const json = (await res.json()) as { data: { total: number; sent: number; failed: number; pruned: number } };
     expect(json.data.total).toBeGreaterThanOrEqual(1);
@@ -295,7 +295,7 @@ describe("POST /api/push/test + GET /api/push — honest summaries and degradati
     delete process.env.VAPID_PUBLIC_KEY;
     delete process.env.VAPID_PRIVATE_KEY;
     try {
-      const res = await testPOST(pushRequest("/api/push/test", "POST"));
+      const res = await testPOST(pushRequest("/api/push/send", "POST"));
       expect(res.status).toBe(503);
       const statusRes = await pushGET(pushRequest("/api/push", "GET"));
       const statusJson = (await statusRes.json()) as { data: { configured: boolean; publicKey: string | null } };

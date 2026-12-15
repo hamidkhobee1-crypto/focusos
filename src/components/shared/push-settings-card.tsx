@@ -103,7 +103,7 @@ export function PushSettingsCard() {
   const sendTest = async () => {
     setBusy("test");
     try {
-      const response = await fetch("/api/push/test", { method: "POST" });
+      const response = await fetch("/api/push/send", { method: "POST" });
       const payload = (await response.json().catch(() => null)) as {
         data?: { total: number; sent: number; failed: number; pruned: number; honestNote?: string | null };
         error?: { message?: string };
