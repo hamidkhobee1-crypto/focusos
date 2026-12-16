@@ -7,6 +7,15 @@ name: Deploy to Cloudflare Workers
 #   CLOUDFLARE_API_TOKEN  -> Cloudflare API token with Workers deploy permission
 # Required repository variable:
 #   APP_URL               -> e.g. https://focusos.<your-subdomain>.workers.dev
+# OPTIONAL repository secrets (wave #78 — the second AI provider):
+#   AI_API_BASE           -> https base URL of an OpenAI-compatible endpoint
+#   AI_API_KEY            -> that provider's secret key (never printed/committed)
+#   AI_API_MODEL          -> the model id to call
+# All three together activate the secret-driven second leg in
+# src/lib/ai/provider.ts — so AI keeps working after the Workers AI FREE
+# plan's daily allocation is exhausted (the honest 503 AI_QUOTA_EXHAUSTED
+# the 2026-12-14 ledger recorded). Absent/empty → honest skip, primary
+# provider unchanged.
 
 on:
   workflow_dispatch:
@@ -70,6 +79,31 @@ jobs:
           fi
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+
+      # Wave #78 — OPTIONAL second AI provider passthrough. When the
+      # repository carries AI_API_BASE / AI_API_KEY / AI_API_MODEL, they are
+      # pushed to the Worker verbatim (piped straight into wrangler secret
+      # put, never echoed, never committed); absent/empty → honest skip.
+      # This lets AI keep working after the Workers AI free plan's daily
+      # allocation runs out — the exact 4006 failure the production ledger
+      # recorded on 2026-12-14.
+      - name: Optional AI_API_* second provider on the Worker (provided → push, absent → honest skip)
+        run: |
+          for S in AI_API_BASE AI_API_MODEL AI_API_KEY; do
+            V="${!S:-}"
+            if [ -n "$V" ]; then
+              printf '%s' "$V" | bunx wrangler secret put "$S"
+              echo "$S stored on the Worker (value never printed)"
+            else
+              echo "$S not provided in repository secrets — second provider stays unconfigured (honest skip)"
+            fi
+          done
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          AI_API_BASE: ${{ secrets.AI_API_BASE }}
+          AI_API_MODEL: ${{ secrets.AI_API_MODEL }}
+          AI_API_KEY: ${{ secrets.AI_API_KEY }}
+
       - name: Deploy
         uses: cloudflare/wrangler-action@v4
         with:

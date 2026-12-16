@@ -14,6 +14,7 @@ import { db } from "@/lib/db";
 import { runModelJson } from "@/lib/ai/run";
 import { aiUnavailableError } from "@/lib/ai/errors";
 import { startOfDayInTz, weekStartString, dayStringInTz } from "@/lib/time";
+import { currentFocus } from "@/modules/execution/focus";
 import {
   FORM_SUGGEST_KINDS,
   FORM_SUGGEST_SCHEMAS,
@@ -34,7 +35,7 @@ async function resolveContext(
   userId: string,
   projectId: string | undefined,
   formHint: string | undefined,
-  forWeeklyReview: boolean
+  kind: FormSuggestKind
 ): Promise<FormSuggestContext> {
   const project = projectId
     ? await db.project.findFirst({ where: { id: projectId, userId } })
@@ -71,7 +72,7 @@ async function resolveContext(
     }
   }
 
-  if (forWeeklyReview) {
+  if (kind === "weekly-review") {
     const settings = await db.userSettings.findUnique({ where: { userId } });
     const tz = settings?.timezone ?? "Asia/Tehran";
     const today = dayStringInTz(new Date(), tz);
@@ -86,6 +87,25 @@ async function resolveContext(
     ctx.weekStats = { doneTasks, focusMinutes: focusAgg._sum.minutes ?? 0 };
   }
 
+  // Wave #78 — «در بخش تمرکز کلید هوشمند پر کردن هم داشته باشد»: the draft
+  // grounds itself in the ACTIVE session's REAL facts (task + durations).
+  // No active session → an honest 409, same code as the stop endpoint.
+  if (kind === "focus-session") {
+    const session = await currentFocus(userId);
+    if (!session) {
+      throw new ApiError(
+        409,
+        "NO_ACTIVE_SESSION",
+        "جلسهٔ تمرکز فعالی وجود ندارد؛ پیشنهاد پایان جلسه فقط داخل یک جلسهٔ فعال معنا دارد."
+      );
+    }
+    ctx.focusSession = {
+      taskTitle: session.taskTitle,
+      plannedMinutes: session.plannedMinutes,
+      elapsedMinutes: Math.max(1, Math.round(session.elapsedSeconds / 60)),
+    };
+  }
+
   return ctx;
 }
 
@@ -96,12 +116,7 @@ export const POST = withApi(
     const body = bodySchema.parse(await req.json());
     const kind = body.kind as FormSuggestKind;
 
-    const ctx = await resolveContext(
-      user.id,
-      body.projectId,
-      body.formHint,
-      kind === "weekly-review"
-    );
+    const ctx = await resolveContext(user.id, body.projectId, body.formHint, kind);
     const schema = FORM_SUGGEST_SCHEMAS[kind];
 
     const result = await runModelJson(buildFormSuggestMessages(kind, ctx), schema, {

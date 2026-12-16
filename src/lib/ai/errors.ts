@@ -20,6 +20,15 @@ export function aiUnavailableError(failure: JsonRunFailure): ApiError {
         "AI_UNAVAILABLE",
         "مدل هوش مصنوعی موقتاً در دسترس نیست؛ چند لحظه بعد دوباره امتحان کنید یا فیلدها را دستی پر کنید."
       );
+    case "quota":
+      // Wave #78 — the provider's OWN honest failure mode (2026-12-14 ledger:
+      // Workers AI free plan daily allocation). The message answers the
+      // owner's «چرا» directly: the quota ran out, the user's data is fine.
+      return new ApiError(
+        503,
+        "AI_QUOTA_EXHAUSTED",
+        "سهمیهٔ روزانهٔ ارائه‌دهندهٔ مدل در پلن رایگان تمام شده است — این خطا ربطی به داده‌های شما ندارد. سهمیه هر روز بازنشانی می‌شود؛ کمی بعد یا فردا دوباره تلاش کنید، یا فیلدها را دستی پر کنید. برای رفع این محدودیت، ارائه‌دهندهٔ دوم در پیکربندی سیستم قابل فعال‌شدن است."
+      );
     case "not_json":
     case "bad_json":
       return new ApiError(

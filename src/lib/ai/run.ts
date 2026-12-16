@@ -169,8 +169,26 @@ export async function runModelText(
  */
 const JSON_PREFILL = "{";
 
+/**
+ * The provider's own daily-free-allocation wording (wave #78 — the honest
+ * "why"). The production ledger recorded it verbatim on 2026-12-14:
+ *   "4006: you have used up your daily free allocation of 10,000 neurons,
+ *    please upgrade to Cloudflare's Workers Paid plan …"
+ * Classification matches ONLY the provider's wording — never a bare number,
+ * so an ordinary failure can never wear the quota explanation.
+ */
+export function isProviderQuotaError(detail: string): boolean {
+  return /daily free allocation|neurons/i.test(detail);
+}
+
 /** Why a structured generation failed — kept small and safe to surface. */
-export type JsonRunFailureKind = "no_binding" | "binding" | "not_json" | "bad_json" | "schema";
+export type JsonRunFailureKind =
+  | "no_binding"
+  | "binding"
+  | "quota"
+  | "not_json"
+  | "bad_json"
+  | "schema";
 
 export interface JsonRunFailure {
   kind: JsonRunFailureKind;
@@ -268,7 +286,13 @@ export async function runModelJson<T>(
         console.error(`[ai] ${model} attempt${attempt + 1}: schema rejected at ${where}`);
       } catch (error) {
         const detail = error instanceof Error ? error.message.slice(0, 200) : String(error).slice(0, 200);
-        last = { kind: "binding", model, detail };
+        // Wave #78 — the provider's daily free allocation is a KNOWN, honest
+        // failure mode: it gets its own kind so the user's 503 says WHY
+        // (quota exhausted, nothing wrong with their data) instead of a
+        // generic "model unavailable".
+        last = isProviderQuotaError(detail)
+          ? { kind: "quota", model, detail }
+          : { kind: "binding", model, detail };
         trace.push(`${short}#${attempt + 1}:throw:${detail.slice(0, 80)}`);
         console.error(`[ai] ${model} attempt${attempt + 1}: run threw`, detail);
         // Do NOT skip the higher-budget retry: transient 429/5xx and
@@ -311,8 +335,11 @@ export async function runModelJson<T>(
         trace.push(`${provider.model}:unparseable`);
       }
     } else {
-      last = { kind: "binding", model: provider.model, detail: result.failure.detail };
-      trace.push(`${provider.model}:${result.failure.kind}:${result.failure.detail ?? ""}`);
+      const providerDetail = result.failure.detail ?? "";
+      last = isProviderQuotaError(providerDetail)
+        ? { kind: "quota", model: provider.model, detail: providerDetail }
+        : { kind: "binding", model: provider.model, detail: providerDetail };
+      trace.push(`${provider.model}:${result.failure.kind}:${providerDetail}`);
     }
   }
   const failure = { ...last, trace: trace.join(" | ") };

@@ -23,6 +23,7 @@
 import * as React from "react";
 import {
   AlertTriangle,
+  BellRing,
   Bot,
   Clock,
   Eye,
@@ -60,10 +61,12 @@ import { Textarea } from "@/components/ui/textarea";
 import { PageHeader } from "@/components/shared/page-header";
 import { VoiceGuide } from "@/components/shared/voice-guide";
 import { EmptyState } from "@/components/shared/empty-state";
+import { formatDateTimeFa, formatFa } from "@/components/shared/format";
 import { api, ApiClientError } from "@/components/shared/api-client";
 import { agentModeLabel } from "@/components/shared/agent-indicator";
 import { broadcastAgentSnapshot, type AgentSnapshot } from "@/lib/agent-state-store";
 import { parseAgentPrefs } from "@/lib/agent-prefs";
+import type { ReminderSweepLastView } from "@/modules/notifications/sweep-last";
 import { cn } from "@/lib/utils";
 
 type AgentMode = "OFF" | "ADVISOR" | "COPILOT" | "PILOT";
@@ -155,11 +158,17 @@ export default function AgentPage() {
   const [budget, setBudget] = React.useState<string>("6");
   const [quietStart, setQuietStart] = React.useState<string>("23");
   const [quietEnd, setQuietEnd] = React.useState<string>("6");
+  // Wave #78 — «آخرین یادآور زمان‌بندی‌شده»: the system's real last sweep
+  // summary (privacy-shaped: own failures verbatim, others as a count).
+  // Additive: a failure here never breaks the agent console load.
+  const [sweepLast, setSweepLast] = React.useState<ReminderSweepLastView | null>(null);
+  const [tz, setTz] = React.useState<string>("Asia/Tehran");
 
   const load = React.useCallback(async () => {
     try {
       const payload = await api<{ agent: AgentState; timezone: string }>("/api/agent");
       setState(payload.agent);
+      setTz(payload.timezone || "Asia/Tehran");
       const p = parseAgentPrefs(payload.agent.prefsRaw);
       setBudget(String(p.maxActionsPerDay));
       setQuietStart(String(p.quietStartHour));
@@ -169,6 +178,12 @@ export default function AgentPage() {
       toast.error(error instanceof ApiClientError ? error.message : "بارگذاری وضعیت ایجنت ناموفق بود");
     } finally {
       setLoading(false);
+    }
+    try {
+      const last = await api<ReminderSweepLastView>("/api/notifications/sweep/last");
+      setSweepLast(last);
+    } catch {
+      setSweepLast(null);
     }
   }, []);
 
@@ -575,6 +590,90 @@ export default function AgentPage() {
           </CardContent>
         </Card>
       ) : null}
+
+      {/* Wave #78 — «آخرین یادآور زمان‌بندی‌شده»: the system's real last
+          sweep summary, privacy-shaped (own failures verbatim, others as a
+          bare count). The cron's own execution is only observable INSIDE the
+          Worker (logs + this audit row) — the card shows the RECORDED
+          summary honestly and never pretends to probe the cron itself. */}
+      <Card>
+        <CardHeader className="pb-3">
+          <CardTitle className="flex items-center gap-2">
+            <BellRing className="size-5" aria-hidden="true" />
+            آخرین یادآور زمان‌بندی‌شده
+          </CardTitle>
+          <CardDescription>
+            خلاصهٔ واقعی آخرین ضربان دو‌ساعتهٔ یادآورها — از ردیف audit خود سیستم (notifications.sweep)، نه دادهٔ ساختگی.
+          </CardDescription>
+        </CardHeader>
+        <CardContent className="space-y-3">
+          {!sweepLast || !sweepLast.available ? (
+            <p className="text-sm text-muted-foreground">
+              هنوز هیچ پایش خودکاری ثبت نشده است — اولین ضربان زمان‌بندی‌شده (هر ۲ ساعت) اولین ردیف را می‌سازد.
+            </p>
+          ) : !sweepLast.readable ? (
+            <p className="text-sm text-muted-foreground">
+              ردیف آخرین پایش پیدا شد ولی خلاصهٔ آن خوانا نبود — به‌جای ساختن عدد، صادقانه خالی نشان داده می‌شود.
+            </p>
+          ) : (
+            <>
+              <dl className="grid gap-3 sm:grid-cols-2">
+                <div className="rounded-lg border p-3">
+                  <dt className="text-xs text-muted-foreground">زمان پایش</dt>
+                  <dd className="mt-1 text-sm font-medium">{formatDateTimeFa(sweepLast.sweptAt, tz)}</dd>
+                  <dd className="mt-1 text-xs text-muted-foreground">
+                    {sweepLast.ageMinutes !== null ? `${formatFa(sweepLast.ageMinutes)} دقیقه پیش` : "—"}
+                  </dd>
+                </div>
+                <div className="rounded-lg border p-3">
+                  <dt className="text-xs text-muted-foreground">نتیجه</dt>
+                  <dd className="mt-1 text-sm font-medium">
+                    {formatFa(sweepLast.remindersCreated ?? 0)} یادآور ساخته‌شده از {formatFa(sweepLast.candidates ?? 0)} کاربرِ واجد شرط
+                  </dd>
+                </div>
+                <div className="rounded-lg border p-3">
+                  <dt className="text-xs text-muted-foreground">همگام‌سازی و سکوت</dt>
+                  <dd className="mt-1 text-sm font-medium">
+                    {formatFa(sweepLast.synced ?? 0)} همگام‌شده · {formatFa(sweepLast.quietHoursSkipped ?? 0)} در ساعات سکوت رد شد
+                  </dd>
+                </div>
+                <div className="rounded-lg border p-3">
+                  <dt className="text-xs text-muted-foreground">خطاها</dt>
+                  <dd className="mt-1 text-sm font-medium">
+                    {sweepLast.totalFailures === null
+                      ? "بدون ردیف خطا"
+                      : sweepLast.totalFailures === 0
+                        ? "صفر خطا"
+                        : `${formatFa(sweepLast.totalFailures)} خطا — ${formatFa(sweepLast.otherFailuresCount ?? 0)} مربوط به کاربران دیگر (جزئیات محرمانه می‌ماند)`}
+                  </dd>
+                </div>
+              </dl>
+              {sweepLast.truncated ? (
+                <p className="rounded-lg border border-destructive/30 bg-destructive/10 px-3 py-2 text-xs leading-6 text-destructive">
+                  این پایش به سقف کاربران رسید و بریده شد — بقیه در ضربان بعدی گرفته می‌شوند.
+                </p>
+              ) : null}
+              {sweepLast.stale ? (
+                <p className="rounded-lg border border-destructive/30 bg-destructive/10 px-3 py-2 text-xs leading-6 text-destructive">
+                  آخرین پایش دیرتر از معمول ثبت شده (بیش از ۱۵۰ دقیقه) — ضربان بعدی آن را تازه می‌کند.
+                </p>
+              ) : null}
+              {sweepLast.myFailures.length > 0 ? (
+                <div className="space-y-1">
+                  {sweepLast.myFailures.map((error, i) => (
+                    <p key={i} className="break-words text-xs text-destructive">
+                      خطای یادآور حساب شما: {error}
+                    </p>
+                  ))}
+                </div>
+              ) : null}
+              <p className="text-xs text-muted-foreground">
+                مرز صادقانه: اجرای خودِ cron فقط داخل Worker قابل مشاهده است (لاگ Worker و همین ردیف audit) — این کارت فقط خلاصهٔ ثبت‌شده را نشان می‌دهد؛ خطای کاربران دیگر هرگز با هویت نمایش داده نمی‌شود.
+              </p>
+            </>
+          )}
+        </CardContent>
+      </Card>
 
       {/* Prefs editor */}
       <Card>

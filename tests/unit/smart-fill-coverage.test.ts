@@ -50,6 +50,9 @@ const REQUIRED_SMART_FILL: Array<[string, string]> = [
   ["app/(dashboard)/projects/[id]/page.tsx", "milestone"],
   ["app/(dashboard)/projects/[id]/page.tsx", "deliverable"],
   ["app/(dashboard)/finance/page.tsx", "finance-note"],
+  // Wave #78 — «در بخش تمرکز کلید هوشمند پر کردن هم داشته باشد»: the focus
+  // section's own creation surface (the active session's end-form).
+  ["app/(dashboard)/focus/page.tsx", "focus-session"],
 ];
 
 describe("smart-fill UI coverage — «این دکمه در تمام بخش‌ها باید باشد» (wave 72)", () => {
@@ -75,7 +78,7 @@ describe("smart-fill UI coverage — «این دکمه در تمام بخش‌ه
   it("every literal UI kind is a declared FORM_SUGGEST_KINDS member (no silent 400s)", () => {
     for (const [file, kind] of REQUIRED_SMART_FILL) {
       expect(FORM_SUGGEST_KINDS).toContain(kind);
-      expect(FORM_SUGGEST_KINDS).toHaveLength(15);
+      expect(FORM_SUGGEST_KINDS).toHaveLength(16);
     }
   });
 

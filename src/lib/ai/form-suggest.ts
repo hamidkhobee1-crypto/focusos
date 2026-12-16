@@ -37,6 +37,9 @@ export const FORM_SUGGEST_KINDS = [
   "pause-reason",
   "complete-reason",
   "finance-note",
+  // Wave 78 — «در بخش تمرکز کلید هوشمند پر کردن هم داشته باشد»: the focus
+  // session's end-form (result + notes) drafts from the REAL session facts.
+  "focus-session",
 ] as const;
 
 export type FormSuggestKind = (typeof FORM_SUGGEST_KINDS)[number];
@@ -57,6 +60,7 @@ export const FORM_SUGGEST_KIND_LABELS: Record<FormSuggestKind, string> = {
   "pause-reason": "توقف پروژه",
   "complete-reason": "پایان ساخت پروژه",
   "finance-note": "ثبت تراکنش مالی",
+  "focus-session": "پایان جلسهٔ تمرکز",
 };
 
 /* ------------------------------- contracts ------------------------------- */
@@ -174,6 +178,17 @@ export const financeNoteSuggestSchema = z.object({
   description: z.string().max(2000).default(""),
 });
 
+/**
+ * پایان جلسهٔ تمرکز (wave #78) — the focus page's own result + notes pair.
+ * Same envelope as focusStopSchema (max 2000 both); the draft carries ONLY
+ * the real session facts (task + durations) — outcomes stay the user's to
+ * write, because the model cannot know what actually happened.
+ */
+export const focusSessionSuggestSchema = z.object({
+  result: z.string().min(2).max(2000),
+  notes: z.string().max(2000).default(""),
+});
+
 export const FORM_SUGGEST_SCHEMAS: Record<FormSuggestKind, z.ZodType> = {
   task: taskSuggestSchema,
   risk: riskSuggestSchema,
@@ -190,6 +205,7 @@ export const FORM_SUGGEST_SCHEMAS: Record<FormSuggestKind, z.ZodType> = {
   "pause-reason": pauseReasonSuggestSchema,
   "complete-reason": completeReasonSuggestSchema,
   "finance-note": financeNoteSuggestSchema,
+  "focus-session": focusSessionSuggestSchema,
 };
 
 /* ------------------------------ input context ----------------------------- */
@@ -210,6 +226,12 @@ export interface FormSuggestContext {
   formHint?: string;
   /** Weekly-review: the week's real numbers (tasks done, focus minutes). */
   weekStats?: { doneTasks: number; focusMinutes: number };
+  /** Focus-session (wave #78): the ACTIVE session's real facts only. */
+  focusSession?: {
+    taskTitle: string;
+    plannedMinutes: number;
+    elapsedMinutes: number;
+  };
 }
 
 /** The JSON keys the model must fill per kind — echoed in the prompt. */
@@ -229,6 +251,7 @@ const KIND_CONTRACT: Record<FormSuggestKind, string> = {
   "pause-reason": '{"reason":"دلیل توقف بر پایهٔ وضعیت واقعی — قابل ویرایش"}',
   "complete-reason": '{"reason":"دلیل پایان ساخت بر پایهٔ وضعیت واقعی — قابل ویرایش"}',
   "finance-note": '{"type":"INCOME|EXPENSE","kind":"ACTUAL|ESTIMATED|POTENTIAL","category":"...","description":"..."}',
+  "focus-session": '{"result":"چه کاری و چقدر — بدون ادعای نتیجهٔ رخ‌نداده","notes":"نکات واقعی حین کار"}',
 };
 
 const KIND_GUIDE: Record<FormSuggestKind, string> = {
@@ -247,6 +270,7 @@ const KIND_GUIDE: Record<FormSuggestKind, string> = {
   "pause-reason": "یک پیش‌نویس دلیل توقف بر پایهٔ فقط داده‌های واقعی زیر پیشنهاد بده (وضعیت پروژه، تعداد وظایف انجام‌شده و باز)؛ هیچ دلیل احتمالی یا عذری از خودت نساز و چیزهایی که در داده نیست را ذکر نکن.",
   "complete-reason": "یک پیش‌نویس دلیل پایان ساخت بر پایهٔ فقط داده‌های واقعی زیر پیشنهاد بده (وضعیت پروژه، تعداد وظایف انجام‌شده و باز)؛ هیچ ادعایی دربارهٔ آمادگی بازار یا فروش نساز و چیزهایی که در داده نیست را ذکر نکن.",
   "finance-note": "فقط دسته‌بندی و wording تراکنش را پیشنهاد بده: نوع (درآمد/هزینه)، نوع رقم (واقعی/برآوردی/بالقوه)، دسته و شرح کوتاه بر پایهٔ پروژهٔ زیر. هرگز هیچ مبلغ یا تاریخی پیشنهاد نکن — مبلغ و تاریخ فقط با کاربر است.",
+  "focus-session": "یک پیش‌نویس صادقانه برای پایان جلسهٔ تمرکز زیر بنویس: فقط بگو روی کدام وظیفه و چقدر زمان واقعی گذاشته شده؛ هیچ نتیجه، موفقیت یا مانعی که در داده نیست را ادعا نکن — نتیجهٔ واقعی را خود کاربر می‌نویسد؛ یادداشت‌ها هم فقط از داده‌های واقعی بیاید.",
 };
 
 function sanitizeCtx(value: string | undefined, maxLen: number): string {
@@ -282,6 +306,9 @@ ${KIND_CONTRACT[kind]}
     ctx.ideaProblem ? `مسئلهٔ ایده: ${sanitizeCtx(ctx.ideaProblem, 500)}` : "",
     ctx.weekStats
       ? `اعداد واقعی هفته: ${ctx.weekStats.doneTasks} وظیفه انجام‌شده، ${ctx.weekStats.focusMinutes} دقیقه تمرکز ثبت‌شده`
+      : "",
+    ctx.focusSession
+      ? `جلسهٔ تمرکز فعال: وظیفهٔ «${sanitizeCtx(ctx.focusSession.taskTitle, 200)}» — ${ctx.focusSession.elapsedMinutes} دقیقه گذشته از ${ctx.focusSession.plannedMinutes} دقیقهٔ برنامه`
       : "",
     ctx.formHint ? `متن نوشته‌شدهٔ کاربر در فرم: ${sanitizeCtx(ctx.formHint, 300)}` : "",
   ]

@@ -43,6 +43,7 @@ import {
 } from "lucide-react";
 import { toast } from "@/lib/toast";
 import { Badge } from "@/components/ui/badge";
+import { SmartFillButton } from "@/components/shared/smart-fill-button";
 import { Button } from "@/components/ui/button";
 import {
   Card,
@@ -489,6 +490,28 @@ function FocusPageInner() {
               </div>
             </div>
 
+            {/* Wave #78 — «در بخش تمرکز کلید هوشمند پر کردن هم داشته باشد»:
+                the same honest draft DNA as every other creation form — the
+                model sees ONLY the real session facts (task + durations) and
+                can never claim an outcome it does not know; every field
+                stays editable. */}
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <p className="text-xs text-muted-foreground">
+                نتیجه و یادداشت را می‌توانی با پیشنهاد هوشمند از دادهٔ واقعی همین جلسه شروع کنی — قابل ویرایش.
+              </p>
+              <SmartFillButton
+                kind="focus-session"
+                label="دریافت هوشمند نتیجهٔ جلسه"
+                onApply={(fields) => {
+                  if (typeof fields.result === "string" && fields.result.trim()) {
+                    setResult(fields.result);
+                  }
+                  if (typeof fields.notes === "string") {
+                    setNotes(fields.notes);
+                  }
+                }}
+              />
+            </div>
             <div className="grid gap-4 sm:grid-cols-2">
               <div className="space-y-2">
                 <Label htmlFor="focus-result">نتیجه‌ی جلسه</Label>

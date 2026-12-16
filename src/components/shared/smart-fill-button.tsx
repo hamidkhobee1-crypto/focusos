@@ -34,7 +34,10 @@ type FormKind =
   | "phase"
   | "pause-reason"
   | "complete-reason"
-  | "finance-note";
+  | "finance-note"
+  // Wave 78 — «در بخش تمرکز کلید هوشمند پر کردن هم داشته باشد»: the focus
+  // session's end-form (result + notes) joins the family.
+  | "focus-session";
 
 interface SmartFillButtonProps {
   kind: FormKind;
