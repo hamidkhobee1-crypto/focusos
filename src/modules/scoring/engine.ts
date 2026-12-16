@@ -65,12 +65,14 @@ export interface CriterionScores {
 }
 
 /** Keys + weights of each independent dimension (sums of CRITERIA weights). */
-const ATTRACTIVENESS_MIX: Array<[CriterionKey, number]> = [
+export const ATTRACTIVENESS_MIX: ReadonlyArray<readonly [CriterionKey, number]> = [
   ["revenue", 0.4],
   ["problemIntensity", 0.3],
   ["customerReach", 0.2],
   ["competitiveEdge", 0.1],
 ];
+/** The criterion keys whose sliders feed the attractiveness dimension (wave #77). */
+export const ATTRACTIVENESS_KEYS: readonly CriterionKey[] = ATTRACTIVENESS_MIX.map(([k]) => k);
 const PROFILE_FIT_MIX: Array<[CriterionKey, number]> = [
   ["technicalFeasibility", 0.3],
   ["lowCapital", 0.25],
@@ -105,7 +107,7 @@ const NEUTRAL = 50; // documented neutral value for unknown criteria
 
 /** Weighted average over known criteria only; unknown weights are redistributed. */
 function dimensionScore(
-  mix: Array<[CriterionKey, number]>,
+  mix: ReadonlyArray<readonly [CriterionKey, number]>,
   scores: CriterionScores,
   unknown: ReadonlySet<CriterionKey>
 ): number {
@@ -118,6 +120,18 @@ function dimensionScore(
   }
   if (total === 0) return 0; // all inputs unknown → 0 + flagged in unknownCriteria
   return Math.round((weighted / total) * 10) / 10;
+}
+
+/**
+ * Live attractiveness for the same mix the saved independent score uses —
+ * exported for the scoring page's what-if risk preview (wave #77): the
+ * client computes it with the EXACT server math, never a parallel formula.
+ */
+export function computeAttractiveness(
+  scores: CriterionScores,
+  unknownCriteria: CriterionKey[] = []
+): number {
+  return dimensionScore(ATTRACTIVENESS_MIX, scores, new Set(unknownCriteria));
 }
 
 export function computeFinalScore(
@@ -239,6 +253,21 @@ export interface BucketResult {
 }
 
 /**
+ * The HIGH_RISK equation as the single documented constant pair — wave #77
+ * makes it importable so the UI's live risk preview can never drift from
+ * the classifier: attractive (≥65) but almost no real evidence (≤25).
+ */
+export const HIGH_RISK_RULE = { attractivenessMin: 65, evidenceMax: 25 } as const;
+
+/** The risk predicate itself — one source of truth for classifier and UI. */
+export function isHighRiskState(attractiveness: number, evidence: number): boolean {
+  return (
+    attractiveness >= HIGH_RISK_RULE.attractivenessMin &&
+    evidence <= HIGH_RISK_RULE.evidenceMax
+  );
+}
+
+/**
  * Deterministic, documented classification. Order matters:
  *  1. ARCHIVED              — user archived it
  *  2. MERGE_CANDIDATE       — ≥60% lexical overlap with another own idea
@@ -257,7 +286,7 @@ export function classifyBucket(input: BucketInput): BucketResult {
       reason: `با یکی از ایده‌های قبلی هم‌پوشانی بالایی دارد (${Math.round((input.topSimilarity ?? 0) * 100)}٪) — ادغام یا تفکیک را بررسی کنید.`,
     };
   }
-  if (input.attractiveness >= 65 && input.evidence <= 25) {
+  if (isHighRiskState(input.attractiveness, input.evidence)) {
     return {
       bucket: "HIGH_RISK",
       reason: "جاذبه‌ی بالا اما شواهد واقعی تقریباً صفر است — قبل از هر اقدام، تحقیق و آزمایش الزامی است.",

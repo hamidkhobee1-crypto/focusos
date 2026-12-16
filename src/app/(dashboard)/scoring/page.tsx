@@ -37,6 +37,11 @@ import type {
 } from "@/components/shared/api-types";
 import { SCORE_TEXT_KEYS, type ScoreSuggestion } from "@/lib/ai/helpers";
 import { computeFinalScore } from "@/modules/scoring/boost";
+import {
+  ATTRACTIVENESS_KEYS,
+  computeAttractiveness,
+  isHighRiskState,
+} from "@/modules/scoring/engine";
 import { cn } from "@/lib/utils";
 
 const ZERO_SCORES: CriterionScores = {
@@ -361,9 +366,37 @@ export default function ScoringPage() {
 
   const tier = result ? scoreTier(result.finalScore ?? 0) : null;
   const independent = result?.independent;
-  const unknownKeys = result?.unknownCriteria ?? [];
+  // The API types the list as string[], but the server only ever sends the
+  // 8 criterion keys — a typed view for the engine's exact math (wave #77).
+  const unknownKeys = (result?.unknownCriteria ?? []) as CriterionKey[];
   /** Live what-if score — recomputed on every slider move with engine-v2 weights. */
   const liveScore = computeFinalScore(scores);
+
+  // Wave #77 — the honest live risk preview. The SAME documented equation
+  // the classifier uses (attractiveness ≥ 65 while evidence ≤ 25), computed
+  // on every slider move with the exported engine math — never a parallel
+  // formula. Evidence is only known once the idea has a saved score (the
+  // same state the boost plan requires); without it no risk is claimed.
+  const evidenceScore = independent?.evidence;
+  const evidenceKnown = typeof evidenceScore === "number";
+  const liveAttractiveness = computeAttractiveness(scores, unknownKeys);
+  const liveRisk = evidenceKnown && isHighRiskState(liveAttractiveness, evidenceScore!);
+
+  // The boost plan's projected state: same rule over the sliders AFTER the
+  // plan's rounded raises — the warning shows BEFORE «اعمال» is clicked.
+  const projectedScores: CriterionScores = boost
+    ? (() => {
+        const next = { ...scores };
+        for (const step of boost.plan.steps) next[step.key] = step.sliderTo;
+        return next;
+      })()
+    : scores;
+  const projectedAttractiveness = computeAttractiveness(projectedScores, unknownKeys);
+  const projectedRisk =
+    boost !== null &&
+    boost.plan.steps.length > 0 &&
+    evidenceKnown &&
+    isHighRiskState(projectedAttractiveness, evidenceScore!);
 
   return (
     <div className="space-y-6">
@@ -487,8 +520,17 @@ export default function ScoringPage() {
                   </div>
 
                   {/* Decision #40 — deterministic boost planner («۶۵ چطور به ۸۲ برسد») */}
-                  <div className="rounded-xl border border-primary/25 bg-primary/5 p-3">
-                    <p className="text-sm font-semibold text-primary">برنامهٔ ارتقای امتیاز</p>
+                  <div
+                    className={cn(
+                      "rounded-xl border p-3",
+                      projectedRisk
+                        ? "border-destructive/40 bg-destructive/10"
+                        : "border-primary/25 bg-primary/5"
+                    )}
+                  >
+                    <p className={cn("text-sm font-semibold", projectedRisk ? "text-destructive" : "text-primary")}>
+                      برنامهٔ ارتقای امتیاز
+                    </p>
                     <p className="mt-1 text-xs leading-6 text-muted-foreground">
                       چقدر می‌خواهید امتیاز بالاتر برود؟ برنامهٔ دقیق و قابل‌راستی‌آزمایی می‌سازیم —
                       مثلاً از ۶۵ به ۸۲ با تغییر همین پارامترها.
@@ -570,6 +612,15 @@ export default function ScoringPage() {
                             );
                           })}
                         </ol>
+                        {projectedRisk ? (
+                          <p className="rounded-lg border border-destructive/30 bg-destructive/10 px-3 py-2 text-xs leading-6 text-destructive">
+                            هشدار ریسک: اعمال این برنامه جاذبهٔ ایده را به {formatFa(projectedAttractiveness)}
+                            {" "}
+                            می‌رساند در حالی که شواهد واقعی فقط {formatFa(Math.round(evidenceScore!))} از ۱۰۰ است —
+                            ایده به دستهٔ «پرریسک» می‌افتد؛ ارتقای امتیاز بدون تقویت شواهد، ریسک را بالا می‌برد،
+                            نه امنیت را. اول تحقیق و آزمایش، بعد امتیاز بالاتر.
+                          </p>
+                        ) : null}
                         <div className="flex flex-wrap items-center justify-between gap-2">
                           <Button variant="outline" size="sm" className="h-8" onClick={applyBoost}>
                             اعمال روی اسلایدرها (پیش‌نمایش)
@@ -580,12 +631,25 @@ export default function ScoringPage() {
                     ) : null}
                   </div>
 
+                  {liveRisk ? (
+                    <p className="rounded-lg border border-destructive/30 bg-destructive/10 px-3 py-2 text-xs leading-6 text-destructive">
+                      هشدار ریسک: با همین امتیازها جاذبهٔ ایده {formatFa(liveAttractiveness)} است اما شواهد
+                      واقعی فقط {formatFa(Math.round(evidenceScore!))} از ۱۰۰ — این وضعیت در دسته‌بندی
+                      «پرریسک» می‌افتد. نوارهای معیارهایی که جاذبه را بالا می‌برند هشدار رنگ گرفته‌اند؛
+                      امتیاز را پایین بیاورید یا شواهد (تحقیق/آزمایش) اضافه کنید.
+                    </p>
+                  ) : null}
+
                   {CRITERIA.map((c) => {
                     const isUnknown = unknownKeys.includes(c.key);
+                    // Wave #77 — the intelligent bar color: the four sliders
+                    // that feed attractiveness carry the risk signal (the
+                    // documented HIGH_RISK equation), the rest stay primary.
+                    const riskTinted = liveRisk && ATTRACTIVENESS_KEYS.includes(c.key);
                     return (
                       <div key={c.key} className="space-y-1.5">
                         <div className="flex items-center justify-between gap-2">
-                          <Label htmlFor={`slider-${c.key}`}>
+                          <Label htmlFor={`slider-${c.key}`} className={cn(riskTinted && "text-destructive")}>
                             {c.label} <span className="text-muted-foreground">({formatFa(c.weight)}٪)</span>
                             {isUnknown ? (
                               <span className="mr-1 rounded-full border border-dashed px-1.5 py-0.5 text-[10px] text-muted-foreground">
@@ -593,7 +657,9 @@ export default function ScoringPage() {
                               </span>
                             ) : null}
                           </Label>
-                          <span className="text-sm font-semibold tabular-nums">{formatFa(scores[c.key])}</span>
+                          <span className={cn("text-sm font-semibold tabular-nums", riskTinted && "text-destructive")}>
+                            {formatFa(scores[c.key])}
+                          </span>
                         </div>
                         <input
                           id={`slider-${c.key}`}
@@ -605,8 +671,12 @@ export default function ScoringPage() {
                           onChange={(e) =>
                             setScores((prev) => ({ ...prev, [c.key]: Number(e.target.value) }))
                           }
-                          className="h-2 w-full cursor-pointer accent-primary"
+                          className={cn(
+                            "h-2 w-full cursor-pointer",
+                            riskTinted ? "accent-destructive" : "accent-primary"
+                          )}
                           aria-label={c.label}
+                          aria-invalid={riskTinted || undefined}
                         />
                         {suggestion ? (
                           <p className="text-xs leading-6 text-primary">

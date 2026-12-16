@@ -4,6 +4,8 @@
  * mathematical assertion the user can verify by hand.
  */
 import { describe, expect, it } from "vitest";
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
 import {
   BOOST_CRITERIA,
   buildBoostPlan,
@@ -88,5 +90,49 @@ describe("buildBoostPlan", () => {
   it("keeps the engine-v2 weights (sum exactly 100)", () => {
     const sum = BOOST_CRITERIA.reduce((a, c) => a + c.weight, 0);
     expect(sum).toBe(100);
+  });
+});
+
+describe("wave #77 — the intelligent risk-colored slider bar (page pins)", () => {
+  const ROOT = resolve(__dirname, "../..");
+  const page = readFileSync(resolve(ROOT, "src/app/(dashboard)/scoring/page.tsx"), "utf8");
+  const engine = readFileSync(resolve(ROOT, "src/modules/scoring/engine.ts"), "utf8");
+
+  it("the page computes risk with the ENGINE math, never a parallel formula", () => {
+    expect(page).toContain('from "@/modules/scoring/engine"');
+    expect(page).toContain("computeAttractiveness(");
+    expect(page).toContain("isHighRiskState(");
+    // no hardcoded 65/25 in the page — the rule lives only in the engine
+    expect(page).not.toContain(">= 65");
+    expect(page).not.toContain("<= 25");
+  });
+
+  it("the four attractiveness sliders carry the intelligent risk color", () => {
+    expect(page).toContain("ATTRACTIVENESS_KEYS.includes(c.key)");
+    expect(page).toContain('riskTinted ? "accent-destructive" : "accent-primary"');
+    expect(page).toContain('aria-invalid={riskTinted || undefined}');
+    // label + value are tinted together with the bar
+    expect(page).toContain('cn(riskTinted && "text-destructive")');
+  });
+
+  it("honest risk warnings speak in numbers, both live and projected", () => {
+    expect(page).toContain("هشدار ریسک");
+    expect(page).toContain("پرریسک");
+    expect(page).toContain("projectedRisk");
+    expect(page).toContain("projectedAttractiveness");
+    expect(page).toContain("liveAttractiveness");
+    // projected warning shows BEFORE apply, inside the plan box
+    expect(page.indexOf("projectedRisk ? (")).toBeLessThan(page.indexOf('onClick={applyBoost}'));
+  });
+
+  it("risk is claimed only when evidence is actually known (no fabrication)", () => {
+    expect(page).toContain("evidenceKnown");
+  });
+
+  it("the classifier still owns the rule — classifyBucket calls isHighRiskState", () => {
+    expect(engine).toContain("if (isHighRiskState(input.attractiveness, input.evidence))");
+    expect(engine).toContain("HIGH_RISK_RULE = { attractivenessMin: 65, evidenceMax: 25 }");
+    // the old inline comparison is gone — single source of truth
+    expect(engine).not.toContain("input.attractiveness >= 65");
   });
 });

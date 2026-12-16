@@ -4,10 +4,15 @@
  */
 import { describe, expect, it } from "vitest";
 import {
+  ATTRACTIVENESS_KEYS,
+  ATTRACTIVENESS_MIX,
   classifyBucket,
+  computeAttractiveness,
   computeFinalScore,
   computeIndependentScores,
   CRITERIA,
+  HIGH_RISK_RULE,
+  isHighRiskState,
   migrateSixToEight,
   scoreTier,
   ScoreValidationError,
@@ -184,6 +189,44 @@ describe("idea buckets", () => {
   it("everything else → NEEDS_RESEARCH", () => {
     const r = classifyBucket({ status: "BACKLOG", attractiveness: 40, profileFit: 40, evidence: 30 });
     expect(r.bucket).toBe("NEEDS_RESEARCH");
+  });
+});
+
+describe("wave #77 — the HIGH_RISK rule as one shared predicate", () => {
+  it("pins the documented thresholds so UI and classifier can never drift", () => {
+    expect(HIGH_RISK_RULE.attractivenessMin).toBe(65);
+    expect(HIGH_RISK_RULE.evidenceMax).toBe(25);
+  });
+
+  it("isHighRiskState: exact boundary arithmetic", () => {
+    expect(isHighRiskState(65, 25)).toBe(true); // both edges inclusive/exclusive as documented
+    expect(isHighRiskState(100, 0)).toBe(true);
+    expect(isHighRiskState(64, 25)).toBe(false); // attractiveness just under
+    expect(isHighRiskState(65, 26)).toBe(false); // evidence just above
+    expect(isHighRiskState(90, 40)).toBe(false); // real evidence backs the appeal
+    expect(isHighRiskState(10, 0)).toBe(false); // low appeal is not this risk
+  });
+
+  it("classifyBucket uses the same predicate (refactor keeps one source of truth)", () => {
+    expect(classifyBucket({ status: "BACKLOG", attractiveness: 65, profileFit: 50, evidence: 25 }).bucket).toBe("HIGH_RISK");
+    expect(classifyBucket({ status: "BACKLOG", attractiveness: 65, profileFit: 50, evidence: 26 }).bucket).not.toBe("HIGH_RISK");
+  });
+
+  it("computeAttractiveness matches the exported mix with exact math", () => {
+    expect(ATTRACTIVENESS_MIX.map(([k]) => k)).toEqual(["revenue", "problemIntensity", "customerReach", "competitiveEdge"]);
+    expect(ATTRACTIVENESS_KEYS).toEqual(["revenue", "problemIntensity", "customerReach", "competitiveEdge"]);
+    const scores: CriterionScores = { revenue: 100, problemIntensity: 50, technicalFeasibility: 0, lowCapital: 0, automation: 0, customerReach: 50, testSpeed: 0, competitiveEdge: 50 };
+    // (100×0.4 + 50×0.3 + 50×0.2 + 50×0.1) = 40+15+10+5 = 70
+    expect(computeAttractiveness(scores)).toBe(70);
+  });
+
+  it("computeAttractiveness renormalizes when a criterion is unknown", () => {
+    const scores: CriterionScores = { revenue: 100, problemIntensity: 0, technicalFeasibility: 90, lowCapital: 90, automation: 90, customerReach: 0, testSpeed: 90, competitiveEdge: 0 };
+    // revenue unknown → (0×0.3 + 0×0.2 + 0×0.1)/(0.3+0.2+0.1) = 0
+    expect(computeAttractiveness(scores, ["revenue"])).toBe(0);
+    // revenue known, problemIntensity+competitiveEdge unknown → (100×0.4)/(0.4+0.2) ≈ 66.7
+    const s2: CriterionScores = { ...scores, revenue: 100 };
+    expect(computeAttractiveness(s2, ["problemIntensity", "competitiveEdge"])).toBe(66.7);
   });
 });
 
