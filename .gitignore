@@ -98,3 +98,4 @@ tool-results/
 
 # wrangler local dev secrets (never committed)
 .dev.vars
+.tools/
