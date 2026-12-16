@@ -1,0 +1,53 @@
+name: Worker Logs (on-demand)
+
+# موج ۷۹ — پرس‌وجوی توضیعی Workers Logs به‌صورت دستی (workflow_dispatch).
+# انگیزهٔ ثبت‌شدهٔ رویداد: Error 1102 «Worker exceeded resource limits» روی
+# GET /dashboard در ۲۰۲۶-۱۲-۱۶ ۱۶:۳۰:۳۷ UTC (Ray a6af12db1e09a23e) —
+# پرس‌وجوی بیرونی نمی‌تواند علتِ قطعیِ مصرف CPU/حافظهٔ Worker را ببیند؛
+# تنها شاهد واقعی، لاگ‌های رصد ابری خود Worker هستند (فاز I، sampling کامل).
+#
+# - فقط-خواندنی: هیچ تغییری روی Worker یا مخزن نمی‌گذارد.
+# - همان راز CLOUDFLARE_API_TOKEN که deploy.yml/monitor.yml استفاده می‌کنند؛
+#   مقدار هرگز چاپ نمی‌شود (اسکریپت فقط خلاصهٔ نقاب‌زده چاپ می‌کند).
+# - خروجی صادقانه: اگر کوئری رد شود، خودِ QUERY ERROR چاپ می‌شود — نه حدس.
+# - پنجره و پالایهٔ مسیر از ورودی‌های dispatch می‌آید تا در رخدادهای بعدی
+#   هم همین ابزار قابل استفاده باشد (بدون باز کردن داشبورد Cloudflare).
+#
+# Secrets مورد نیاز: CLOUDFLARE_API_TOKEN.
+
+on:
+  workflow_dispatch:
+    inputs:
+      minutes:
+        description: "پنجرهٔ رویدادها بر حسب دقیقه (پیش‌فرض ۶۰)"
+        required: false
+        default: "60"
+      url_sub:
+        description: "پالایهٔ اختیاری مسیر URL — مثل /dashboard"
+        required: false
+        default: ""
+
+permissions:
+  contents: read
+
+jobs:
+  logs:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Query Workers Logs (events + exceptions)
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+        run: |
+          MIN="${{ github.event.inputs.minutes }}"
+          URL="${{ github.event.inputs.url_sub }}"
+          echo "== events mode (window ${MIN}min${URL:+, url ~ ${URL}}) =="
+          if [ -n "$URL" ]; then
+            python3 scripts/query-worker-logs.py "$MIN" events "$URL"
+          else
+            python3 scripts/query-worker-logs.py "$MIN" events
+          fi
+          echo
+          echo "== exceptions mode (24h hunt, outcome=exception) =="
+          python3 scripts/query-worker-logs.py "$MIN" exceptions

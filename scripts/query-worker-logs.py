@@ -11,8 +11,13 @@ Request shape verified against cloudflare/mcp-server-cloudflare issue #435:
 datasets/filters. Events come back at result.events.events.
 
 Usage:
-  CLOUDFLARE_API_TOKEN=<token> python3 scripts/query-worker-logs.py [minutes] [mode]
+  CLOUDFLARE_API_TOKEN=<token> python3 scripts/query-worker-logs.py [minutes] [mode] [url_sub]
   mode: "events" (default) | "exceptions" (24h exception hunt)
+  url_sub: OPTIONAL substring filter on $metadata.url (e.g. "/dashboard") —
+  the wave #79 incident probe (Error 1102, 2026-12-16 16:30:37 UTC): pin
+  ONE path's invocations without the 50-event cap drowning it. An API
+  rejection prints QUERY ERROR honestly — never a guess, never a fallback
+  claim.
 """
 import json
 import os
@@ -43,22 +48,28 @@ def account_id(token):
     return res["result"][0]["id"]
 
 
-def query(acc, token, minutes, mode):
+def query(acc, token, minutes, mode, url_sub=None):
     now_ms = int(time.time() * 1000)
     from_ms = now_ms - minutes * 60_000
     params = {"datasets": ["cloudflare-workers"]}
+    service_filter = {"key": "$metadata.service", "operation": "eq", "type": "string", "value": SERVICE}
     if mode == "exceptions":
         # $workers.outcome = exception (the 1101-class uncaught failures)
         params["filters"] = [
-            {"key": "$metadata.service", "operation": "eq", "type": "string", "value": SERVICE},
+            service_filter,
             {"key": "$workers.outcome", "operation": "eq", "type": "string", "value": "exception"},
         ]
         minutes = max(minutes, 24 * 60)  # hunt the last day regardless
         from_ms = now_ms - minutes * 60_000
     else:
-        params["filters"] = [
-            {"key": "$metadata.service", "operation": "eq", "type": "string", "value": SERVICE}
-        ]
+        params["filters"] = [service_filter]
+        # Wave #79 probe: optional server-side URL substring filter.
+        # redact_query_string strips query strings BEFORE logging, so this
+        # matches the bare path only — privacy-preserving by design.
+        if url_sub:
+            params["filters"].append(
+                {"key": "$metadata.url", "operation": "includes", "type": "string", "value": url_sub}
+            )
     body = {
         "queryId": f"focusos-phase-i-{mode}-{now_ms}",
         "view": "events",
@@ -126,9 +137,14 @@ def main():
         sys.exit("CLOUDFLARE_API_TOKEN env var required (never hardcode)")
     minutes = int(sys.argv[1]) if len(sys.argv) > 1 else 20
     mode = sys.argv[2] if len(sys.argv) > 2 else "events"
+    url_sub = sys.argv[3] if len(sys.argv) > 3 else None
     acc = account_id(token)
-    print(f"mode={mode} | window=last {minutes if mode == 'events' else '1440 (24h)'} min | service={SERVICE} | dataset=cloudflare-workers")
-    summarize(query(acc, token, minutes, mode), mode)
+    print(
+        f"mode={mode} | window=last {minutes if mode == 'events' else '1440 (24h)'} min"
+        + (f" | url~{url_sub}" if url_sub else "")
+        + f" | service={SERVICE} | dataset=cloudflare-workers"
+    )
+    summarize(query(acc, token, minutes, mode, url_sub), mode)
 
 
 if __name__ == "__main__":
