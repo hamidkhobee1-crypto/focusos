@@ -664,6 +664,33 @@ export interface Report {
     recoverySampleSize: number;
     planAccuracyRatio: number | null;
   };
+  /** Wave #81 — گزارش‌نامهٔ عملکرد (Performance Intelligence): weekly
+   * consistency, plan completion, pause attribution and cross-period deltas
+   * — all real arithmetic; planCompletionRate is null when no plan items
+   * exist; deltas are absolute (never a growth % against zero). */
+  performance?: {
+    weeklyConsistency: {
+      activeDays: number;
+      daysElapsed: number;
+      goalMetDays: number | null;
+      dailyGoalMinutes: number;
+    };
+    planCompletionRate: number | null;
+    planItems: { planned: number; done: number };
+    pauseAttribution: {
+      PERSONAL: number;
+      TECHNICAL: number;
+      RESOURCE_MISSING: number;
+      NEW_PRIORITY: number;
+      ENERGY: number;
+      OTHER: number;
+    };
+    crossPeriod: {
+      focusMinutes: { thisWeek: number; previousWeek: number; delta: number };
+      tasksDone: { thisWeek: number; previousWeek: number; delta: number };
+      interruptions: { thisWeek: number; previousWeek: number; delta: number };
+    };
+  };
   warnings: string[];
 }
 

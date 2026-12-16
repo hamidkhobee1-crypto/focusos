@@ -17,6 +17,7 @@ import {
 } from "lucide-react";
 import { toast } from "@/lib/toast";
 import { printFocusOsPdf, textToBullets, textToParagraphs } from "@/lib/print-pdf";
+import { PAUSE_CATEGORY_LABELS } from "@/lib/pause-constants";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -247,6 +248,42 @@ export default function ReportsPage() {
             ])
           : textToParagraphs("تراکنش مالی واقعی ثبت نشده است."),
       },
+      // Wave #81 — the performance indicator joins the PDF honestly: the
+      // rate line appears ONLY when real plan items exist; deltas are
+      // absolute numbers, never a growth percentage against zero.
+      ...(report.performance
+        ? [
+            {
+              heading: "شاخص عملکرد (این هفته در برابر هفتهٔ قبل)",
+              html: bullets([
+                `روزهای فعال (تمرکز واقعی): ${formatFa(report.performance.weeklyConsistency.activeDays)} از ${formatFa(report.performance.weeklyConsistency.daysElapsed)} روز سپری‌شده`,
+                ...(report.performance.weeklyConsistency.goalMetDays !== null
+                  ? [
+                      `روزهای رسیده به هدف روزانه: ${formatFa(report.performance.weeklyConsistency.goalMetDays)} (هدف ${formatFa(report.performance.weeklyConsistency.dailyGoalMinutes)} دقیقه)`,
+                    ]
+                  : []),
+                ...(report.performance.planCompletionRate !== null
+                  ? [
+                      `نرخ تکمیل برنامهٔ روز: ${formatFa(report.performance.planCompletionRate)}٪ (${formatFa(report.performance.planItems.done)} از ${formatFa(report.performance.planItems.planned)} آیتم)`,
+                    ]
+                  : []),
+                `تمرکز: این هفته ${formatMinutes(report.performance.crossPeriod.focusMinutes.thisWeek)} — هفتهٔ قبل ${formatMinutes(report.performance.crossPeriod.focusMinutes.previousWeek)} (اختلاف ${formatFa(report.performance.crossPeriod.focusMinutes.delta)} دقیقه)`,
+                `وظایف تکمیل‌شده: این هفته ${formatFa(report.performance.crossPeriod.tasksDone.thisWeek)} — هفتهٔ قبل ${formatFa(report.performance.crossPeriod.tasksDone.previousWeek)} (اختلاف ${formatFa(report.performance.crossPeriod.tasksDone.delta)})`,
+                `وقفه‌ها: این هفته ${formatFa(report.performance.crossPeriod.interruptions.thisWeek)} — هفتهٔ قبل ${formatFa(report.performance.crossPeriod.interruptions.previousWeek)} (اختلاف ${formatFa(report.performance.crossPeriod.interruptions.delta)})`,
+                ...(() => {
+                  const attrs = Object.entries(report.performance.pauseAttribution).filter(([, n]) => n > 0);
+                  return attrs.length > 0
+                    ? [
+                        `توقفات این هفته به تفکیک دلیل: ${attrs
+                          .map(([k, n]) => `${PAUSE_CATEGORY_LABELS[k as keyof typeof PAUSE_CATEGORY_LABELS]} ${formatFa(n)}`)
+                          .join("، ")}`,
+                      ]
+                    : [];
+                })(),
+              ]),
+            },
+          ]
+        : []),
       {
         heading: "ایده‌ها و حافظهٔ تصمیم‌ها",
         html: bullets([
@@ -406,6 +443,75 @@ export default function ReportsPage() {
             )}
           </CardContent>
         </Card>
+
+        {/* Wave #81 — performance indicator: real arithmetic over the user's
+            own rows; the plan rate line appears only when real plan items
+            exist; cross-period deltas are absolute numbers. Additive — a
+            server without the block renders nothing here. */}
+        {report.performance ? (
+          <Card>
+            <CardHeader className="pb-3">
+              <CardTitle className="flex items-center gap-2 text-base">
+                <BarChart3 className="size-4" aria-hidden="true" />
+                شاخص عملکرد
+              </CardTitle>
+              <CardDescription>ثبات هفتگی، برنامهٔ واقعی و مقایسهٔ دو هفته</CardDescription>
+            </CardHeader>
+            <CardContent className="space-y-4">
+              <div className="grid grid-cols-2 gap-2">
+                <StatCard
+                  label="روزهای فعال"
+                  value={`${formatFa(report.performance.weeklyConsistency.activeDays)} از ${formatFa(report.performance.weeklyConsistency.daysElapsed)}`}
+                  hint="روزهای با تمرکز ثبت‌شدهٔ واقعی"
+                />
+                <StatCard
+                  label="وظایف تکمیل‌شده"
+                  value={formatFa(report.performance.crossPeriod.tasksDone.thisWeek)}
+                  tone={report.performance.crossPeriod.tasksDone.delta > 0 ? "primary" : "muted"}
+                />
+              </div>
+              <div className="space-y-2 text-xs">
+                {report.performance.planCompletionRate !== null ? (
+                  <p className="text-muted-foreground">
+                    نرخ تکمیل برنامهٔ روز: {formatFa(report.performance.planCompletionRate)}٪ (
+                    {formatFa(report.performance.planItems.done)} از {formatFa(report.performance.planItems.planned)} آیتم این هفته)
+                  </p>
+                ) : (
+                  <p className="text-muted-foreground">
+                    هنوز آیتم برنامهٔ روزی این هفته ثبت نشده — نرخ تکمیل فقط وقتی معنا دارد که برنامه‌ای وجود داشته باشد.
+                  </p>
+                )}
+                {report.performance.weeklyConsistency.goalMetDays !== null ? (
+                  <p className="text-muted-foreground">
+                    روزهای رسیده به هدف روزانه ({formatFa(report.performance.weeklyConsistency.dailyGoalMinutes)} دقیقه):{" "}
+                    {formatFa(report.performance.weeklyConsistency.goalMetDays)}
+                  </p>
+                ) : null}
+                <p className="text-muted-foreground">
+                  مقایسه با هفتهٔ قبل — تمرکز: {formatMinutes(report.performance.crossPeriod.focusMinutes.previousWeek)} →{" "}
+                  {formatMinutes(report.performance.crossPeriod.focusMinutes.thisWeek)} (اختلاف{" "}
+                  {report.performance.crossPeriod.focusMinutes.delta > 0 ? "+" : ""}
+                  {formatFa(report.performance.crossPeriod.focusMinutes.delta)} دقیقه)؛ وقفه‌ها: {formatFa(report.performance.crossPeriod.interruptions.previousWeek)} →{" "}
+                  {formatFa(report.performance.crossPeriod.interruptions.thisWeek)} (اختلاف{" "}
+                  {report.performance.crossPeriod.interruptions.delta > 0 ? "+" : ""}
+                  {formatFa(report.performance.crossPeriod.interruptions.delta)})
+                </p>
+                {(() => {
+                  const attrs = Object.entries(report.performance.pauseAttribution).filter(([, n]) => n > 0);
+                  if (attrs.length === 0) return null;
+                  return (
+                    <p className="text-muted-foreground">
+                      توقفات این هفته به تفکیک دلیل: {" "}
+                      {attrs
+                        .map(([k, n]) => `${PAUSE_CATEGORY_LABELS[k as keyof typeof PAUSE_CATEGORY_LABELS]} ${formatFa(n)}`)
+                        .join("، ")}
+                    </p>
+                  );
+                })()}
+              </div>
+            </CardContent>
+          </Card>
+        ) : null}
       </div>
 
       {/* Decision #40 — professional trend charts (real recorded data; zero = real zero). */}

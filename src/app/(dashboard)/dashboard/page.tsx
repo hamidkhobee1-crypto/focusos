@@ -45,6 +45,7 @@ import { extractPlan } from "@/components/shared/plan-utils";
 import { useSettings } from "@/components/shared/settings-context";
 import { formatFa, formatMinutes } from "@/components/shared/format";
 import { ActionResourcesBlock } from "@/components/shared/action-resources-block";
+import { PAUSE_CATEGORY_LABELS } from "@/lib/pause-constants";
 import { buildFounderStudySuggestions } from "@/modules/execution/action-resources";
 import type {
   DailyPlan,
@@ -891,6 +892,69 @@ export default function DashboardPage() {
                 دفتر توقف‌ها
               </Link>
             </Button>
+          </CardContent>
+        </Card>
+        ) : null}
+
+        {/* Wave #81 — گزارش‌نامهٔ عملکرد: the Performance Intelligence block.
+            Every number is real; a rate with no plan items stays hidden and
+            cross-period deltas are absolute (never a growth % against a zero
+            week). Additive — a server without the block renders nothing. */}
+        {report.performance ? (
+        <Card>
+          <CardHeader className="pb-3">
+            <CardTitle className="text-base">عملکرد این هفته</CardTitle>
+          </CardHeader>
+          <CardContent className="space-y-3">
+            <div className="grid grid-cols-2 gap-3">
+              <StatCard
+                label="روزهای فعال"
+                value={`${formatFa(report.performance.weeklyConsistency.activeDays)} از ${formatFa(report.performance.weeklyConsistency.daysElapsed)}`}
+                icon={BarChart3}
+                hint="روزهای با تمرکز ثبت‌شدهٔ واقعی"
+              />
+              <StatCard
+                label="وظایف تکمیل‌شده"
+                value={formatFa(report.performance.crossPeriod.tasksDone.thisWeek)}
+                icon={ListChecks}
+                tone={report.performance.crossPeriod.tasksDone.delta > 0 ? "accent" : undefined}
+              />
+            </div>
+            {report.performance.planCompletionRate !== null ? (
+              <p className="text-xs text-muted-foreground">
+                نرخ تکمیل برنامهٔ روز: {formatFa(report.performance.planCompletionRate)}٪ (
+                {formatFa(report.performance.planItems.done)} از{" "}
+                {formatFa(report.performance.planItems.planned)} آیتم این هفته)
+              </p>
+            ) : (
+              <p className="text-xs text-muted-foreground">
+                هنوز آیتم برنامهٔ روزی این هفته ثبت نشده — نرخ تکمیل فقط وقتی معنا دارد که برنامه‌ای وجود داشته باشد.
+              </p>
+            )}
+            <p className="text-xs text-muted-foreground">
+              تمرکز: این هفته {formatMinutes(report.performance.crossPeriod.focusMinutes.thisWeek)} —
+              هفتهٔ قبل {formatMinutes(report.performance.crossPeriod.focusMinutes.previousWeek)} (اختلاف{" "}
+              {report.performance.crossPeriod.focusMinutes.delta > 0 ? "+" : ""}
+              {formatFa(report.performance.crossPeriod.focusMinutes.delta)} دقیقه)
+            </p>
+            {report.performance.weeklyConsistency.goalMetDays !== null ? (
+              <p className="text-xs text-muted-foreground">
+                روزهای رسیده به هدف روزانه ({formatFa(report.performance.weeklyConsistency.dailyGoalMinutes)} دقیقه):{" "}
+                {formatFa(report.performance.weeklyConsistency.goalMetDays)}
+              </p>
+            ) : null}
+            {(() => {
+              const attrs = Object.entries(report.performance.pauseAttribution).filter(
+                ([, n]) => n > 0
+              );
+              if (attrs.length === 0) return null;
+              return (
+                <p className="text-xs text-muted-foreground">
+                  توقفات این هفته به تفکیک دلیل:{" "}
+                  {attrs.map(([k, n]) => `${PAUSE_CATEGORY_LABELS[k as keyof typeof PAUSE_CATEGORY_LABELS]} ${formatFa(n)}`).join("، ")}
+                </p>
+              );
+            })()}
           </CardContent>
         </Card>
         ) : null}

@@ -58,6 +58,8 @@ vi.mock("@/lib/db", () => {
   const pauseRecordTable = {
     count: () => track("pauseRecord.count", 0),
     findMany: () => track("pauseRecord.findMany", []),
+    // Wave #81 — the performance block's attribution read (honest zeros).
+    groupBy: () => track("pauseRecord.groupBy", []),
   };
 
   const db = {
@@ -78,6 +80,8 @@ vi.mock("@/lib/db", () => {
     projectMilestone: { findMany: () => track("projectMilestone.findMany", []) },
     timeEntry: {
       aggregate: () => track("timeEntry.aggregate", { _sum: { minutes: 45 } }),
+      // Wave #81 — weeklyConsistency's week rows (none on the fake).
+      findMany: () => track("timeEntry.findMany", []),
     },
     idea: { count: () => track("idea.count", 2) },
     ideaScore: { count: () => track("ideaScore.count", 0) },
@@ -99,6 +103,8 @@ vi.mock("@/lib/db", () => {
     // Wave #80 — the Recovery block reads (honest zeros on the fake).
     pauseRecord: pauseRecordTable,
     focusSession: { count: () => track("focusSession.count", 0) },
+    // Wave #81 — the performance block's plan read (no plans on the fake).
+    dailyPlan: { findMany: () => track("dailyPlan.findMany", []) },
   };
   return { db };
 });
@@ -142,6 +148,22 @@ describe("wave-79 buildReport parallel topology (tracking fake db)", () => {
     // ideas
     expect(report.ideas.backlog).toBe(2);
     expect(report.timezone).toBe("Asia/Tehran");
+    // Wave #81 — the performance block on the same fake data: honest zeros
+    // and nulls (no entries → 0 active days; no plans → null rate; no pause
+    // rows → all-zero attribution; the fake aggregates give prev=45/1/0 so
+    // the deltas are real absolute numbers, never percentages).
+    expect(report.performance.weeklyConsistency.activeDays).toBe(0);
+    expect(report.performance.weeklyConsistency.daysElapsed).toBeGreaterThanOrEqual(1);
+    expect(report.performance.weeklyConsistency.daysElapsed).toBeLessThanOrEqual(7);
+    expect(report.performance.weeklyConsistency.goalMetDays).toBeNull();
+    expect(report.performance.planCompletionRate).toBeNull();
+    expect(report.performance.planItems.planned).toBe(0);
+    expect(Object.values(report.performance.pauseAttribution).every((n) => n === 0)).toBe(true);
+    expect(report.performance.crossPeriod.focusMinutes.thisWeek).toBe(45);
+    expect(report.performance.crossPeriod.focusMinutes.previousWeek).toBe(45);
+    expect(report.performance.crossPeriod.focusMinutes.delta).toBe(0);
+    expect(report.performance.crossPeriod.tasksDone.delta).toBe(0);
+    expect(report.performance.crossPeriod.interruptions.delta).toBe(0);
   });
 });
 
@@ -153,7 +175,7 @@ describe("wave-79 source pins (no silent regression to the serial chain)", () =>
     expect(src.indexOf("await db.userSettings.findUnique")).toBeGreaterThanOrEqual(0);
   });
 
-  it("has exactly TWO parallel stages (independent reads + primary-dependent reads)", () => {
+  it("has exactly TWO parallel stages (independent reads + primary-dependent reads) — wave #81's six performance reads joined stage 2, they did NOT add a stage", () => {
     expect((src.match(/await Promise\.all\(\[/g) ?? []).length).toBe(2);
   });
 

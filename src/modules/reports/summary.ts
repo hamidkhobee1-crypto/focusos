@@ -17,11 +17,24 @@
  * independent read in one Promise.all, (3) the two reads that genuinely
  * depend on the primary project's id. No number, field or honesty rule
  * changes — only the round-trip topology.
+ *
+ * Wave #81 — «گزارش‌نامهٔ عملکرد» (Performance Intelligence completion,
+ * the owner's product review's remaining honest gaps): weeklyConsistency
+ * (days with REAL recorded focus minutes among the days ELAPSED so far
+ * this week — the week is never judged on days that have not happened
+ * yet), planCompletionRate (done/planned DailyPlanItems of plans dated
+ * within the elapsed week — null when no items exist), pauseAttribution
+ * (this week's PauseRecords per the ledger's own categories) and
+ * crossPeriod (this week vs previous week with ABSOLUTE deltas — a
+ * growth percentage against a zero week is undefined and is never
+ * fabricated). All six new reads are INDEPENDENT → they join stage 2;
+ * the topology pins (one direct await, two Promise.all stages) hold.
  */
 
 import { db } from "@/lib/db";
 import { dayStringInTz, startOfDayInTz, weekStartString, addDays } from "@/lib/time";
 import { summarizeFinance } from "@/modules/finance/calc";
+import { PAUSE_CATEGORIES, type PauseCategory } from "@/lib/pause-constants";
 
 export async function buildReport(userId: string, tzOverride?: string) {
   // STAGE 1 — the only read that gates the rest: the timezone. Same honesty
@@ -33,6 +46,10 @@ export async function buildReport(userId: string, tzOverride?: string) {
   const weekStart = weekStartString(today);
   const weekStartDate = startOfDayInTz(tz, weekStart);
   const tomorrowStart = startOfDayInTz(tz, addDays(today, 1));
+  // Wave #81 — the previous week's window (same Saturday-start convention):
+  // the crossPeriod comparison's denominator period. [prevWeekStart, weekStart)
+  const prevWeekStart = addDays(weekStart, -7);
+  const prevWeekStartDate = startOfDayInTz(tz, prevWeekStart);
 
   // STAGE 2 — every read below is independent of the others (they were
   // sequential historically — pure round-trip waste, and under a degraded
@@ -58,6 +75,14 @@ export async function buildReport(userId: string, tzOverride?: string) {
     weekDoneSessions,
     resolvedRecoveryRows,
     planAccuracyAgg,
+    // Wave #81 — the performance block's six independent reads (same stage:
+    // none of them depends on another read's result).
+    weekEntries,
+    prevFocusAgg,
+    prevDoneTasks,
+    prevPauseCount,
+    weekPlans,
+    pauseAttributionRows,
   ] = await Promise.all([
     db.project.findFirst({
       where: { userId, role: "MAIN", status: { in: ["ACTIVE", "BLOCKED"] } },
@@ -141,6 +166,36 @@ export async function buildReport(userId: string, tzOverride?: string) {
     db.task.aggregate({
       where: { userId, status: "DONE", actualMinutes: { gt: 0 } },
       _sum: { estimatedMinutes: true, actualMinutes: true },
+    }),
+    // Wave #81 — weeklyConsistency: the week's real TimeEntry rows (bounded
+    // read; days are recomputed in JS from the user's timezone).
+    db.timeEntry.findMany({
+      where: { userId, startedAt: { gte: weekStartDate } },
+      select: { minutes: true, startedAt: true },
+      orderBy: { startedAt: "asc" },
+      take: 1000,
+    }),
+    db.timeEntry.aggregate({
+      where: { userId, startedAt: { gte: prevWeekStartDate, lt: weekStartDate } },
+      _sum: { minutes: true },
+    }),
+    db.task.count({
+      where: { userId, status: "DONE", completedAt: { gte: prevWeekStartDate, lt: weekStartDate } },
+    }),
+    db.pauseRecord.count({
+      where: { userId, pausedAt: { gte: prevWeekStartDate, lt: weekStartDate } },
+    }),
+    // planCompletionRate: only plans dated within the ELAPSED week — a
+    // future day's plan is not a failure yet (honest), so the range is
+    // [weekStart, today].
+    db.dailyPlan.findMany({
+      where: { userId, date: { gte: weekStart, lte: today } },
+      select: { items: { select: { done: true } } },
+    }),
+    db.pauseRecord.groupBy({
+      by: ["category"],
+      where: { userId, pausedAt: { gte: weekStartDate } },
+      _count: { _all: true },
     }),
   ]);
 
@@ -258,6 +313,71 @@ export async function buildReport(userId: string, tzOverride?: string) {
         : null,
   };
 
+  // Wave #81 — بلوک عملکرد (Performance Intelligence). Honest arithmetic
+  // only, same rules as the recovery block: a ratio with no denominator
+  // stays null (never a fabricated percentage), deltas are ABSOLUTE (a
+  // growth % against a zero week is undefined), and the consistency week is
+  // judged only on the days that have actually elapsed.
+  const perDayMinutes = new Map<string, number>();
+  for (const e of weekEntries) {
+    const key = dayStringInTz(e.startedAt, tz);
+    perDayMinutes.set(key, (perDayMinutes.get(key) ?? 0) + e.minutes);
+  }
+  const elapsedDays: string[] = [];
+  for (let d = weekStart; ; d = addDays(d, 1)) {
+    elapsedDays.push(d);
+    if (d === today) break;
+  }
+  const dailyGoal = settings?.focusDailyGoalMinutes ?? 0;
+  const performance = {
+    weeklyConsistency: {
+      activeDays: elapsedDays.filter((d) => (perDayMinutes.get(d) ?? 0) > 0).length,
+      daysElapsed: elapsedDays.length,
+      // No goal set (0) → honest null: "goal-met days" is meaningless then.
+      goalMetDays:
+        dailyGoal > 0 ? elapsedDays.filter((d) => (perDayMinutes.get(d) ?? 0) >= dailyGoal).length : null,
+      dailyGoalMinutes: dailyGoal,
+    },
+    planCompletionRate:
+      weekPlans.reduce((n, p) => n + p.items.length, 0) > 0
+        ? Math.round(
+            (weekPlans.reduce((n, p) => n + p.items.filter((i) => i.done).length, 0) /
+              weekPlans.reduce((n, p) => n + p.items.length, 0)) *
+              100
+          )
+        : null,
+    planItems: {
+      planned: weekPlans.reduce((n, p) => n + p.items.length, 0),
+      done: weekPlans.reduce((n, p) => n + p.items.filter((i) => i.done).length, 0),
+    },
+    // This week's pause records per the ledger's own categories — a zero is
+    // a real zero, not an absence of data.
+    pauseAttribution: Object.fromEntries(
+      PAUSE_CATEGORIES.map((c) => [
+        c as PauseCategory,
+        pauseAttributionRows.find((r) => r.category === c)?._count._all ?? 0,
+      ])
+    ) as Record<PauseCategory, number>,
+    crossPeriod: {
+      // Absolute deltas — never a growth percentage against a zero week.
+      focusMinutes: {
+        thisWeek: focusMinutesWeek,
+        previousWeek: prevFocusAgg._sum.minutes ?? 0,
+        delta: focusMinutesWeek - (prevFocusAgg._sum.minutes ?? 0),
+      },
+      tasksDone: {
+        thisWeek: doneThisWeek,
+        previousWeek: prevDoneTasks,
+        delta: doneThisWeek - prevDoneTasks,
+      },
+      interruptions: {
+        thisWeek: weekPauseCount,
+        previousWeek: prevPauseCount,
+        delta: weekPauseCount - prevPauseCount,
+      },
+    },
+  };
+
   const warnings: string[] = [];
   if (!primary) warnings.push("هیچ پروژه‌ی اصلی فعالی ندارید — از صندوق ایده‌ها یکی را انتخاب کنید.");
   if (overdueTasks > 0) warnings.push(`${overdueTasks} وظیفه از موعدش گذشته است.`);
@@ -296,6 +416,8 @@ export async function buildReport(userId: string, tzOverride?: string) {
     decisionMemory,
     // Wave #80 — دفتر توقف‌ها: the Recovery engine's own indicator block.
     recovery,
+    // Wave #81 — گزارش‌نامهٔ عملکرد: the Performance Intelligence block.
+    performance,
     warnings,
   };
 }
