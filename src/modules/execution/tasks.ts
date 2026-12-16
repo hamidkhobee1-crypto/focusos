@@ -7,6 +7,7 @@
 import { db } from "@/lib/db";
 import { ApiError } from "@/lib/api/api-error";
 import { writeAudit } from "@/lib/audit";
+import { autoResolveForTask } from "@/modules/execution/pauses";
 
 async function recalcActualMinutes(
   tx: Parameters<Parameters<typeof db.$transaction>[0]>[0],
@@ -67,6 +68,10 @@ export async function completeTask(
       where: { id: taskId },
       data: { status: "DONE", completedAt: new Date() },
     });
+    // Wave #80 invariant: no OPEN pause record outlives a closed task —
+    // completing the real flow (acceptance criteria + checklist, never the
+    // ledger) auto-resolves the ledger row as COMPLETED.
+    await autoResolveForTask(tx, taskId, "COMPLETED");
     return { task: updated, evidenceCreated, alreadyDone: false as const };
   });
   // Audit AFTER the transaction commits.

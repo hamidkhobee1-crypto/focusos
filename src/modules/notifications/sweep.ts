@@ -31,7 +31,12 @@
 import { db } from "@/lib/db";
 import { writeAudit } from "@/lib/audit";
 import { hourInTz, isQuietHour, parseAgentPrefs } from "@/lib/agent-prefs";
-import { syncDeadlineReminders, REMINDER_WINDOW_HOURS } from "@/modules/notifications/reminders";
+import {
+  syncDeadlineReminders,
+  syncStalePauseReminders,
+  REMINDER_WINDOW_HOURS,
+  PAUSE_STALE_HOURS,
+} from "@/modules/notifications/reminders";
 import type { Prisma } from "@prisma/client";
 
 /** Every 2h the cron fires; a bounded batch keeps one sweep cheap. */
@@ -54,6 +59,8 @@ export interface ReminderSweepSummary {
   candidates: number;
   synced: number;
   remindersCreated: number;
+  /** Wave #80 — fresh stale-pause nudges, kept SEPARATE from deadline counts. */
+  pauseRemindersCreated: number;
   quietHoursSkipped: number;
   failures: ReminderSweepFailure[];
   truncated: boolean;
@@ -75,14 +82,23 @@ function errorMessage(error: unknown): string {
 /**
  * The open-task candidate filter — shared verbatim by the production
  * queries so list and count can never disagree about who is eligible.
+ * Wave #80: the candidate set gains the pause-ledger branch — a user with
+ * a stale OPEN pause record is a candidate even when no task is near a
+ * deadline (that user is exactly the one the «تعیین تکلیف» nudge is for).
  */
 export function reminderCandidateWhere(now: number): Prisma.TaskWhereInput {
   const dueUpper = now + REMINDER_WINDOW_HOURS * 3_600_000;
+  const staleCutoff = new Date(now - PAUSE_STALE_HOURS * 3_600_000);
   return {
     status: { in: ["TODO", "IN_PROGRESS", "BLOCKED", "REVIEW"] },
     OR: [
       { dueDate: { gte: new Date(now), lte: new Date(dueUpper) } },
       { dueDate: { lt: new Date(now) } },
+      {
+        pauseRecords: {
+          some: { resolvedAt: null, pausedAt: { lt: staleCutoff } },
+        },
+      },
     ],
   };
 }
@@ -98,6 +114,7 @@ export async function runReminderSweep(
     now?: Date;
     maxUsers?: number;
     sync?: SyncFn;
+    pauseSync?: SyncFn;
     listCandidates?: () => Promise<ReminderSweepCandidate[]>;
     countCandidates?: () => Promise<number>;
     loadProfiles?: (userIds: string[]) => Promise<Map<string, ReminderSweepProfile>>;
@@ -107,6 +124,8 @@ export async function runReminderSweep(
   const maxUsers = opts.maxUsers ?? REMINDER_SWEEP_MAX_USERS;
   const sync: SyncFn =
     opts.sync ?? ((userId, at) => syncDeadlineReminders(userId, at));
+  const pauseSync: SyncFn =
+    opts.pauseSync ?? ((userId, at) => syncStalePauseReminders(userId, at));
 
   const where = reminderCandidateWhere(now.getTime());
   const listCandidates =
@@ -148,6 +167,7 @@ export async function runReminderSweep(
     candidates,
     synced: 0,
     remindersCreated: 0,
+    pauseRemindersCreated: 0,
     quietHoursSkipped: 0,
     failures: [],
     truncated: candidates > rows.length,
@@ -167,6 +187,10 @@ export async function runReminderSweep(
       const result = await sync(row.userId, now.getTime());
       summary.synced += 1;
       summary.remindersCreated += result.created;
+      // Wave #80 — the pause ledger's own sync, its own honest counter:
+      // a pause nudge is NEVER folded into the deadline number.
+      const pauseResult = await pauseSync(row.userId, now.getTime());
+      summary.pauseRemindersCreated += pauseResult.created;
     } catch (error) {
       summary.failures.push({ userId: row.userId, error: errorMessage(error) });
     }
@@ -183,6 +207,7 @@ export async function runReminderSweep(
       candidates: summary.candidates,
       synced: summary.synced,
       remindersCreated: summary.remindersCreated,
+      pauseRemindersCreated: summary.pauseRemindersCreated,
       quietHoursSkipped: summary.quietHoursSkipped,
       truncated: summary.truncated,
       failures: summary.failures,

@@ -628,7 +628,18 @@ export default function AgentPage() {
                 <div className="rounded-lg border p-3">
                   <dt className="text-xs text-muted-foreground">نتیجه</dt>
                   <dd className="mt-1 text-sm font-medium">
-                    {formatFa(sweepLast.remindersCreated ?? 0)} یادآور ساخته‌شده از {formatFa(sweepLast.candidates ?? 0)} کاربرِ واجد شرط
+                    {formatFa(sweepLast.remindersCreated ?? 0)} یادآور ددلاین ساخته‌شده از {formatFa(sweepLast.candidates ?? 0)} کاربرِ واجد شرط
+                  </dd>
+                </div>
+                <div className="rounded-lg border p-3">
+                  <dt className="text-xs text-muted-foreground">یادآور توقف‌های فرسوده (موج #۸۰)</dt>
+                  <dd className="mt-1 text-sm font-medium">
+                    {sweepLast.pauseRemindersCreated === null
+                      ? "در این ردیف ثبت نشده — قبل از موج #۸۰"
+                      : `${formatFa(sweepLast.pauseRemindersCreated)} یادآور «تعیین تکلیف» ساخته‌شده`}
+                  </dd>
+                  <dd className="mt-1 text-xs text-muted-foreground">
+                    توقف بازِ فراتر از ۷۲ ساعت، یادآوری تعیین تکلیف می‌گیرد
                   </dd>
                 </div>
                 <div className="rounded-lg border p-3">

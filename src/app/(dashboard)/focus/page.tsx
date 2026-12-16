@@ -74,7 +74,8 @@ import { Textarea } from "@/components/ui/textarea";
 import { EmptyState } from "@/components/shared/empty-state";
 import { PageHeader } from "@/components/shared/page-header";
 import { AiInsightButton } from "@/components/shared/ai-insight-button";
-import { ConfirmDialog } from "@/components/shared/confirm-dialog";
+import { PauseDialog } from "@/components/shared/pause-dialog";
+import type { PauseCategory } from "@/lib/pause-constants";
 import { StatCard } from "@/components/shared/stat-card";
 import { Pager } from "@/components/shared/pager";
 import { api } from "@/components/shared/api-client";
@@ -152,6 +153,7 @@ function FocusPageInner() {
   const [starting, setStarting] = React.useState(false);
   const [stopping, setStopping] = React.useState(false);
   const [abandonOpen, setAbandonOpen] = React.useState(false);
+  const [abandonBusy, setAbandonBusy] = React.useState(false);
 
   // Wave #68 — settings-driven durations (editable in تنظیمات، honest fallback).
   const durations = React.useMemo(
@@ -275,11 +277,12 @@ function FocusPageInner() {
     }
   };
 
-  const abandon = async () => {
-    setAbandonOpen(false);
+  const abandon = async (input: { category: PauseCategory; reason: string; nextAction: string }) => {
+    setAbandonBusy(true);
     try {
-      await api("/api/focus/abandon", { method: "POST" });
-      toast.info("جلسه رها شد و زمانی ثبت نشد");
+      await api("/api/focus/abandon", { method: "POST", body: JSON.stringify(input) });
+      toast.info("جلسه با ثبت دلیل در دفتر توقف‌ها بسته شد — زمانی ثبت نشد");
+      setAbandonOpen(false);
       setSession(null);
       setTick(0);
       const refreshedFocus = await api<FocusStateDto>("/api/focus");
@@ -287,6 +290,8 @@ function FocusPageInner() {
       setRecent(Array.isArray(refreshedFocus.recent) ? refreshedFocus.recent : []);
     } catch (error) {
       toast.error(error instanceof Error ? error.message : "خطای شبکه — دوباره تلاش کنید");
+    } finally {
+      setAbandonBusy(false);
     }
   };
 
@@ -776,14 +781,14 @@ function FocusPageInner() {
         </CardContent>
       </Card>
 
-      <ConfirmDialog
+      <PauseDialog
         open={abandonOpen}
         onOpenChange={setAbandonOpen}
-        title="رها کردن جلسه"
-        description="زمان این جلسه ثبت نمی‌شود و جلسه به‌عنوان رهاشده بسته می‌شود."
-        confirmLabel="رها کردن"
-        destructive
-        onConfirm={abandon}
+        title="توقف جلسه با ثبت دلیل"
+        description="زمان این جلسه ثبت نمی‌شود و جلسه رهاشده بسته می‌شود — اما توقف بی‌دلیل نیست: دلیل، دسته‌بندی و راه ادامه در دفتر توقف‌ها می‌ماند تا مسیر بازگشت گم نشود."
+        confirmLabel="ثبت توقف در دفتر"
+        busy={abandonBusy}
+        onSubmit={abandon}
       />
     </div>
   );

@@ -28,6 +28,7 @@ import {
   CheckCheck,
   Gauge,
   GitMerge,
+  PauseCircle,
   Radar,
   Sparkles,
   Trash2,
@@ -64,6 +65,8 @@ const TYPE_META: Record<
   OPPORTUNITY_SAVED: { label: "فرصت", icon: Radar, tone: "text-amber-500" },
   TASK_DUE_SOON: { label: "ددلاین", icon: CalendarClock, tone: "text-orange-500" },
   TASK_OVERDUE: { label: "عقب‌افتاده", icon: AlarmClock, tone: "text-red-500" },
+  // Wave #80 — the «تعیین تکلیف» nudge for stale OPEN pauses.
+  PAUSE_STALE: { label: "توقف فرسوده", icon: PauseCircle, tone: "text-destructive" },
   SYSTEM: { label: "سیستم", icon: Sparkles, tone: "text-violet-500" },
 };
 

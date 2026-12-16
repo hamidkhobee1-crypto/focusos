@@ -51,7 +51,8 @@ import {
 } from "@/modules/execution/planner";
 import { sanitizeUntrustedText, hardenSystemPrompt, INJECTION_HARDENING_RULE } from "@/lib/ai/guard";
 import { checkRateLimit } from "@/lib/api/rate-limit";
-import { startFocus, stopFocus, abandonFocus, currentFocus } from "@/modules/execution/focus";
+import { startFocus, stopFocus, currentFocus } from "@/modules/execution/focus";
+import { interruptFocus } from "@/modules/execution/pauses";
 import { ApiError } from "@/lib/api/api-error";
 
 let A: { id: string };
@@ -335,7 +336,11 @@ describe("A9 — زمان تمرکز واقعی است؛ رهاکردن هرگز
     await expect(currentFocus(A.id)).resolves.toBeNull();
     const entries = await db.timeEntry.count({ where: { userId: A.id, taskId: task.id } });
     expect(entries).toBe(1);
-    await expect(abandonFocus(A.id)).rejects.toMatchObject({
+    await expect(interruptFocus(A.id, {
+      category: "PERSONAL",
+      reason: "موضوع شخصی فوری",
+      nextAction: "فردا صبح ادامه بده",
+    })).rejects.toMatchObject({
       status: 409,
       code: "NO_ACTIVE_SESSION",
     } as ApiError);
@@ -346,7 +351,11 @@ describe("A9 — زمان تمرکز واقعی است؛ رهاکردن هرگز
       status: 409,
       code: "NO_ACTIVE_SESSION",
     } as ApiError);
-    await abandonFocus(A.id);
+    await interruptFocus(A.id, {
+      category: "PERSONAL",
+      reason: "موضوع شخصی فوری",
+      nextAction: "فردا صبح ادامه بده",
+    });
   });
 });
 

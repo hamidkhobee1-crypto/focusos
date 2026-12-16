@@ -55,6 +55,11 @@ vi.mock("@/lib/db", () => {
       track("task.aggregate", { _sum: { estimatedMinutes: 60, actualMinutes: 30 } }),
   };
 
+  const pauseRecordTable = {
+    count: () => track("pauseRecord.count", 0),
+    findMany: () => track("pauseRecord.findMany", []),
+  };
+
   const db = {
     userSettings: {
       findUnique: () => track("userSettings.findUnique", { timezone: "Asia/Tehran" }),
@@ -91,6 +96,9 @@ vi.mock("@/lib/db", () => {
         ]),
     },
     financialTransaction: { findMany: () => track("financialTransaction.findMany", []) },
+    // Wave #80 — the Recovery block reads (honest zeros on the fake).
+    pauseRecord: pauseRecordTable,
+    focusSession: { count: () => track("focusSession.count", 0) },
   };
   return { db };
 });

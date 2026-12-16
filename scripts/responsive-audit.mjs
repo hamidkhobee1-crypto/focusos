@@ -46,6 +46,7 @@ const ROUTES = [
   "/tasks",
   "/planner",
   "/focus",
+  "/pauses",
   "/agent",
   "/opportunities",
   "/finance",

@@ -25,6 +25,7 @@ export interface NotificationDto {
     | "OPPORTUNITY_SAVED"
     | "TASK_DUE_SOON"
     | "TASK_OVERDUE"
+    | "PAUSE_STALE"
     | "SYSTEM";
   title: string;
   body: string;
@@ -650,6 +651,18 @@ export interface Report {
   decisionMemory?: {
     openCount: number;
     latestEvaluated: ReportDecisionMemoryItem[];
+  };
+  /** Wave #80 — دفتر توقف‌ها: the Recovery engine's honest indicator block.
+   * Ratios/averages without a real denominator arrive as null (never a
+   * fabricated percentage). */
+  recovery?: {
+    openPauses: number;
+    weekInterruptions: number;
+    weekCompletedSessions: number;
+    interruptionRate: number | null;
+    avgRecoveryHours: number | null;
+    recoverySampleSize: number;
+    planAccuracyRatio: number | null;
   };
   warnings: string[];
 }

@@ -206,24 +206,6 @@ export async function focusOverview(userId: string): Promise<{
   };
 }
 
-export async function abandonFocus(userId: string) {
-  const session = await db.focusSession.findFirst({
-    where: { userId, status: "ACTIVE" },
-  });
-  if (!session) throw new ApiError(409, "NO_ACTIVE_SESSION", "جلسه‌ی تمرکز فعالی وجود ندارد.");
-  await db.focusSession.update({
-    where: { id: session.id },
-    data: { status: "ABANDONED", endedAt: new Date() },
-  });
-  await writeAudit({
-    userId,
-    action: "focus.abandoned",
-    entity: "FocusSession",
-    entityId: session.id,
-  });
-  return { id: session.id };
-}
-
 /**
  * Decision #40 — paginated focus history. The «جلسات اخیر» strip stays
  * limited to the last 8 for the overview; this adds a real history the user

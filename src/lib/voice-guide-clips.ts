@@ -23,6 +23,7 @@ export const VOICE_GUIDE_CLIPS = [
   "planner",
   "planner-form",
   "focus",
+  "pauses",
   "agent",
   "reports",
   "weekly-review",

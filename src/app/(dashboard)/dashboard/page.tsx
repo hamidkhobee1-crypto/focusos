@@ -14,6 +14,7 @@ import {
   Lightbulb,
   ListChecks,
   Loader2,
+  PauseCircle,
   Radar,
   RefreshCw,
   Rocket,
@@ -853,6 +854,46 @@ export default function DashboardPage() {
             )}
           </CardContent>
         </Card>
+
+        {/* Wave #80 — دفتر توقف‌ها: the Recovery engine's own dashboard line.
+            Every number is real; a rate with no denominator stays hidden
+            (never a fabricated percentage). The block is additive — a server
+            without it renders nothing here. */}
+        {report.recovery ? (
+        <Card>
+          <CardHeader className="pb-3">
+            <CardTitle className="text-base">دفتر توقف‌ها</CardTitle>
+          </CardHeader>
+          <CardContent className="space-y-3">
+            <div className="grid grid-cols-2 gap-3">
+              <StatCard label="توقف‌های باز" value={formatFa(report.recovery.openPauses)} icon={PauseCircle} />
+              <StatCard
+                label="وقفه‌های این هفته"
+                value={formatFa(report.recovery.weekInterruptions)}
+                tone={report.recovery.openPauses > 0 ? "accent" : undefined}
+              />
+            </div>
+            {report.recovery.interruptionRate !== null ? (
+              <p className="text-xs text-muted-foreground">
+                نسبت وقفه به جلسهٔ تکمیل‌شدهٔ این هفته: {formatFa(report.recovery.interruptionRate)} —
+                {report.recovery.avgRecoveryHours !== null
+                  ? ` میانگین زمان بازگشت: ${formatFa(report.recovery.avgRecoveryHours)} ساعت`
+                  : " میانگین بازگشت هنوز ثبت نشده"}
+              </p>
+            ) : (
+              <p className="text-xs text-muted-foreground">
+                هنوز جلسهٔ تکمیل‌شده‌ای این هفته ثبت نشده — نسبت وقفه فقط وقتی معنا دارد که مخرجش واقعی باشد.
+              </p>
+            )}
+            <Button asChild variant="outline" className="h-11 w-full">
+              <Link href="/pauses">
+                <PauseCircle className="size-4" aria-hidden="true" />
+                دفتر توقف‌ها
+              </Link>
+            </Button>
+          </CardContent>
+        </Card>
+        ) : null}
 
         {/* Ideas summary */}
         <Card>

@@ -37,6 +37,8 @@ export interface ReminderSweepLastView {
   candidates: number | null;
   synced: number | null;
   remindersCreated: number | null;
+  /** Wave #80 — fresh stale-pause nudges of that sweep, additive & honest. */
+  pauseRemindersCreated: number | null;
   quietHoursSkipped: number | null;
   truncated: boolean | null;
   /** The requesting user's OWN failure entries, verbatim error text. */
@@ -55,6 +57,7 @@ const EMPTY_VIEW: ReminderSweepLastView = {
   candidates: null,
   synced: null,
   remindersCreated: null,
+  pauseRemindersCreated: null,
   quietHoursSkipped: null,
   truncated: null,
   myFailures: [],
@@ -128,6 +131,7 @@ export function shapeLastSweep(
     candidates: numOrNull(meta.candidates),
     synced: numOrNull(meta.synced),
     remindersCreated: numOrNull(meta.remindersCreated),
+    pauseRemindersCreated: numOrNull(meta.pauseRemindersCreated),
     quietHoursSkipped: numOrNull(meta.quietHoursSkipped),
     truncated: typeof meta.truncated === "boolean" ? meta.truncated : null,
     myFailures,

@@ -415,6 +415,14 @@ export const taskUpdateSchema = z.object({
   acceptanceCriteria: z.string().max(2000).optional(),
   notes: z.string().max(5000).optional(),
   status: taskStatus.optional(),
+  // Wave #80 — the pause ledger fields. REQUIRED (server-side) when the
+  // patch moves a task INTO BLOCKED: a pause without a reason is never
+  // recorded, and hiding the UI button would not be enforcement.
+  pauseCategory: z
+    .enum(["PERSONAL", "TECHNICAL", "RESOURCE_MISSING", "NEW_PRIORITY", "ENERGY", "OTHER"])
+    .optional(),
+  pauseReason: z.string().trim().min(1).max(2000).optional(),
+  pauseNextAction: z.string().trim().min(1).max(2000).optional(),
 });
 
 export const taskCompleteSchema = z.object({

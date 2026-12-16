@@ -13,6 +13,7 @@ import {
   LayoutDashboard,
   Lightbulb,
   ListChecks,
+  PauseCircle,
   Radar,
   Settings,
   ShieldAlert,
@@ -52,6 +53,10 @@ export const NAV_GROUPS = [
       { href: "/tasks", label: "وظایف", icon: ListChecks },
       { href: "/planner", label: "برنامه روزانه", icon: CalendarDays },
       { href: "/focus", label: "تمرکز", icon: Timer },
+      // Wave #80 — «دفتر توقف‌ها»: the Recovery engine's own surface. A
+      // pause is never silent and never forgotten — the ledger is where
+      // every stop's reason, category and resume path lives.
+      { href: "/pauses", label: "دفتر توقف‌ها", icon: PauseCircle },
       { href: "/agent", label: "ایجنت هوشمند", icon: Bot },
     ],
   },

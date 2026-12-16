@@ -19,6 +19,7 @@ export const NOTIFICATION_TYPES = [
   "OPPORTUNITY_SAVED",
   "TASK_DUE_SOON",
   "TASK_OVERDUE",
+  "PAUSE_STALE",
   "SYSTEM",
 ] as const;
 export type NotificationType = (typeof NOTIFICATION_TYPES)[number];
@@ -30,6 +31,7 @@ export const NOTIFICATION_TYPE_LABELS: Record<NotificationType, string> = {
   OPPORTUNITY_SAVED: "فرصت درآمدی",
   TASK_DUE_SOON: "ددلاین نزدیک",
   TASK_OVERDUE: "وظیفه عقب‌افتاده",
+  PAUSE_STALE: "توقف فرسوده",
   SYSTEM: "سیستم",
 };
 
@@ -105,6 +107,25 @@ export function taskOverdueNotification(taskTitle: string, dueDate: Date): Notif
     title: "وظیفه از موعد گذشته است",
     body: `«${taskTitle}» از موعدش (${new Intl.DateTimeFormat("fa-IR", { dateStyle: "medium" }).format(dueDate)}) گذشته و هنوز باز است؛ برنامهٔ امروز را با آن هم‌تراز کن یا موعد را صادقانه جابه‌جا کن.`,
     linkUrl: "/tasks",
+  };
+}
+
+/**
+ * Wave #80 — a stale OPEN pause (past PAUSE_STALE_HOURS) asks the user to
+ * decide its fate. One nudge per pause record (relatedId dedupe); the copy
+ * carries the user's OWN recorded reason back to them — the ledger's whole
+ * point: a pause is never silent and never forgotten.
+ */
+export function pauseStaleNotification(
+  taskTitle: string,
+  reason: string,
+  pausedHours: number
+): NotifyCopy {
+  return {
+    type: "PAUSE_STALE",
+    title: "توقف فرسوده — تعیین تکلیف",
+    body: `«${taskTitle}» حدود ${pausedHours} ساعت متوقف مانده است (دلیل ثبت‌شده: ${reason}). سراغش برو: از سر بگیر، زمان‌بندی کن یا صادقانه لغوش کن — در دفتر توقف‌ها.`,
+    linkUrl: "/pauses",
   };
 }
 

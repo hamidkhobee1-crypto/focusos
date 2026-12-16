@@ -18,6 +18,7 @@ import {
   notifyUser,
   taskDueSoonNotification,
   taskOverdueNotification,
+  pauseStaleNotification,
 } from "@/lib/notifications";
 
 /** Tasks due within this horizon notify once (decision #43: 48 hours). */
@@ -26,6 +27,16 @@ export const REMINDER_WINDOW_HOURS = 48;
 export const MAX_REMINDERS_PER_SYNC = 5;
 /** Candidate scan bound per query (tasks). */
 const SCAN_TAKE = 10;
+
+/**
+ * Wave #80 — an OPEN pause older than this asks the user to decide its fate
+ * (the review's «اگر وظیفه‌ای مدت زیادی متوقف مانده، سیستم باید آن را به
+ * کاربر یادآوری کند و از او تعیین تکلیف بخواهد»). One nudge per pause
+ * record, never a daily drumbeat — the record's own resolution clears it.
+ */
+export const PAUSE_STALE_HOURS = 72;
+/** Hard cap on fresh stale-pause rows per sync (added to the deadline cap). */
+export const MAX_PAUSE_REMINDERS_PER_SYNC = 3;
 
 const OPEN_STATUSES = ["TODO", "IN_PROGRESS", "BLOCKED", "REVIEW"] as const;
 
@@ -98,6 +109,55 @@ export async function syncDeadlineReminders(
     return { created };
   } catch (error) {
     console.error("[reminders] deadline reminder sync failed (best-effort):", error);
+    return { created: 0 };
+  }
+}
+
+/**
+ * Wave #80 — stale-pause reminders, same DNA as the deadline sync:
+ * best-effort (never throws), idempotent (dedupe on userId+type+relatedId
+ * = the pause record id), bounded (scan + per-sync caps), honest (only OPEN
+ * records past the threshold; the copy carries the user's own recorded
+ * reason). Resolving the record silences the nudge — a resolved record is
+ * never nagged, a re-created pause is a new record and a new nudge.
+ */
+export async function syncStalePauseReminders(
+  userId: string,
+  now: number = Date.now()
+): Promise<{ created: number }> {
+  try {
+    const staleCutoff = new Date(now - PAUSE_STALE_HOURS * 3_600_000);
+    const staleRecords = await db.pauseRecord.findMany({
+      where: { userId, resolvedAt: null, pausedAt: { lt: staleCutoff } },
+      orderBy: { pausedAt: "asc" },
+      take: SCAN_TAKE,
+      select: {
+        id: true,
+        reason: true,
+        pausedAt: true,
+        task: { select: { title: true } },
+      },
+    });
+
+    let created = 0;
+    for (const record of staleRecords) {
+      if (created >= MAX_PAUSE_REMINDERS_PER_SYNC) break;
+      if (await alreadyNotified(userId, "PAUSE_STALE", record.id)) continue;
+      const pausedHours = Math.max(
+        1,
+        Math.floor((now - record.pausedAt.getTime()) / 3_600_000)
+      );
+      await notifyUser(
+        userId,
+        // relatedId = the pause record id — the dedupe key. Without it the
+        // nudge would fire every heartbeat (the integration test pinned this).
+        { ...pauseStaleNotification(record.task.title, record.reason.slice(0, 80), pausedHours), relatedId: record.id }
+      );
+      created += 1;
+    }
+    return { created };
+  } catch (error) {
+    console.error("[reminders] stale-pause reminder sync failed (best-effort):", error);
     return { created: 0 };
   }
 }

@@ -53,6 +53,11 @@ export async function buildReport(userId: string, tzOverride?: string) {
     openDecisions,
     evaluatedDecisions,
     txs,
+    openPauseCount,
+    weekPauseCount,
+    weekDoneSessions,
+    resolvedRecoveryRows,
+    planAccuracyAgg,
   ] = await Promise.all([
     db.project.findFirst({
       where: { userId, role: "MAIN", status: { in: ["ACTIVE", "BLOCKED"] } },
@@ -110,6 +115,32 @@ export async function buildReport(userId: string, tzOverride?: string) {
     db.financialTransaction.findMany({
       where: { userId },
       select: { type: true, status: true, kind: true, amount: true },
+    }),
+    // Wave #80 — the Recovery block (دفتر توقف‌ها): every number below is
+    // REAL arithmetic over the user's own ledger rows; a ratio/average with
+    // no denominator stays null (never a fabricated percentage). Recovery
+    // duration needs per-row math in JS (Prisma cannot sum DateTimes), so
+    // the read is the latest 100 resolved records of the 90-day window —
+    // a stated bound, never an invented total.
+    db.pauseRecord.count({ where: { userId, resolvedAt: null } }),
+    db.pauseRecord.count({
+      where: { userId, pausedAt: { gte: weekStartDate } },
+    }),
+    db.focusSession.count({
+      where: { userId, status: "COMPLETED", startedAt: { gte: weekStartDate } },
+    }),
+    db.pauseRecord.findMany({
+      where: {
+        userId,
+        resolvedAt: { gte: new Date(now.getTime() - 90 * 86_400_000) },
+      },
+      orderBy: { resolvedAt: "desc" },
+      take: 100,
+      select: { pausedAt: true, resolvedAt: true },
+    }),
+    db.task.aggregate({
+      where: { userId, status: "DONE", actualMinutes: { gt: 0 } },
+      _sum: { estimatedMinutes: true, actualMinutes: true },
     }),
   ]);
 
@@ -194,6 +225,39 @@ export async function buildReport(userId: string, tzOverride?: string) {
     }))
   );
 
+  // Wave #80 — the Recovery block (دفتر توقف‌ها). Honest arithmetic only:
+  // interruptionRate exists only when the denominator (completed focus
+  // sessions this week) is > 0; avgRecoveryHours exists only over the real
+  // resolved records of the bounded 90-day window; planAccuracyRatio is the
+  // REAL minutes ratio (actual/estimated) over completed tasks with actual
+  // time recorded — never a fabricated "success percentage".
+  const recoveryDurations = resolvedRecoveryRows
+    .filter((r) => r.resolvedAt !== null)
+    .map((r) => r.resolvedAt!.getTime() - r.pausedAt.getTime())
+    .filter((d) => Number.isFinite(d) && d > 0);
+  const recovery = {
+    openPauses: openPauseCount,
+    weekInterruptions: weekPauseCount,
+    weekCompletedSessions: weekDoneSessions,
+    interruptionRate:
+      weekDoneSessions > 0
+        ? Math.round((weekPauseCount / weekDoneSessions) * 100) / 100
+        : null,
+    avgRecoveryHours:
+      recoveryDurations.length > 0
+        ? Math.round(
+            (recoveryDurations.reduce((a, b) => a + b, 0) / recoveryDurations.length / 3_600_000) * 10
+          ) / 10
+        : null,
+    recoverySampleSize: recoveryDurations.length,
+    planAccuracyRatio:
+      planAccuracyAgg._sum.estimatedMinutes !== null && (planAccuracyAgg._sum.estimatedMinutes ?? 0) > 0
+        ? Math.round(
+            ((planAccuracyAgg._sum.actualMinutes ?? 0) / (planAccuracyAgg._sum.estimatedMinutes ?? 1)) * 100
+          ) / 100
+        : null,
+  };
+
   const warnings: string[] = [];
   if (!primary) warnings.push("هیچ پروژه‌ی اصلی فعالی ندارید — از صندوق ایده‌ها یکی را انتخاب کنید.");
   if (overdueTasks > 0) warnings.push(`${overdueTasks} وظیفه از موعدش گذشته است.`);
@@ -230,6 +294,8 @@ export async function buildReport(userId: string, tzOverride?: string) {
     },
     ideas: { backlog: ideasCount, archived: archivedIdeas, scored: scoredIdeas },
     decisionMemory,
+    // Wave #80 — دفتر توقف‌ها: the Recovery engine's own indicator block.
+    recovery,
     warnings,
   };
 }

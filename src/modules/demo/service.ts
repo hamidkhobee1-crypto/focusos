@@ -312,7 +312,7 @@ export async function seedDemoWorkspace(userId: string): Promise<DemoSeedCounts>
     { title: `${DEMO_PREFIX}به‌روزرسانی راهنمای صوتی با گویندهٔ فارسی`, status: "DONE", completedAt: ago(1 * DAY_MS), estimatedMinutes: 90, actualMinutes: 80 },
   ];
   for (const t of taskRows) {
-    await db.task.create({
+    const created = await db.task.create({
       data: {
         userId,
         projectId: project.id,
@@ -330,6 +330,23 @@ export async function seedDemoWorkspace(userId: string): Promise<DemoSeedCounts>
         acceptanceCriteria: "",
       },
     });
+    // Wave #80 — even the «نمونه» workspace obeys the ledger law: a BLOCKED
+    // task carries its structured pause record (marked sample data via the
+    // DEMO_PREFIX title it points to).
+    if (t.status === "BLOCKED") {
+      await db.pauseRecord.create({
+        data: {
+          userId,
+          taskId: created.id,
+          projectId: project.id,
+          kind: "TASK_PAUSE",
+          category: "RESOURCE_MISSING",
+          reason: "در انتظار تأیید پنل پرداخت نمونه — دلیل ثبت‌شدهٔ توقف.",
+          nextAction: "بعد از تأیید پنل، توقف را در دفتر توقف‌ها «از سر گرفته شد» کن.",
+          pausedAt: ago(2 * DAY_MS),
+        },
+      });
+    }
   }
 
   /* ── Risks ─────────────────────────────────────────────────────────── */

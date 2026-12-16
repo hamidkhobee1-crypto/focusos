@@ -12,7 +12,8 @@ import {
   startResearch,
 } from "@/modules/projects/gatekeeper";
 import { completeTask } from "@/modules/execution/tasks";
-import { startFocus, stopFocus, abandonFocus } from "@/modules/execution/focus";
+import { startFocus, stopFocus } from "@/modules/execution/focus";
+import { interruptFocus } from "@/modules/execution/pauses";
 import { generatePlan, moveItemToTomorrow } from "@/modules/execution/planner";
 import { exportBackup, restoreBackup } from "@/modules/backups/service";
 import { buildReport } from "@/modules/reports/summary";
@@ -164,7 +165,12 @@ describe("focus sessions", () => {
       data: { userId: userA.id, projectId: proj.id, title: "کار رهاشده", estimatedMinutes: 20 },
     });
     await startFocus(userA.id, task.id, 20);
-    await abandonFocus(userA.id);
+    // Wave #80 — abandonment now carries the MANDATORY structured reason.
+    await interruptFocus(userA.id, {
+      category: "ENERGY",
+      reason: "تمرکز قطع شد — دلیل ثبت‌شده در دفتر توقف‌ها",
+      nextAction: "بعد از استراحت، با همان وظیفه ادامه بده",
+    });
     const entries = await db.timeEntry.count({ where: { taskId: task.id } });
     expect(entries).toBe(0);
     const session = await db.focusSession.findFirstOrThrow({ where: { taskId: task.id } });

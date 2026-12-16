@@ -4,7 +4,21 @@ import { ApiError, jsonOk, withApi } from "@/lib/api/response";
 import { clientIp } from "@/lib/api/origin";
 import { taskUpdateSchema } from "@/lib/validation/schemas";
 import { deleteTask } from "@/modules/execution/tasks";
+import { autoResolveForTask } from "@/modules/execution/pauses";
+import { writeAudit } from "@/lib/audit";
 import { db } from "@/lib/db";
+
+/** Wave #80 — the pause audit fires after the route's transaction commits. */
+async function writePauseAudit(userId: string, pauseRecordId: string, ip?: string): Promise<void> {
+  await writeAudit({
+    userId,
+    action: "pause.created",
+    entity: "PauseRecord",
+    entityId: pauseRecordId,
+    meta: { kind: "TASK_PAUSE" },
+    ip,
+  });
+}
 
 export const GET = withApi<{ id: string }>({ auth: true }, async ({ params, user }) => {
   if (!user) throw new ApiError(401, "UNAUTHORIZED", "برای این عملیات باید وارد سیستم شوید.");
@@ -37,6 +51,22 @@ export const PATCH = withApi<{ id: string }>(
       "تکمیل وظیفه فقط از طریق دکمه‌ی تکمیل با معیار پذیرش انجام می‌شود."
     );
   }
+  // Wave #80 — pause-ledger enforcement (backend, not a hidden button):
+  // moving a task INTO BLOCKED requires the structured pause fields, and the
+  // reason/nextAction live in the ledger — the task state alone is not the
+  // resume point. Leaving BLOCKED resolves the OPEN records (RESUMED for
+  // IN_PROGRESS/REVIEW, RESCHEDULED for TODO). CANCELLED resolves them too.
+  const wasBlocked = task.status === "BLOCKED";
+  const becomesBlocked = body.status === "BLOCKED";
+  if (becomesBlocked && !wasBlocked) {
+    if (!body.pauseCategory || !body.pauseReason || !body.pauseNextAction) {
+      throw new ApiError(
+        400,
+        "PAUSE_FIELDS_REQUIRED",
+        "توقف وظیفه بدون ثبت دلیل، دسته‌بندی و اقدام بعدی انجام نمی‌شود."
+      );
+    }
+  }
   if (body.milestoneId) {
     const milestone = await db.projectMilestone.findFirst({
       where: { id: body.milestoneId, projectId: task.projectId, userId: user.id },
@@ -51,24 +81,54 @@ export const PATCH = withApi<{ id: string }>(
     });
     if (!phase) throw new ApiError(404, "PHASE_NOT_FOUND", "فاز یافت نشد.");
   }
-  const updated = await db.task.update({
-    where: { id },
-    data: {
-      ...(body.title !== undefined ? { title: body.title } : {}),
-      ...(body.description !== undefined ? { description: body.description } : {}),
-      ...(body.priority !== undefined ? { priority: body.priority } : {}),
-      ...(body.estimatedMinutes !== undefined ? { estimatedMinutes: body.estimatedMinutes } : {}),
-      ...(body.startDate !== undefined
-        ? { startDate: body.startDate ? new Date(body.startDate) : null }
-        : {}),
-      ...(body.dueDate !== undefined ? { dueDate: body.dueDate ? new Date(body.dueDate) : null } : {}),
-      ...(body.milestoneId !== undefined ? { milestoneId: body.milestoneId } : {}),
-      ...(body.phaseId !== undefined ? { phaseId: body.phaseId } : {}),
-      ...(body.acceptanceCriteria !== undefined ? { acceptanceCriteria: body.acceptanceCriteria } : {}),
-      ...(body.notes !== undefined ? { notes: body.notes } : {}),
-      ...(body.status !== undefined ? { status: body.status } : {}),
-    },
+  let createdPauseId: string | null = null;
+  const updated = await db.$transaction(async (tx) => {
+    const patched = await tx.task.update({
+      where: { id },
+      data: {
+        ...(body.title !== undefined ? { title: body.title } : {}),
+        ...(body.description !== undefined ? { description: body.description } : {}),
+        ...(body.priority !== undefined ? { priority: body.priority } : {}),
+        ...(body.estimatedMinutes !== undefined ? { estimatedMinutes: body.estimatedMinutes } : {}),
+        ...(body.startDate !== undefined
+          ? { startDate: body.startDate ? new Date(body.startDate) : null }
+          : {}),
+        ...(body.dueDate !== undefined ? { dueDate: body.dueDate ? new Date(body.dueDate) : null } : {}),
+        ...(body.milestoneId !== undefined ? { milestoneId: body.milestoneId } : {}),
+        ...(body.phaseId !== undefined ? { phaseId: body.phaseId } : {}),
+        ...(body.acceptanceCriteria !== undefined ? { acceptanceCriteria: body.acceptanceCriteria } : {}),
+        ...(body.notes !== undefined ? { notes: body.notes } : {}),
+        ...(body.status !== undefined ? { status: body.status } : {}),
+      },
+    });
+    // Same transaction — the ledger row and the task state land atomically.
+    if (becomesBlocked && !wasBlocked) {
+      const created = await tx.pauseRecord.create({
+        data: {
+          userId: user.id,
+          taskId: id,
+          projectId: task.projectId,
+          kind: "TASK_PAUSE",
+          category: body.pauseCategory!,
+          reason: body.pauseReason!,
+          nextAction: body.pauseNextAction!,
+        },
+        select: { id: true },
+      });
+      createdPauseId = created.id;
+    }
+    if (wasBlocked && body.status !== undefined && !becomesBlocked && body.status !== "DONE") {
+      await autoResolveForTask(
+        tx,
+        id,
+        body.status === "CANCELLED" ? "CANCELLED" : "RESUMED"
+      );
+    }
+    return patched;
   });
+  if (becomesBlocked && !wasBlocked && createdPauseId) {
+    await writePauseAudit(user.id, createdPauseId, clientIp(req));
+  }
   return jsonOk({ task: updated });
 });
 

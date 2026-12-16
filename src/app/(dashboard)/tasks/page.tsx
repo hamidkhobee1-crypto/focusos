@@ -10,6 +10,7 @@ import {
   ChevronUp,
   ListChecks,
   Loader2,
+  PauseCircle,
   Pencil,
   Play,
   Plus,
@@ -51,6 +52,8 @@ import { Pager, type PagerInfo } from "@/components/shared/pager";
 import { PriorityBadge } from "@/components/shared/priority-badge";
 import { StatusBadge } from "@/components/shared/status-badge";
 import { ConfirmDialog } from "@/components/shared/confirm-dialog";
+import { PauseDialog } from "@/components/shared/pause-dialog";
+import type { PauseCategory } from "@/lib/pause-constants";
 import { useDebouncedValue } from "@/hooks/use-debounced-value";
 import { api } from "@/components/shared/api-client";
 import { useSettings } from "@/components/shared/settings-context";
@@ -99,6 +102,9 @@ function TasksPageInner() {
   const [completeTask, setCompleteTask] = React.useState<Task | null>(null);
   const [timeLogTask, setTimeLogTask] = React.useState<Task | null>(null);
   const [deleteTarget, setDeleteTarget] = React.useState<Task | null>(null);
+  // Wave #80 — the pause ledger dialog state (BLOCKED always asks WHY).
+  const [pauseTask, setPauseTask] = React.useState<Task | null>(null);
+  const [pauseBusy, setPauseBusy] = React.useState(false);
   const [suggestOpen, setSuggestOpen] = React.useState(false);
   const [suggestProjectId, setSuggestProjectId] = React.useState("");
   const [suggesting, setSuggesting] = React.useState(false);
@@ -178,12 +184,46 @@ function TasksPageInner() {
       setCompleteTask(task);
       return;
     }
+    // Wave #80 — the pause ledger: moving a task INTO BLOCKED never happens
+    // silently. The dialog gathers the mandatory structured reason (backend
+    // re-validates — enforcement lives in the API, not in a hidden button).
+    if (status === "BLOCKED" && task.status !== "BLOCKED") {
+      setPauseTask(task);
+      return;
+    }
     try {
       await api(`/api/tasks/${task.id}`, { method: "PATCH", body: JSON.stringify({ status }) });
       toast.success("وضعیت به‌روزرسانی شد");
       await loadTasks();
     } catch (error) {
       toast.error(error instanceof Error ? error.message : "خطای شبکه — دوباره تلاش کنید");
+    }
+  };
+
+  const pauseSubmit = async (input: {
+    category: PauseCategory;
+    reason: string;
+    nextAction: string;
+  }) => {
+    if (!pauseTask) return;
+    setPauseBusy(true);
+    try {
+      await api(`/api/tasks/${pauseTask.id}`, {
+        method: "PATCH",
+        body: JSON.stringify({
+          status: "BLOCKED",
+          pauseCategory: input.category,
+          pauseReason: input.reason,
+          pauseNextAction: input.nextAction,
+        }),
+      });
+      toast.success("وظیفه متوقف شد — دلیل و راه ادامه در دفتر توقف‌ها ثبت است");
+      setPauseTask(null);
+      await loadTasks();
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "خطای شبکه — دوباره تلاش کنید");
+    } finally {
+      setPauseBusy(false);
     }
   };
 
@@ -383,6 +423,17 @@ function TasksPageInner() {
           شروع تمرکز
         </Link>
       </Button>
+      {!["DONE", "CANCELLED", "BLOCKED"].includes(task.status) ? (
+        <Button
+          variant="outline"
+          size={compact ? "sm" : "default"}
+          className={compact ? "h-8" : "h-11"}
+          onClick={() => setPauseTask(task)}
+        >
+          <PauseCircle className="size-3.5" aria-hidden="true" />
+          توقف
+        </Button>
+      ) : null}
       {!["DONE", "CANCELLED"].includes(task.status) ? (
         <Button variant="secondary" size={compact ? "sm" : "default"} className={compact ? "h-8" : "h-11"} onClick={() => setCompleteTask(task)}>
           <Check className="size-3.5" aria-hidden="true" />
@@ -695,6 +746,16 @@ function TasksPageInner() {
         confirmLabel="حذف"
         destructive
         onConfirm={confirmDelete}
+      />
+
+      <PauseDialog
+        open={pauseTask !== null}
+        onOpenChange={(open) => !open && setPauseTask(null)}
+        title={`توقف وظیفه: ${pauseTask?.title ?? ""}`}
+        description="وظیفه به «مسدود» می‌رود؛ دلیل، دسته‌بندی و اقدام بعدی در دفتر توقف‌ها ثبت می‌شود تا مسیر بازگشت روشن بماند."
+        confirmLabel="ثبت توقف در دفتر"
+        busy={pauseBusy}
+        onSubmit={(input) => void pauseSubmit(input)}
       />
 
       {/* AI task suggestions */}
