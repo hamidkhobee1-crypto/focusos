@@ -150,8 +150,13 @@ for BASE in "${DOMAINS[@]}"; do
   check "[$LABEL] GET /api/adaptive authenticated" "$C20" "200"
   if node -e '
     const v = JSON.parse(require("fs").readFileSync("/tmp/smoke82.summary.json","utf8")).data;
-    const esc = (v.escalatedTasks ?? []).find((t) => t.failedStrategyClusters?.length >= 3);
-    if (v.byOutcome && v.byOutcome.FAILED >= 5 && v.totalAttempts >= 6 && esc) { console.log("SUM_OK", v.totalAttempts, v.byOutcome.FAILED); } else { console.log("SUM_BAD", v.totalAttempts, JSON.stringify(v.byOutcome)); }
+    // After the recorded CONTINUE_NEW_ROUND the derived escalation window is
+    // HONESTLY reset — the summary asserts the real aggregate witnesses
+    // (outcomes, top failure categories, caps, recents); the escalation
+    // itself is already witnessed by the 409 + untouched-task checks above.
+    const okCounts = v.byOutcome && v.byOutcome.FAILED >= 5 && v.byOutcome.UNRESOLVED >= 1 && v.totalAttempts >= 6;
+    const okMeta = Array.isArray(v.topFailureCategories) && v.topFailureCategories.length >= 1 && v.caps && (v.recentAttempts ?? []).length >= 1;
+    if (okCounts && okMeta) { console.log("SUM_OK", v.totalAttempts, v.byOutcome.FAILED, v.byOutcome.UNRESOLVED); } else { console.log("SUM_BAD", v.totalAttempts, JSON.stringify(v.byOutcome)); }
   ' > /tmp/smoke82.sum.txt && grep -q "SUM_OK" /tmp/smoke82.sum.txt; then
     ok "[$LABEL] adaptive summary real counts + decision report ($(cat /tmp/smoke82.sum.txt))"
   else

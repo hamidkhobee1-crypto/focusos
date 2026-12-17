@@ -677,58 +677,59 @@ export async function memoryForTask(userId: string, taskId: string): Promise<Mem
   const similarRows = otherRows.filter((r) => areSimilarTasks(r.task.title, taskRow.title));
   bucket(projectRows, sameProject);
   bucket(similarRows, similarTasks);
-  // The task's OWN closed attempts join the advisory aggregation — the most
-  // relevant experience is the task's own history. Keys are merged across
-  // scopes (counts summed, task titles unioned) and deduped before advice.
-  const sameTaskEntries: StrategyMemoryEntry[] = [];
-  bucket(sameTaskRows, sameTaskEntries);
-  const merged = new Map<string, StrategyMemoryEntry>();
-  for (const entry of [...sameTaskEntries, ...sameProject, ...similarTasks]) {
-    const existing = merged.get(entry.key);
-    if (!existing) {
-      merged.set(entry.key, { ...entry, taskTitles: [...entry.taskTitles] });
-    } else {
-      existing.failed += entry.failed;
-      existing.succeeded += entry.succeeded;
-      existing.partial += entry.partial;
-      existing.unresolved += entry.unresolved;
-      existing.sampleCount += entry.sampleCount;
-      for (const t of entry.taskTitles) {
-        if (existing.taskTitles.length < 3 && !existing.taskTitles.includes(t)) {
-          existing.taskTitles.push(t);
-        }
-      }
-      existing.sampleWeight = existing.sampleCount >= 3 ? "SUFFICIENT" : "LOW_SAMPLE";
-    }
-  }
-  const allEntries = Array.from(merged.values());
-  // Exact keys are the memory address; the ADVICE reads similarity clusters —
-  // a reworded variant of the same failed strategy must not hide behind a
-  // slightly different key. The SAME membership rule as the enforcement
-  // clustering: a candidate entry joins a cluster when similar to ANY member.
-  const advisoryEntries: { titles: string[]; entry: StrategyMemoryEntry }[] = [];
-  for (const entry of allEntries) {
-    const existing = advisoryEntries.find((cluster) =>
-      cluster.titles.some((t) => isSameStrategy(entry.sampleTitle, t))
+  // The ADVICE reads CHRONOLOGICAL similarity clusters over the closed rows
+  // of all three scopes at once (same task + same project + similar tasks) —
+  // the SAME membership rule and the SAME asc direction as the enforcement
+  // clustering, so the advisory counts can never fragment by exact key or by
+  // read order (a reworded variant of a 3× failed strategy aggregates into
+  // one honest avoid entry).
+  const adviceRows = [
+    ...sameTaskRows,
+    ...otherRows.filter(
+      (r) => r.outcome && (r.task.projectId === taskRow.projectId || areSimilarTasks(r.task.title, taskRow.title))
+    ),
+  ]
+    .filter((r) => r.outcome)
+    .sort((a, b) => a.startedAt.getTime() - b.startedAt.getTime());
+  const advisoryClusters: { titles: string[]; entry: StrategyMemoryEntry }[] = [];
+  for (const row of adviceRows) {
+    const existing = advisoryClusters.find((cluster) =>
+      cluster.titles.some((t) => isSameStrategy(row.strategyTitle, t))
     );
+    const taskTitle = row.task.title;
     if (!existing) {
-      advisoryEntries.push({ titles: [entry.sampleTitle], entry: { ...entry, taskTitles: [...entry.taskTitles] } });
+      advisoryClusters.push({
+        titles: [row.strategyTitle],
+        entry: {
+          key: row.strategyKey || strategyKey(row.strategyTitle),
+          sampleTitle: row.strategyTitle,
+          failed: row.outcome === "FAILED" ? 1 : 0,
+          succeeded: row.outcome === "SUCCEEDED" ? 1 : 0,
+          partial: row.outcome === "PARTIAL" ? 1 : 0,
+          unresolved: row.outcome === "UNRESOLVED" ? 1 : 0,
+          sampleCount: 1,
+          sampleWeight: "LOW_SAMPLE",
+          lastOutcome: row.outcome as AttemptOutcome,
+          lastEndedAt: (row.endedAt ?? row.startedAt).toISOString(),
+          taskTitles: [taskTitle],
+        },
+      });
     } else {
-      existing.titles.push(entry.sampleTitle);
-      existing.entry.failed += entry.failed;
-      existing.entry.succeeded += entry.succeeded;
-      existing.entry.partial += entry.partial;
-      existing.entry.unresolved += entry.unresolved;
-      existing.entry.sampleCount += entry.sampleCount;
-      for (const t of entry.taskTitles) {
-        if (existing.entry.taskTitles.length < 3 && !existing.entry.taskTitles.includes(t)) {
-          existing.entry.taskTitles.push(t);
-        }
+      existing.titles.push(row.strategyTitle);
+      existing.entry.failed += row.outcome === "FAILED" ? 1 : 0;
+      existing.entry.succeeded += row.outcome === "SUCCEEDED" ? 1 : 0;
+      existing.entry.partial += row.outcome === "PARTIAL" ? 1 : 0;
+      existing.entry.unresolved += row.outcome === "UNRESOLVED" ? 1 : 0;
+      existing.entry.sampleCount += 1;
+      if (!existing.entry.taskTitles.includes(taskTitle) && existing.entry.taskTitles.length < 3) {
+        existing.entry.taskTitles.push(taskTitle);
       }
+      existing.entry.lastOutcome = row.outcome as AttemptOutcome;
+      existing.entry.lastEndedAt = (row.endedAt ?? row.startedAt).toISOString();
       existing.entry.sampleWeight = existing.entry.sampleCount >= 3 ? "SUFFICIENT" : "LOW_SAMPLE";
     }
   }
-  const advisoryList = advisoryEntries.map((c) => c.entry);
+  const advisoryList = advisoryClusters.map((c) => c.entry);
 
   return {
     taskId,
