@@ -27,6 +27,9 @@ import {
 const bodySchema = z.object({
   kind: z.enum(FORM_SUGGEST_KINDS),
   projectId: z.string().min(1).optional(),
+  // Wave #84 — the create-project dialog passes the REAL selected idea so
+  // the project draft grounds itself in that idea's own framing.
+  ideaId: z.string().min(1).optional(),
   formHint: z.string().max(300).optional(),
 });
 
@@ -35,7 +38,8 @@ async function resolveContext(
   userId: string,
   projectId: string | undefined,
   formHint: string | undefined,
-  kind: FormSuggestKind
+  kind: FormSuggestKind,
+  ideaId?: string
 ): Promise<FormSuggestContext> {
   const project = projectId
     ? await db.project.findFirst({ where: { id: projectId, userId } })
@@ -69,6 +73,20 @@ async function resolveContext(
     if (idea) {
       ctx.ideaTitle = idea.title;
       ctx.ideaProblem = idea.problem || undefined;
+    }
+  }
+
+  // Wave #84 — the project draft's ground truth: the idea the user actually
+  // selected in the create-project dialog (ownership-checked, honest absence).
+  if (kind === "project" && ideaId) {
+    const idea = await db.idea.findFirst({
+      where: { id: ideaId, userId },
+      select: { title: true, problem: true, description: true },
+    });
+    if (idea) {
+      ctx.ideaTitle = idea.title;
+      ctx.ideaProblem = idea.problem || undefined;
+      ctx.ideaDescription = idea.description || undefined;
     }
   }
 
@@ -116,7 +134,7 @@ export const POST = withApi(
     const body = bodySchema.parse(await req.json());
     const kind = body.kind as FormSuggestKind;
 
-    const ctx = await resolveContext(user.id, body.projectId, body.formHint, kind);
+    const ctx = await resolveContext(user.id, body.projectId, body.formHint, kind, body.ideaId);
     const schema = FORM_SUGGEST_SCHEMAS[kind];
 
     const result = await runModelJson(buildFormSuggestMessages(kind, ctx), schema, {

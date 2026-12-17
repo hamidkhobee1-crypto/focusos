@@ -40,6 +40,12 @@ export const FORM_SUGGEST_KINDS = [
   // Wave 78 — «در بخش تمرکز کلید هوشمند پر کردن هم داشته باشد»: the focus
   // session's end-form (result + notes) drafts from the REAL session facts.
   "focus-session",
+  // Wave 84 — «دکمه دریافت هوشمند را در تمام قسمت ها باید اعمال کنید»: the
+  // LAST uncovered creation surface — the «پروژه جدید» dialog itself — joins
+  // the family. The draft (title + description) is grounded in the REAL
+  // selected idea; the role and the idea link stay the user's own choice
+  // (the gatekeeper rule is a deliberate decision, never a suggestion).
+  "project",
 ] as const;
 
 export type FormSuggestKind = (typeof FORM_SUGGEST_KINDS)[number];
@@ -61,6 +67,7 @@ export const FORM_SUGGEST_KIND_LABELS: Record<FormSuggestKind, string> = {
   "complete-reason": "پایان ساخت پروژه",
   "finance-note": "ثبت تراکنش مالی",
   "focus-session": "پایان جلسهٔ تمرکز",
+  project: "پروژهٔ جدید",
 };
 
 /* ------------------------------- contracts ------------------------------- */
@@ -189,6 +196,20 @@ export const focusSessionSuggestSchema = z.object({
   notes: z.string().max(2000).default(""),
 });
 
+/**
+ * پروژهٔ جدید (wave #84) — the create-project dialog's own draft. The schema
+ * structurally cannot carry role/ideaId/exit-conditions: the role (MAIN vs
+ * RESEARCH) and which idea becomes a project are the user's deliberate
+ * choices (the gatekeeper counts MAIN projects), and the exit strategy has
+ * its own dedicated «exit-strategy» smart fill. Title matches
+ * projectCreateSchema's 120-char ceiling; the description stays a short
+ * one-paragraph framing.
+ */
+export const projectSuggestSchema = z.object({
+  title: z.string().min(2).max(120),
+  description: z.string().max(1000).default(""),
+});
+
 export const FORM_SUGGEST_SCHEMAS: Record<FormSuggestKind, z.ZodType> = {
   task: taskSuggestSchema,
   risk: riskSuggestSchema,
@@ -206,6 +227,7 @@ export const FORM_SUGGEST_SCHEMAS: Record<FormSuggestKind, z.ZodType> = {
   "complete-reason": completeReasonSuggestSchema,
   "finance-note": financeNoteSuggestSchema,
   "focus-session": focusSessionSuggestSchema,
+  project: projectSuggestSchema,
 };
 
 /* ------------------------------ input context ----------------------------- */
@@ -232,6 +254,8 @@ export interface FormSuggestContext {
     plannedMinutes: number;
     elapsedMinutes: number;
   };
+  /** Project draft (wave #84): the REAL selected idea's own framing. */
+  ideaDescription?: string;
 }
 
 /** The JSON keys the model must fill per kind — echoed in the prompt. */
@@ -252,6 +276,7 @@ const KIND_CONTRACT: Record<FormSuggestKind, string> = {
   "complete-reason": '{"reason":"دلیل پایان ساخت بر پایهٔ وضعیت واقعی — قابل ویرایش"}',
   "finance-note": '{"type":"INCOME|EXPENSE","kind":"ACTUAL|ESTIMATED|POTENTIAL","category":"...","description":"..."}',
   "focus-session": '{"result":"چه کاری و چقدر — بدون ادعای نتیجهٔ رخ‌نداده","notes":"نکات واقعی حین کار"}',
+  project: '{"title":"عنوان کوتاه پروژه","description":"توضیح یک‌بندی: چه ساخته می‌شود و برای چه کسی"}',
 };
 
 const KIND_GUIDE: Record<FormSuggestKind, string> = {
@@ -271,6 +296,7 @@ const KIND_GUIDE: Record<FormSuggestKind, string> = {
   "complete-reason": "یک پیش‌نویس دلیل پایان ساخت بر پایهٔ فقط داده‌های واقعی زیر پیشنهاد بده (وضعیت پروژه، تعداد وظایف انجام‌شده و باز)؛ هیچ ادعایی دربارهٔ آمادگی بازار یا فروش نساز و چیزهایی که در داده نیست را ذکر نکن.",
   "finance-note": "فقط دسته‌بندی و wording تراکنش را پیشنهاد بده: نوع (درآمد/هزینه)، نوع رقم (واقعی/برآوردی/بالقوه)، دسته و شرح کوتاه بر پایهٔ پروژهٔ زیر. هرگز هیچ مبلغ یا تاریخی پیشنهاد نکن — مبلغ و تاریخ فقط با کاربر است.",
   "focus-session": "یک پیش‌نویس صادقانه برای پایان جلسهٔ تمرکز زیر بنویس: فقط بگو روی کدام وظیفه و چقدر زمان واقعی گذاشته شده؛ هیچ نتیجه، موفقیت یا مانعی که در داده نیست را ادعا نکن — نتیجهٔ واقعی را خود کاربر می‌نویسد؛ یادداشت‌ها هم فقط از داده‌های واقعی بیاید.",
+  project: "بر پایهٔ ایدهٔ واقعی زیر، عنوان کوتاه (حداکثر ۱۲۰ نویسه) و یک توضیح یک‌بندی برای ساخت پروژه پیشنهاد بده؛ عنوان فقط کپی عنوان ایده نباشد — وجه اجرایی/محصولی ایده را برجسته کن. نقش پروژه (اصلی/تحقیقاتی)، انتخاب ایده و استراتژی خروج با خود کاربر می‌مانند و در خروجی تو نمی‌آیند.",
 };
 
 function sanitizeCtx(value: string | undefined, maxLen: number): string {
@@ -304,6 +330,7 @@ ${KIND_CONTRACT[kind]}
     ctx.projectDescription ? `توصیف پروژه: ${sanitizeCtx(ctx.projectDescription, 800)}` : "",
     ctx.ideaTitle ? `ایدهٔ مرتبط: ${sanitizeCtx(ctx.ideaTitle, 200)}` : "",
     ctx.ideaProblem ? `مسئلهٔ ایده: ${sanitizeCtx(ctx.ideaProblem, 500)}` : "",
+    ctx.ideaDescription ? `توصیف ایده: ${sanitizeCtx(ctx.ideaDescription, 800)}` : "",
     ctx.weekStats
       ? `اعداد واقعی هفته: ${ctx.weekStats.doneTasks} وظیفه انجام‌شده، ${ctx.weekStats.focusMinutes} دقیقه تمرکز ثبت‌شده`
       : "",

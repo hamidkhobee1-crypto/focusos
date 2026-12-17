@@ -854,6 +854,8 @@ export interface WeeklyLearningReport {
   weekEnd: string;
   attemptsThisWeek: {
     total: number;
+    /** Wave #84 — factual auto records of real IN_PROGRESS starts (subset of total). */
+    autoOpened: number;
     byOutcome: Record<"SUCCEEDED" | "PARTIAL" | "UNRESOLVED" | "FAILED", number>;
     topFailureCategories: { category: string; count: number }[];
     spentMinutes: number;

@@ -256,7 +256,32 @@ export default function ProjectsPage() {
           </DialogHeader>
           <form onSubmit={create} className="space-y-4">
             <div className="space-y-2">
-              <Label htmlFor="project-title">عنوان</Label>
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <Label htmlFor="project-title">عنوان</Label>
+                {/* Wave #84 — «دکمه دریافت هوشمند را در تمام قسمت ها باید
+                    اعمال کنید»: the create-project form joins the smart-fill
+                    family; the draft grounds itself in the REAL selected
+                    idea, and the role/idea/exit-strategy stay the user's
+                    own deliberate choices. */}
+                <SmartFillButton
+                  kind="project"
+                  ideaId={form.ideaId || undefined}
+                  formHint={form.title}
+                  onApply={(fields) =>
+                    setForm((prev) => ({
+                      ...prev,
+                      title:
+                        typeof fields.title === "string" && fields.title
+                          ? fields.title
+                          : prev.title,
+                      description:
+                        typeof fields.description === "string" && fields.description
+                          ? fields.description
+                          : prev.description,
+                    }))
+                  }
+                />
+              </div>
               <Input
                 id="project-title"
                 value={form.title}

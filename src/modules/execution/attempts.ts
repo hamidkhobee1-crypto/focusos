@@ -258,6 +258,8 @@ export interface AttemptDto {
   corrections: string;
   replacesAttemptId: string | null;
   reuseJustification: string | null;
+  /** Wave #84 — true for the factual auto record of a REAL task start. */
+  autoOpened: boolean;
 }
 
 type AttemptRow = {
@@ -284,6 +286,7 @@ type AttemptRow = {
   corrections: string;
   replacesAttemptId: string | null;
   reuseJustification: string | null;
+  autoOpened: boolean;
   task: { title: string };
 };
 
@@ -313,6 +316,7 @@ function toDto(row: AttemptRow): AttemptDto {
     corrections: row.corrections,
     replacesAttemptId: row.replacesAttemptId,
     reuseJustification: row.reuseJustification,
+    autoOpened: row.autoOpened,
   };
 }
 
@@ -357,11 +361,33 @@ export async function startAttempt(
     }
     const guard = await deriveTaskGuard(tx, userId, taskId);
     if (guard.openAttemptId) {
-      throw new ApiError(
-        409,
-        "OPEN_ATTEMPT_EXISTS",
-        "یک تلاش باز برای این وظیفه وجود دارد؛ اول نتیجهٔ آن را ثبت کنید."
-      );
+      // Wave #84 — «انباشت دادهٔ حقیقی»: an AUTO record (the factual ledger
+      // row a real IN_PROGRESS start wrote) never blocks a deliberate
+      // strategy choice. It is superseded HONESTLY — closed UNRESOLVED with
+      // the note below (UNRESOLVED never counts as failure, so the caps and
+      // the memory advice stay exactly as wave-#82/#83 pinned them). A
+      // deliberate open attempt keeps the existing 409.
+      const openRow = await tx.strategyAttempt.findFirst({
+        where: { id: guard.openAttemptId, userId, taskId },
+        select: { id: true, autoOpened: true },
+      });
+      if (openRow?.autoOpened) {
+        await tx.strategyAttempt.update({
+          where: { id: openRow.id },
+          data: {
+            endedAt: new Date(),
+            outcome: "UNRESOLVED",
+            resultNote:
+              "ثبت خودکار شروع واقعی — با آغاز یک راهبرد آگاهانه بسته شد؛ نتیجهٔ آن جداگانه در تلاش جدید اندازه‌گیری می‌شود.",
+          },
+        });
+      } else {
+        throw new ApiError(
+          409,
+          "OPEN_ATTEMPT_EXISTS",
+          "یک تلاش باز برای این وظیفه وجود دارد؛ اول نتیجهٔ آن را ثبت کنید."
+        );
+      }
     }
     if (guard.escalateReached) {
       throw new ApiError(
@@ -584,6 +610,51 @@ export async function autoCloseForTask(tx: Tx, taskId: string): Promise<number> 
     });
   }
   return open.length;
+}
+
+/**
+ * Wave #84 — «استفادهٔ واقعی از «اجرا و یادگیری» برای انباشت دادهٔ حقیقی».
+ * Called INSIDE the real task PATCH transaction when the task genuinely
+ * moves INTO IN_PROGRESS: the execution now records ITSELF — one factual
+ * ledger row per real start, so the strategy memory and the weekly learning
+ * accumulate REAL work history without manual bookkeeping. Honesty guards:
+ *  - one-OPEN invariant is kept (an existing open attempt is never duplicated);
+ *  - the row is explicitly `autoOpened` — a factual record of real work,
+ *    never a strategy CHOICE: no cap enforcement runs here (the caps govern
+ *    deliberate starts, and recording reality is always allowed — the same
+ *    rule closeAttempt lives by);
+ *  - the fields say exactly what happened («ثبت خودکار شروع واقعی») — no
+ *    invented hypothesis, no measured outcome (it stays OPEN until the real
+ *    flow closes it via autoCloseForTask / a deliberate supersede);
+ *  - task titles shorter than the manual-start floor are skipped honestly.
+ * Returns true when a row was created.
+ */
+export async function ensureAutoOpenedAttempt(
+  tx: Tx,
+  userId: string,
+  task: { id: string; projectId: string; title: string }
+): Promise<boolean> {
+  const open = await tx.strategyAttempt.findFirst({
+    where: { taskId: task.id, userId, outcome: null },
+    select: { id: true },
+  });
+  if (open) return false;
+  const title = clean(task.title, 200);
+  if (title.length < 3) return false;
+  await tx.strategyAttempt.create({
+    data: {
+      userId,
+      taskId: task.id,
+      projectId: task.projectId,
+      strategyTitle: title,
+      strategyKey: strategyKey(title),
+      hypothesis: "اجرای مستقیم طبق تعریف وظیفه — ثبت خودکار شروع واقعی",
+      approach: "اجرای مستقیم وظیفه (ثبت خودکار از جریان واقعی وظیفه، بدون انتخاب راهبرد آگاهانه)",
+      toolsUsed: "",
+      autoOpened: true,
+    },
+  });
+  return true;
 }
 
 export interface StrategyMemoryEntry {
@@ -1119,6 +1190,9 @@ export interface WeeklyLearningReport {
   /** Real ledger counts for the week window ([weekStart, weekEnd) in the user's tz). */
   attemptsThisWeek: {
     total: number;
+    /** Wave #84 — how many of the week's attempts were the factual auto
+     *  records of real IN_PROGRESS starts (a subset of total, honest 0). */
+    autoOpened: number;
     byOutcome: Record<AttemptOutcome, number>;
     topFailureCategories: { category: FailureCategory; count: number }[];
     spentMinutes: number;
@@ -1267,6 +1341,7 @@ export async function weeklyLearning(
     weekEnd: addDaysIso(weekStart, 7),
     attemptsThisWeek: {
       total: attemptRows.length,
+      autoOpened: attemptRows.filter((r) => r.autoOpened).length,
       byOutcome,
       topFailureCategories: Array.from(failureCategories.entries())
         .sort((a, b) => b[1] - a[1])

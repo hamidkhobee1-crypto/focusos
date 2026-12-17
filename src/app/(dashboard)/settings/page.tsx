@@ -28,6 +28,7 @@ import {
   Timer,
   Trash2,
   TriangleAlert,
+  Undo2,
   UserRound,
   Volume2,
   Wallet,
@@ -73,6 +74,7 @@ import { useSettings } from "@/components/shared/settings-context";
 import { ConfirmDialog } from "@/components/shared/confirm-dialog";
 import { AgentSettingsCard } from "@/components/shared/agent-settings-card";
 import { PushSettingsCard } from "@/components/shared/push-settings-card";
+import { AiStatusPanel } from "@/components/shared/ai-status-panel";
 import { currencyLabel, formatDateFa, formatFa } from "@/components/shared/format";
 import { cn } from "@/lib/utils";
 import { Switch } from "@/components/ui/switch";
@@ -189,6 +191,7 @@ const AUDIT_ACTION_LABELS: Record<string, string> = {
   "backup.exported": "دریافت پشتیبان",
   "backup.restored": "بازیابی پشتیبان",
   "settings.updated": "به‌روزرسانی تنظیمات",
+  "settings.factory_reset": "بازگشت به تنظیمات کارخانه",
   "profile.saved": "ذخیرهٔ پروفایل",
 };
 
@@ -346,6 +349,10 @@ export default function SettingsPage() {
   const [backupsLoading, setBackupsLoading] = React.useState(true);
   // Decision #43 — sample workspace (seed/clear); null = idle.
   const [demoBusy, setDemoBusy] = React.useState<"seed" | "clear" | null>(null);
+  // Wave #84 — «برگرداندن به تنظیمات کارخانه»: two-step confirm, then the
+  // server-side factory reset + device-local voice prefs back to defaults.
+  const [factoryResetOpen, setFactoryResetOpen] = React.useState(false);
+  const [factoryResetBusy, setFactoryResetBusy] = React.useState(false);
   // Honest-error contract (decision #37): a failed fetch must NEVER render as
   // «no backups yet» — that would fabricate a false fact about real data.
   const [backupsError, setBackupsError] = React.useState(false);
@@ -900,6 +907,36 @@ export default function SettingsPage() {
       toast.error(error instanceof Error ? error.message : "خطای شبکه — دوباره تلاش کنید");
     } finally {
       setDemoBusy(null);
+    }
+  };
+
+  // Wave #84 — factory reset. Server preferences return to the schema
+  // defaults through /api/settings/factory-reset; the device-local voice
+  // prefs go back to their defaults through the SAME setters the cards use
+  // (the external stores broadcast, so every card follows instantly). The
+  // kill fuse stays untouched — going back to factory must never silently
+  // re-arm the agent. The settings-context refresh re-seeds every card's
+  // local state from the fresh factory row (the [settings] effect), and the
+  // audit trail reloads so the factory_reset event is visible immediately.
+  const factoryReset = async () => {
+    if (factoryResetBusy) return;
+    setFactoryResetBusy(true);
+    try {
+      const res = await api<{ message: string }>("/api/settings/factory-reset", { method: "POST" });
+      setVoiceSpeaker("dilara");
+      setVoiceSpeed("1");
+      setVoiceCaption("desktop");
+      writeVoiceFeedbackPref(window.localStorage, true);
+      setVoiceFeedbackEnabled(true);
+      setVoiceFeedback(true);
+      haltSharedGuide();
+      await refresh();
+      await loadAudit(1, auditFilter);
+      toast.success(res.message ?? "تنظیمات به پیش‌فرض کارخانه بازگشت");
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "خطای شبکه — دوباره تلاش کنید");
+    } finally {
+      setFactoryResetBusy(false);
     }
   };
 
@@ -1623,6 +1660,12 @@ export default function SettingsPage() {
           REAL test send, per-device delivery bookkeeping. */}
       <PushSettingsCard />
 
+      {/* Wave #84 — «وضعیت هوش مصنوعی را در بخش تنظیمات ادغام کن»: the
+          former standalone /ai-status page is now this self-contained card
+          (same honest payload from /api/ai/status, same ai-status voice
+          clip) — one home for AI transparency, right after the agent card. */}
+      <AiStatusPanel />
+
       {/* Currency */}
       <Card>
         <CardHeader className="pb-3">
@@ -1982,6 +2025,49 @@ export default function SettingsPage() {
         description="بارگذاری پشتیبان فقط رکوردهای گم‌شده را اضافه می‌کند؛ بازنویسی نمی‌کند."
         confirmLabel="بارگذاری پشتیبان"
         onConfirm={restore}
+      />
+
+      {/* Wave #84 — «برگرداندن به تنظیمات کارخانه»: the honest danger-zone
+          card. The dialog names EXACTLY what resets and what survives — no
+          surprise data loss is possible (the endpoint carries no delete). */}
+      <Card className="border-destructive/40">
+        <CardHeader className="pb-3">
+          <CardTitle className="flex items-center gap-2 text-base">
+            <Undo2 className="size-4 text-destructive" aria-hidden="true" />
+            بازگشت به تنظیمات کارخانه
+          </CardTitle>
+          <CardDescription>
+            همهٔ تنظیمات به پیش‌فرض اولیه برمی‌گردد: ظاهر، منطقهٔ زمانی، ظرفیت روزانه، ارز، تنظیمات تمرکز،
+            حالت ایجنت (خاموش)، سقف‌های پایداری و یادگیری و پروفایل عملیاتی شخصی. تنظیمات صوتی همین دستگاه
+            (گوینده، سرعت، زیرنویس، پاسخ صوتی) هم به پیش‌فرض برمی‌گردد. ایده‌ها، پروژه‌ها، وظایف، تلاش‌های
+            «اجرا و یادگیری»، مالی و کل حساب شما دست‌نخورده می‌مانند — این عملیات هیچ داده‌ای حذف نمی‌کند و
+            کلید قطع اضطراری ایجنت در صورت فعال‌بودن حفظ می‌شود.
+          </CardDescription>
+        </CardHeader>
+        <CardContent className="flex flex-wrap gap-2">
+          <Button
+            variant="outline"
+            onClick={() => setFactoryResetOpen(true)}
+            disabled={factoryResetBusy}
+            className="h-11 border-destructive/40 text-destructive hover:bg-destructive/10 hover:text-destructive"
+          >
+            {factoryResetBusy ? (
+              <Loader2 className="size-4 animate-spin" aria-hidden="true" />
+            ) : (
+              <TriangleAlert className="size-4" aria-hidden="true" />
+            )}
+            بازگشت به تنظیمات کارخانه
+          </Button>
+        </CardContent>
+      </Card>
+
+      <ConfirmDialog
+        open={factoryResetOpen}
+        onOpenChange={setFactoryResetOpen}
+        title="بازگشت به تنظیمات کارخانه"
+        description="تمام تنظیمات به پیش‌فرض کارخانه بازمی‌گردد و این عمل در دفتر رخدادها ثبت می‌شود. هیچ دادهٔ کاری حذف نمی‌شود؛ برگرداندن هر تنظیم به سلیقهٔ فعلی، دستی و دوباره انجام می‌شود. ادامه می‌دهید؟"
+        confirmLabel="بله، بازگشت به کارخانه"
+        onConfirm={factoryReset}
       />
     </div>
   );

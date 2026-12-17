@@ -37,11 +37,16 @@ type FormKind =
   | "finance-note"
   // Wave 78 — «در بخش تمرکز کلید هوشمند پر کردن هم داشته باشد»: the focus
   // session's end-form (result + notes) joins the family.
-  | "focus-session";
+  | "focus-session"
+  // Wave 84 — «دکمه دریافت هوشمند را در تمام قسمت ها باید اعمال کنید»: the
+  // create-project dialog («پروژه جدید») joins the family.
+  | "project";
 
 interface SmartFillButtonProps {
   kind: FormKind;
   projectId?: string;
+  /** Wave #84 — the REAL selected idea for the create-project draft. */
+  ideaId?: string;
   /** Current form text passed as a hint (e.g. the title already typed). */
   formHint?: string;
   onApply: (fields: Record<string, unknown>) => void;
@@ -52,6 +57,7 @@ interface SmartFillButtonProps {
 export function SmartFillButton({
   kind,
   projectId,
+  ideaId,
   formHint,
   onApply,
   label = "دریافت هوشمند",
@@ -69,7 +75,12 @@ export function SmartFillButton({
         contextUsed: { project: string | null; idea: string | null };
       }>("/api/ai/form-suggest", {
         method: "POST",
-        body: JSON.stringify({ kind, projectId, formHint: formHint || undefined }),
+        body: JSON.stringify({
+          kind,
+          projectId,
+          ideaId,
+          formHint: formHint || undefined,
+        }),
       });
       onApply(res.fields);
       const ctx = res.contextUsed?.project ? ` بر پایهٔ پروژهٔ «${res.contextUsed.project}»` : "";

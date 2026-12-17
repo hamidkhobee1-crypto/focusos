@@ -5,7 +5,7 @@ import { clientIp } from "@/lib/api/origin";
 import { taskUpdateSchema } from "@/lib/validation/schemas";
 import { deleteTask } from "@/modules/execution/tasks";
 import { autoResolveForTask } from "@/modules/execution/pauses";
-import { autoCloseForTask } from "@/modules/execution/attempts";
+import { autoCloseForTask, ensureAutoOpenedAttempt } from "@/modules/execution/attempts";
 import { writeAudit } from "@/lib/audit";
 import { db } from "@/lib/db";
 
@@ -130,6 +130,14 @@ export const PATCH = withApi<{ id: string }>(
     // a closed task.
     if (body.status === "CANCELLED") {
       await autoCloseForTask(tx, id);
+    }
+    // Wave #84 — «استفادهٔ واقعی از اجرا و یادگیری برای انباشت دادهٔ حقیقی»:
+    // a genuine transition INTO IN_PROGRESS records itself in the ledger —
+    // one factual auto attempt (same transaction, same atomicity as the
+    // pause-ledger write above). No cap enforcement (a record of real work,
+    // not a strategy choice); the one-OPEN invariant is kept idempotently.
+    if (body.status === "IN_PROGRESS" && task.status !== "IN_PROGRESS") {
+      await ensureAutoOpenedAttempt(tx, user.id, patched);
     }
     return patched;
   });

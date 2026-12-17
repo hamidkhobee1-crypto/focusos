@@ -92,6 +92,8 @@ interface AttemptDto {
   corrections: string;
   replacesAttemptId: string | null;
   reuseJustification: string | null;
+  /** Wave #84 — the factual auto record of a real IN_PROGRESS start. */
+  autoOpened: boolean;
 }
 
 interface MemoryEntry {
@@ -527,6 +529,11 @@ export default function AdaptivePage() {
           <CardContent className="space-y-3 text-sm">
             <div className="flex flex-wrap gap-2">
               <Badge variant="outline" className="font-normal">{formatMoney(weekly.attemptsThisWeek.total)} تلاش این هفته</Badge>
+              {weekly.attemptsThisWeek.autoOpened > 0 ? (
+                <Badge variant="outline" className="font-normal text-muted-foreground">
+                  ثبت خودکار شروع: {formatMoney(weekly.attemptsThisWeek.autoOpened)}
+                </Badge>
+              ) : null}
               <Badge variant="outline" className="font-normal">موفق: {formatMoney(weekly.attemptsThisWeek.byOutcome.SUCCEEDED)}</Badge>
               <Badge variant="outline" className="font-normal">ناقص: {formatMoney(weekly.attemptsThisWeek.byOutcome.PARTIAL)}</Badge>
               <Badge variant="outline" className="font-normal">ناموفق: {formatMoney(weekly.attemptsThisWeek.byOutcome.FAILED)}</Badge>
@@ -740,7 +747,14 @@ export default function AdaptivePage() {
                   className="flex w-full flex-wrap items-center justify-between gap-2 p-4 text-start"
                 >
                   <div className="min-w-0 space-y-1">
-                    <p className="font-medium">{attempt.strategyTitle}</p>
+                    <p className="flex flex-wrap items-center gap-2 font-medium">
+                      {attempt.strategyTitle}
+                      {attempt.autoOpened ? (
+                        <Badge variant="secondary" className="font-normal text-muted-foreground">
+                          ثبت خودکار شروع واقعی
+                        </Badge>
+                      ) : null}
+                    </p>
                     <p className="text-xs text-muted-foreground">
                       وظیفه: {attempt.taskTitle} · شروع: {formatDateFa(attempt.startedAt, "Asia/Tehran")}
                       {attempt.endedAt ? ` · پایان: ${formatDateFa(attempt.endedAt, "Asia/Tehran")}` : ""}

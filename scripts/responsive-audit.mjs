@@ -58,7 +58,8 @@ const ROUTES = [
   "/weekly-review",
   "/profile",
   "/settings",
-  "/ai-status",
+  // Wave #84 — the standalone /ai-status page merged into /settings
+  // (AiStatusPanel card); the route no longer exists by design.
   "/help",
 ];
 

@@ -2,6 +2,7 @@ import Link from "next/link";
 import {
   BarChart3,
   Bot,
+  CalendarCheck2,
   CalendarDays,
   CircleHelp,
   FolderKanban,
@@ -11,6 +12,8 @@ import {
   LayoutDashboard,
   Lightbulb,
   ListChecks,
+  RefreshCcw,
+  RotateCcw,
   Settings,
   ShieldCheck,
   Sparkles,
@@ -107,6 +110,82 @@ const QUICK_START = [
       "مثال: گزارش هفته: ۶ ساعت کار واقعی روی پروژه و فقط ۱ ساعت پراکندگی → تصمیم هفته‌ی بعد: ادامه با همین مسیر و افزایش عکاسی محصول.",
     href: "/reports",
     link: "رفتن به گزارش‌ها",
+  },
+] as const;
+
+/**
+ * Wave #84 — «در بخش راهنما یک گرافیک زیبا از کل مراحلی که کاربر باید از صفر
+ * تا صد برود حرفه‌ای نشان بده». The full journey in ONE visual: every stage
+ * is a REAL route of this product (same order the worked quick-start below
+ * walks), including the closed execution-learning loop the last waves built.
+ * Pure server-rendered markup — no client JS, RTL-native spine, responsive
+ * by construction (the spine hugs the inline-start on every width).
+ */
+const JOURNEY = [
+  {
+    n: "۱",
+    icon: Lightbulb,
+    title: "ثبت ایده",
+    body: "هر ایده‌ای، بدون داوری — در صندوق ایده‌ها؛ تکراری‌ها خودکار هشدار می‌گیرند.",
+    href: "/ideas",
+    link: "صندوق ایده‌ها",
+  },
+  {
+    n: "۲",
+    icon: Gauge,
+    title: "امتیاز شفاف",
+    body: "هشت معیار از ۰ تا ۱۰۰ با فرمول پیدایش — تصمیم بر داده، نه بر حس.",
+    href: "/scoring",
+    link: "هوشمندی ایده‌ها",
+  },
+  {
+    n: "۳",
+    icon: FolderKanban,
+    title: "پروژهٔ متمرکز",
+    body: "قوی‌ترین ایده تبدیل به پروژه می‌شود — دروازه‌بان اجازهٔ پراکندگی نمی‌دهد.",
+    href: "/projects",
+    link: "پروژه‌ها",
+  },
+  {
+    n: "۴",
+    icon: ListChecks,
+    title: "شکستن به وظایف",
+    body: "هر پروژه به وظایف کوچکِ یک‌جلسه‌ای با اولویت و وابستگی می‌شکند.",
+    href: "/tasks",
+    link: "وظایف",
+  },
+  {
+    n: "۵",
+    icon: CalendarDays,
+    title: "برنامه و تمرکز",
+    body: "برنامهٔ روز بر پایهٔ ظرفیت واقعی، اجرا با تایمر تمرکز و ثبت نتیجه.",
+    href: "/planner",
+    link: "برنامه روزانه",
+    extra: { href: "/focus", label: "تمرکز" },
+  },
+  {
+    n: "۶",
+    icon: RefreshCcw,
+    title: "اجرا و یادگیری",
+    body: "هر شروع واقعی در دفتر تلاش‌ها می‌نشیند؛ حافظهٔ راهبرد مشوره می‌دهد، سقف‌ها از حلقهٔ تکرار می‌ایستند.",
+    href: "/adaptive",
+    link: "اجرا و یادگیری",
+  },
+  {
+    n: "۷",
+    icon: CalendarCheck2,
+    title: "بازنگری هفتگی",
+    body: "چه ساخته شد، کدام فرض تأیید یا رد شد، تصمیم هفتهٔ بعد چیست — همراه بخش «یادگیری».",
+    href: "/weekly-review",
+    link: "بازنگری هفتگی",
+  },
+  {
+    n: "۸",
+    icon: BarChart3,
+    title: "نتیجه بر پایهٔ داده",
+    body: "زمان واقعی رفت روی چه چیزی؟ گزارش‌ها با عدد واقعی جواب می‌دهند، نه حافظه.",
+    href: "/reports",
+    link: "گزارش‌ها",
   },
 ] as const;
 
@@ -504,6 +583,73 @@ export default function HelpPage() {
             <strong className="text-foreground">بر داده تصمیم بگیرید</strong> (امتیازدهی و گزارش‌ها) و{" "}
             <strong className="text-foreground">هیچ‌چیز بی‌جواب نمی‌ماند</strong> (مکث‌ها همیشه با دلیل ثبت می‌شوند).
           </p>
+        </CardContent>
+      </Card>
+
+      {/* Wave #84 — the full 0-to-100 journey map. The spine + numbered
+          gradient nodes are pure markup: RTL-native, responsive, semantic
+          <ol>, every stage a real route. */}
+      <Card>
+        <CardHeader className="pb-3">
+          <CardTitle className="flex items-center gap-2 text-base">
+            <Sparkles className="size-4 text-primary" aria-hidden="true" />
+            نقشهٔ کل مسیر — از صفر تا صد
+          </CardTitle>
+          <CardDescription>
+            کل مسیر FocusOS در یک نگاه: از ثبت ایده تا نتیجهٔ واقعی و چرخهٔ یادگیری. هر گام روی نقشه به همان بخشِ واقعی محصول وصل است — کلیک کنید و مستقیم واردش شوید.
+          </CardDescription>
+        </CardHeader>
+        <CardContent>
+          <ol className="relative" aria-label="نقشهٔ مسیر از ثبت ایده تا نتیجهٔ واقعی">
+            {JOURNEY.map((step, index) => {
+              const Icon = step.icon;
+              const last = index === JOURNEY.length - 1;
+              return (
+                <li key={step.title} className="relative flex gap-4 pb-5 last:pb-0">
+                  {!last ? (
+                    <span
+                      aria-hidden="true"
+                      className="absolute right-[27px] top-14 -bottom-2 w-px bg-gradient-to-b from-primary/50 via-border to-border"
+                    />
+                  ) : null}
+                  <div className="relative z-10 shrink-0" aria-hidden="true">
+                    <span className="flex size-14 items-center justify-center rounded-full bg-gradient-to-b from-primary/80 to-emerald-600/80 p-[2px] shadow-sm">
+                      <span className="flex size-full items-center justify-center rounded-full bg-background">
+                        <Icon className="size-5 text-primary" />
+                      </span>
+                    </span>
+                    <span className="absolute -left-1.5 -top-1.5 flex size-6 items-center justify-center rounded-full bg-primary text-xs font-bold text-primary-foreground">
+                      {step.n}
+                    </span>
+                  </div>
+                  <div className="flex-1 rounded-xl border bg-card p-4 transition-colors hover:border-primary/40">
+                    <p className="font-medium">{step.title}</p>
+                    <p className="mt-1 text-sm leading-6 text-muted-foreground">{step.body}</p>
+                    <div className="mt-2 flex flex-wrap items-center gap-2">
+                      <Button asChild variant="outline" size="sm" className="h-8">
+                        <Link href={step.href}>
+                          رفتن به {step.link} ←
+                        </Link>
+                      </Button>
+                      {"extra" in step && step.extra ? (
+                        <Button asChild variant="ghost" size="sm" className="h-8">
+                          <Link href={step.extra.href}>{step.extra.label} ←</Link>
+                        </Button>
+                      ) : null}
+                    </div>
+                  </div>
+                </li>
+              );
+            })}
+            <li className="flex items-start gap-4 pt-1" aria-hidden="true">
+              <span className="flex size-14 shrink-0 items-center justify-center rounded-full border border-dashed border-primary/50 bg-muted/40">
+                <RotateCcw className="size-5 text-primary" />
+              </span>
+              <p className="flex-1 self-center rounded-xl border border-dashed bg-muted/30 p-3 text-sm leading-6 text-muted-foreground">
+                چرخه همین‌جا تمام نمی‌شود: گزارش و یادگیریِ امروز، ایده و برنامهٔ فردا را می‌سازد — مسیر دوباره از گام ۱ با ایدهٔ بعدی آغاز می‌شود.
+              </p>
+            </li>
+          </ol>
         </CardContent>
       </Card>
 

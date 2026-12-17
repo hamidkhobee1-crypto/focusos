@@ -26,7 +26,8 @@ const PROTECTED_PREFIXES = [
   "/weekly-review",
   "/profile",
   "/settings",
-  "/ai-status",
+  // Wave #84 — /ai-status merged into /settings (AiStatusPanel card); the
+  // standalone route no longer exists, so it is no longer a protected page.
   "/help",
 ];
 

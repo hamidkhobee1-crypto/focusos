@@ -17,9 +17,10 @@ import {
 } from "@/modules/opportunities/marketplaces";
 
 describe("formSuggestSchemas", () => {
-  it("has a schema for every kind (16 forms — wave 67 added the opportunity form, wave 72 the remaining seven, wave 78 the focus-session form)", () => {
-    expect(FORM_SUGGEST_KINDS).toHaveLength(16);
+  it("has a schema for every kind (17 forms — wave 67 added the opportunity form, wave 72 the remaining seven, wave 78 the focus-session form, wave #84 the project form)", () => {
+    expect(FORM_SUGGEST_KINDS).toHaveLength(17);
     expect(FORM_SUGGEST_KINDS).toContain("opportunity");
+    expect(FORM_SUGGEST_KINDS).toContain("project");
     expect(FORM_SUGGEST_KINDS).toContain("goal");
     expect(FORM_SUGGEST_KINDS).toContain("milestone");
     expect(FORM_SUGGEST_KINDS).toContain("deliverable");

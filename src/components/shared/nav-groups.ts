@@ -1,5 +1,4 @@
 import {
-  Activity,
   BarChart3,
   Bot,
   CalendarCheck2,
@@ -96,7 +95,10 @@ export const NAV_GROUPS = [
     items: [
       { href: "/profile", label: "پروفایل عملیاتی", icon: UserRound },
       { href: "/settings", label: "تنظیمات", icon: Settings },
-      { href: "/ai-status", label: "وضعیت هوش مصنوعی", icon: Activity },
+      // Wave #84 — «وضعیت هوش مصنوعی را در بخش تنظیمات ادغام کن»: the
+      // standalone /ai-status page merged into the settings page as the
+      // AiStatusPanel card; the nav entry is gone by design, the content
+      // lives one click away inside تنظیمات.
       { href: "/help", label: "راهنما", icon: CircleHelp },
     ],
   },

@@ -20,8 +20,8 @@ import {
 const ROOT = resolve(__dirname, "../..");
 
 describe("focus-session smart fill (wave #78)", () => {
-  it("joins FORM_SUGGEST_KINDS as the 16th kind", () => {
-    expect(FORM_SUGGEST_KINDS).toHaveLength(16);
+  it("joins FORM_SUGGEST_KINDS (17 kinds — wave #84 added the project form)", () => {
+    expect(FORM_SUGGEST_KINDS).toHaveLength(17);
     expect(FORM_SUGGEST_KINDS).toContain("focus-session");
   });
 

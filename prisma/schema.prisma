@@ -987,6 +987,12 @@ model StrategyAttempt {
   // justification (§3.3: a past failure is never a permanent ban, but
   // re-use needs a stated reason).
   reuseJustification String?
+  // Wave #84 — «استفادهٔ واقعی از اجرا و یادگیری برای انباشت دادهٔ حقیقی»:
+  // true when the row is the FACTUAL record a real task start wrote
+  // (the task genuinely moved INTO IN_PROGRESS). It is an execution record,
+  // never a strategy choice — no cap enforcement runs on it; a deliberate
+  // startAttempt supersedes it honestly (UNRESOLVED, never a failure).
+  autoOpened Boolean @default(false)
   createdAt DateTime  @default(now())
   updatedAt DateTime  @updatedAt
 
