@@ -293,6 +293,16 @@ export default function SettingsPage() {
   const [tzBusy, setTzBusy] = React.useState(false);
   const [capacity, setCapacity] = React.useState("180");
   const [capacityBusy, setCapacityBusy] = React.useState(false);
+  // Wave #82 — the adaptive persistence caps (backend-enforced ceilings; the
+  // per-strategy cap stops the METHOD, never the task or the goal).
+  const [caps, setCaps] = React.useState({
+    attemptsPerStrategy: "3",
+    strategies: "3",
+    totalAttempts: "9",
+    timeBudget: "0",
+    costBudget: "0",
+  });
+  const [capsBusy, setCapsBusy] = React.useState(false);
   // ── Wave #68 — focus timer prefs (server-persisted; editable here) ──
   const [focusDurationsList, setFocusDurationsList] = React.useState<number[]>([15, 25, 45, 60]);
   const [focusDefault, setFocusDefault] = React.useState("25");
@@ -363,6 +373,14 @@ export default function SettingsPage() {
       setTimezone(settings.timezone);
       setCapacity(String(settings.dailyCapacityMinutes));
       setCurrency(settings.currency);
+      // Wave #82 — caps come from the server row (honest defaults otherwise).
+      setCaps({
+        attemptsPerStrategy: String(settings.persistenceAttemptsPerStrategy ?? 3),
+        strategies: String(settings.persistenceStrategies ?? 3),
+        totalAttempts: String(settings.persistenceTotalAttempts ?? 9),
+        timeBudget: String(settings.persistenceTimeBudgetMinutes ?? 0),
+        costBudget: String(settings.persistenceCostBudget ?? 0),
+      });
       // Wave #68 — focus timer prefs (honest parse; fallback [15,25,45,60])
       const focusDurations = parseFocusDurations(settings.focusDurations);
       setFocusDurationsList(focusDurations);
@@ -717,6 +735,39 @@ export default function SettingsPage() {
       toast.error(error instanceof Error ? error.message : "خطای شبکه — دوباره تلاش کنید");
     } finally {
       setCapacityBusy(false);
+    }
+  };
+
+  const saveCaps = async () => {
+    const parsed = {
+      persistenceAttemptsPerStrategy: Number(caps.attemptsPerStrategy),
+      persistenceStrategies: Number(caps.strategies),
+      persistenceTotalAttempts: Number(caps.totalAttempts),
+      persistenceTimeBudgetMinutes: Number(caps.timeBudget),
+      persistenceCostBudget: Number(caps.costBudget),
+    };
+    if (
+      !Number.isInteger(parsed.persistenceAttemptsPerStrategy) || parsed.persistenceAttemptsPerStrategy < 1 || parsed.persistenceAttemptsPerStrategy > 10 ||
+      !Number.isInteger(parsed.persistenceStrategies) || parsed.persistenceStrategies < 1 || parsed.persistenceStrategies > 10 ||
+      !Number.isInteger(parsed.persistenceTotalAttempts) || parsed.persistenceTotalAttempts < 1 || parsed.persistenceTotalAttempts > 50 ||
+      !Number.isInteger(parsed.persistenceTimeBudgetMinutes) || parsed.persistenceTimeBudgetMinutes < 0 ||
+      !Number.isInteger(parsed.persistenceCostBudget) || parsed.persistenceCostBudget < 0
+    ) {
+      toast.error("مقادیر سقف‌ها نامعتبر است (۱–۱۰، ۱–۵۰، بودجهٔ ۰ یعنی بدون سقف).");
+      return;
+    }
+    setCapsBusy(true);
+    try {
+      await api<unknown>("/api/settings", {
+        method: "PATCH",
+        body: JSON.stringify(parsed),
+      });
+      toast.success("سقف‌های پایداری ذخیره شد — بک‌اند از همین لحظه اعمالشان می‌کند");
+      await refresh();
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "خطای شبکه — دوباره تلاش کنید");
+    } finally {
+      setCapsBusy(false);
     }
   };
 
@@ -1372,6 +1423,82 @@ export default function SettingsPage() {
           <Button onClick={() => void saveCapacity()} disabled={capacityBusy} className="h-11">
             {capacityBusy ? <Loader2 className="size-4 animate-spin" aria-hidden="true" /> : <Save className="size-4" aria-hidden="true" />}
             ذخیره
+          </Button>
+        </CardContent>
+      </Card>
+
+      {/* Wave #82 — adaptive persistence caps (backend-enforced ceilings). */}
+      <Card>
+        <CardHeader className="pb-3">
+          <CardTitle className="flex items-center gap-2 text-base">
+            <Gauge className="size-4" aria-hidden="true" />
+            سقف‌های پایداری و یادگیری
+          </CardTitle>
+          <CardDescription>
+            سقف شکست برای «هر راهبرد» است نه کل پروژه — بعد از سقف، تغییر روش الزامی می‌شود و بعد از چند راهبرد مستقل، تصمیم با شما.
+          </CardDescription>
+        </CardHeader>
+        <CardContent className="space-y-4">
+          <div className="grid gap-3 sm:grid-cols-3">
+            <div className="space-y-2">
+              <Label htmlFor="caps-per-strategy">شکست برای هر راهبرد (۱–۱۰)</Label>
+              <Input
+                id="caps-per-strategy"
+                type="number"
+                min={1}
+                max={10}
+                value={caps.attemptsPerStrategy}
+                onChange={(e) => setCaps({ ...caps, attemptsPerStrategy: e.target.value })}
+              />
+            </div>
+            <div className="space-y-2">
+              <Label htmlFor="caps-strategies">راهبردهای مستقلِ ناموفق (۱–۱۰)</Label>
+              <Input
+                id="caps-strategies"
+                type="number"
+                min={1}
+                max={10}
+                value={caps.strategies}
+                onChange={(e) => setCaps({ ...caps, strategies: e.target.value })}
+              />
+            </div>
+            <div className="space-y-2">
+              <Label htmlFor="caps-total">کل تلاش‌ها در هر دور (۱–۵۰)</Label>
+              <Input
+                id="caps-total"
+                type="number"
+                min={1}
+                max={50}
+                value={caps.totalAttempts}
+                onChange={(e) => setCaps({ ...caps, totalAttempts: e.target.value })}
+              />
+            </div>
+          </div>
+          <div className="grid gap-3 sm:grid-cols-2">
+            <div className="space-y-2">
+              <Label htmlFor="caps-time">بودجهٔ زمان (دقیقه — ۰ یعنی بدون سقف)</Label>
+              <Input
+                id="caps-time"
+                type="number"
+                min={0}
+                value={caps.timeBudget}
+                onChange={(e) => setCaps({ ...caps, timeBudget: e.target.value })}
+              />
+            </div>
+            <div className="space-y-2">
+              <Label htmlFor="caps-cost">بودجهٔ هزینه (خرد پول — ۰ یعنی بدون سقف)</Label>
+              <Input
+                id="caps-cost"
+                type="number"
+                min={0}
+                value={caps.costBudget}
+                onChange={(e) => setCaps({ ...caps, costBudget: e.target.value })}
+              />
+            </div>
+          </div>
+          <Button onClick={() => void saveCaps()} disabled={capsBusy} className="h-11">
+            {capsBusy ? <Loader2 className="size-4 animate-spin" aria-hidden="true" /> : <Save className="size-4" aria-hidden="true" />}
+            ذخیرهٔ سقف‌ها
           </Button>
         </CardContent>
       </Card>

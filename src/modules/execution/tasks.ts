@@ -8,6 +8,7 @@ import { db } from "@/lib/db";
 import { ApiError } from "@/lib/api/api-error";
 import { writeAudit } from "@/lib/audit";
 import { autoResolveForTask } from "@/modules/execution/pauses";
+import { autoCloseForTask } from "@/modules/execution/attempts";
 
 async function recalcActualMinutes(
   tx: Parameters<Parameters<typeof db.$transaction>[0]>[0],
@@ -72,6 +73,9 @@ export async function completeTask(
     // completing the real flow (acceptance criteria + checklist, never the
     // ledger) auto-resolves the ledger row as COMPLETED.
     await autoResolveForTask(tx, taskId, "COMPLETED");
+    // Wave #82 invariant: no OPEN strategy attempt outlives a closed task —
+    // the attempt ledger narrates, the real completion flow decides.
+    await autoCloseForTask(tx, taskId);
     return { task: updated, evidenceCreated, alreadyDone: false as const };
   });
   // Audit AFTER the transaction commits.

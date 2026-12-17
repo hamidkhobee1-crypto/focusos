@@ -15,6 +15,7 @@ import {
   ListChecks,
   PauseCircle,
   Radar,
+  RefreshCcw,
   Settings,
   ShieldAlert,
   Timer,
@@ -57,6 +58,10 @@ export const NAV_GROUPS = [
       // pause is never silent and never forgotten — the ledger is where
       // every stop's reason, category and resume path lives.
       { href: "/pauses", label: "دفتر توقف‌ها", icon: PauseCircle },
+      // Wave #82 — «اجرا و یادگیری سازگار»: the Bounded Persistence Engine
+      // and the Strategy Memory Engine's own surface — caps that stop the
+      // METHOD (never the goal) and a memory that advises with real samples.
+      { href: "/adaptive", label: "اجرا و یادگیری", icon: RefreshCcw },
       { href: "/agent", label: "ایجنت هوشمند", icon: Bot },
     ],
   },

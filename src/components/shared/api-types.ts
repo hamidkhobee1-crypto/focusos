@@ -50,6 +50,12 @@ export interface SettingsDto {
   timezone: string;
   dailyCapacityMinutes: number;
   currency: string;
+  // Wave #82 — adaptive persistence caps (backend-enforced ceilings; 0 = unbounded)
+  persistenceAttemptsPerStrategy?: number;
+  persistenceStrategies?: number;
+  persistenceTotalAttempts?: number;
+  persistenceTimeBudgetMinutes?: number;
+  persistenceCostBudget?: number;
   // Personal Operating Profile (0/empty/UNKNOWN = not provided yet)
   skills?: string; // JSON string[]
   weeklyFreeHours?: number;

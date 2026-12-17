@@ -46,6 +46,12 @@ export const PATCH = withApi(
     ...(body.constraints !== undefined ? { constraints: body.constraints } : {}),
     ...(body.shortTermGoals !== undefined ? { shortTermGoals: body.shortTermGoals } : {}),
     ...(body.longTermGoals !== undefined ? { longTermGoals: body.longTermGoals } : {}),
+    // ── Adaptive persistence caps (wave #82) — backend-enforced ceilings ──
+    ...(body.persistenceAttemptsPerStrategy !== undefined ? { persistenceAttemptsPerStrategy: body.persistenceAttemptsPerStrategy } : {}),
+    ...(body.persistenceStrategies !== undefined ? { persistenceStrategies: body.persistenceStrategies } : {}),
+    ...(body.persistenceTotalAttempts !== undefined ? { persistenceTotalAttempts: body.persistenceTotalAttempts } : {}),
+    ...(body.persistenceTimeBudgetMinutes !== undefined ? { persistenceTimeBudgetMinutes: body.persistenceTimeBudgetMinutes } : {}),
+    ...(body.persistenceCostBudget !== undefined ? { persistenceCostBudget: body.persistenceCostBudget } : {}),
     ...(body.markProfileComplete ? { profileCompletedAt: new Date() } : {}),
   };
   const settings = await db.userSettings.upsert({

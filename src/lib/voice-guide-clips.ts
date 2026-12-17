@@ -24,6 +24,7 @@ export const VOICE_GUIDE_CLIPS = [
   "planner-form",
   "focus",
   "pauses",
+  "adaptive",
   "agent",
   "reports",
   "weekly-review",

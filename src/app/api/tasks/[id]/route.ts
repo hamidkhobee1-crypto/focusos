@@ -5,6 +5,7 @@ import { clientIp } from "@/lib/api/origin";
 import { taskUpdateSchema } from "@/lib/validation/schemas";
 import { deleteTask } from "@/modules/execution/tasks";
 import { autoResolveForTask } from "@/modules/execution/pauses";
+import { autoCloseForTask } from "@/modules/execution/attempts";
 import { writeAudit } from "@/lib/audit";
 import { db } from "@/lib/db";
 
@@ -123,6 +124,12 @@ export const PATCH = withApi<{ id: string }>(
         id,
         body.status === "CANCELLED" ? "CANCELLED" : "RESUMED"
       );
+    }
+    // Wave #82 invariant: cancelling the task closes its OPEN strategy
+    // attempts honestly (outcome never measured) — the ledger never outlives
+    // a closed task.
+    if (body.status === "CANCELLED") {
+      await autoCloseForTask(tx, id);
     }
     return patched;
   });

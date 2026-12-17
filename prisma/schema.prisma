@@ -58,6 +58,8 @@ model User {
   researchRuns      ResearchRun[]
   launchItems       LaunchItem[]
   pauseRecords      PauseRecord[]
+  strategyAttempts  StrategyAttempt[]
+  adaptiveDecisions AdaptiveReviewDecision[]
 }
 
 model UserSettings {
@@ -101,6 +103,17 @@ model UserSettings {
   agentLastTickAt   DateTime? // last agent heartbeat the server executed
   agentActionsDate  String    @default("") // YYYY-MM-DD (user tz) of the auto-action counter
   agentActionsCount Int       @default(0) // auto-actions performed on agentActionsDate (bounded by prefs)
+  // ── Adaptive persistence caps (wave #82 — «موتور پایداری و حافظهٔ راهبرد») ──
+  // Backend-enforced attempt caps. The per-STRATEGY cap is the core contract
+  // (3 failed attempts with ONE strategy stop that strategy — never the
+  // project); the distinct-strategies cap escalates to human review; total
+  // attempts / time / cost are independent ceilings. 0 time/cost budget =
+  // honestly unbounded (displayed as such — never faked).
+  persistenceAttemptsPerStrategy Int @default(3) // 1–10
+  persistenceStrategies          Int @default(3) // 1–10 distinct failed strategies → human review
+  persistenceTotalAttempts       Int @default(9) // 1–50 total attempts (any outcome) → human review
+  persistenceTimeBudgetMinutes   Int @default(0) // 0 = no budget (honest)
+  persistenceCostBudget          Int @default(0) // 0 = no budget (honest); minor currency units
   createdAt            DateTime  @default(now())
   updatedAt            DateTime  @updatedAt
 
@@ -248,6 +261,8 @@ model Project {
   decisions    Decision[]
   launchItems  LaunchItem[]
   pauseRecords PauseRecord[]
+  strategyAttempts  StrategyAttempt[]
+  adaptiveDecisions AdaptiveReviewDecision[]
 
   @@index([userId, status])
   @@index([userId, role])
@@ -356,6 +371,8 @@ model Task {
   dependencies  TaskDependency[]  @relation("TaskDependencyTask")
   dependents    TaskDependency[]  @relation("TaskDependencyDependsOn")
   pauseRecords  PauseRecord[]
+  strategyAttempts  StrategyAttempt[]
+  adaptiveDecisions AdaptiveReviewDecision[]
 
   @@index([userId, projectId, status])
   @@index([userId, dueDate])
@@ -914,4 +931,92 @@ model PauseRecord {
   @@index([taskId, resolvedAt])
   @@index([projectId])
   @@index([pausedAt])
+}
+
+// ── Wave #82 — «Adaptive Persistence & Strategy Memory» ───────────────────
+// The Bounded Persistence Engine's ledger: one row per strategy attempt on
+// a task. The goal is never touched by this engine (the method changes, the
+// goal changes only with the user's explicit approval through the real
+// flows); the caps are backend-enforced at START time; recording a finished
+// attempt is always allowed (reality is never blocked from being written).
+model StrategyAttempt {
+  id            String    @id @default(cuid())
+  userId        String
+  taskId        String
+  projectId     String
+  // The strategy as the user wrote it (kept verbatim) + its normalized
+  // fingerprint key — the similarity anchor the per-strategy cap enforces
+  // against (a rename or a parameter tweak is NOT a new strategy).
+  strategyTitle String
+  strategyKey   String
+  hypothesis    String    @default("")
+  approach      String    @default("")
+  toolsUsed     String    @default("")
+  startedAt     DateTime  @default(now())
+  endedAt       DateTime?
+  // null while OPEN; SUCCEEDED | PARTIAL | UNRESOLVED | FAILED
+  outcome       String?
+  // FAILED-only structured analysis — one of the eleven categories, with
+  // evidence and the analysis' OWN confidence (a guess is never presented
+  // as certainty).
+  failureCategory    String?
+  failureReason      String?
+  failureEvidence    String?
+  failureConfidence  String? // LOW | MEDIUM | HIGH
+  failureTemporality String? // DEFINITIVE | TEMPORARY | EXTERNAL_LIMITATION | UNKNOWN
+  // SUCCEEDED-only: the real evidence the acceptance validation rests on.
+  successEvidence String?
+  // PARTIAL / UNRESOLVED: the honest result note.
+  resultNote String?
+  // Real accounting reported at close (null while open — never a guess).
+  minutesSpent Int?
+  costSpent    Int? // minor currency units (settings.currency)
+  // What was fixed before/inside this attempt (اصلاحات انجام‌شده).
+  corrections String @default("")
+  // The alternative-execution chain: the failed attempt this one replaces.
+  replacesAttemptId String?
+  // Set when the START was allowed DESPITE similarity to a previously FAILED
+  // strategy (conditions/tools/assumptions changed) — the mandated
+  // justification (§3.3: a past failure is never a permanent ban, but
+  // re-use needs a stated reason).
+  reuseJustification String?
+  createdAt DateTime  @default(now())
+  updatedAt DateTime  @updatedAt
+
+  user    User    @relation(fields: [userId], references: [id], onDelete: Cascade)
+  task    Task    @relation(fields: [taskId], references: [id], onDelete: Cascade)
+  project Project @relation(fields: [projectId], references: [id], onDelete: Cascade)
+
+  @@index([userId, outcome])
+  @@index([taskId, outcome])
+  @@index([projectId, outcome])
+  @@index([userId, strategyKey])
+  @@index([userId, startedAt])
+}
+
+// The human-review decision record (§4: after several independent strategies
+// failed, the system produces a decision report and STOPS — it never
+// auto-cancels, never auto-abandons, never changes the goal). CONTINUE_NEW_ROUND
+// is the explicit authorization that opens a fresh attempt window for the task
+// (the derived escalation counts only attempts AFTER the last decision).
+model AdaptiveReviewDecision {
+  id        String   @id @default(cuid())
+  userId    String
+  taskId    String
+  projectId String
+  // CONTINUE_NEW_ROUND | RESCOPE | PAUSE_FOR_RESOURCES | CONCLUDE_MANUALLY
+  decision  String
+  reason    String
+  // Honest snapshot of the escalation state this decision answered
+  // (JSON: failedStrategies, totalAttempts, spentMinutes, spentCost).
+  snapshot  String   @default("{}")
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  user    User    @relation(fields: [userId], references: [id], onDelete: Cascade)
+  task    Task    @relation(fields: [taskId], references: [id], onDelete: Cascade)
+  project Project @relation(fields: [projectId], references: [id], onDelete: Cascade)
+
+  @@index([userId, taskId, createdAt])
+  @@index([projectId])
 }

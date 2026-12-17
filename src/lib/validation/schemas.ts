@@ -580,6 +580,13 @@ export const settingsUpdateSchema = z.object({
   constraints: z.string().max(2000).optional(),
   shortTermGoals: z.string().max(2000).optional(),
   longTermGoals: z.string().max(2000).optional(),
+  // ── Adaptive persistence caps (wave #82 — «موتور پایداری و حافظهٔ راهبرد») ──
+  // Backend-enforced attempt ceilings; 0 time/cost = honestly unbounded.
+  persistenceAttemptsPerStrategy: z.number().int().min(1).max(10).optional(),
+  persistenceStrategies: z.number().int().min(1).max(10).optional(),
+  persistenceTotalAttempts: z.number().int().min(1).max(50).optional(),
+  persistenceTimeBudgetMinutes: z.number().int().min(0).max(1_000_000).optional(),
+  persistenceCostBudget: z.number().int().min(0).max(1_000_000_000_000).optional(),
   // Set to true only by the profile-save action → stamps profileCompletedAt.
   markProfileComplete: z.boolean().optional(),
 });
