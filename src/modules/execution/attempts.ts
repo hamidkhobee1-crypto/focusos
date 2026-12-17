@@ -105,7 +105,14 @@ export async function getAdaptiveCaps(userId: string): Promise<AdaptiveCaps> {
   return capsFromSettings(settings);
 }
 
-/** One greedy chronological similarity cluster of failed attempts. */
+/**
+ * One greedy chronological similarity cluster of failed attempts. Membership
+ * rule: a candidate joins a cluster when it is similar (≥0.6) to ANY existing
+ * member — not just the first title. For the anti-retry-loop goal this is the
+ * conservative direction (a reworded retry cannot escape through a chain),
+ * and the RAW pairwise similarity threshold stays 0.6 — genuinely different
+ * approaches score far below it (pinned by the similarity unit tests).
+ */
 export interface StrategyCluster {
   key: string;
   sampleTitle: string;
@@ -117,7 +124,9 @@ export function clusterFailedStrategies(
 ): StrategyCluster[] {
   const clusters: StrategyCluster[] = [];
   for (const attempt of failedAttempts) {
-    const existing = clusters.find((c) => isSameStrategy(attempt.strategyTitle, c.sampleTitle));
+    const existing = clusters.find((c) =>
+      c.attempts.some((m) => isSameStrategy(attempt.strategyTitle, m.strategyTitle))
+    );
     if (existing) {
       existing.attempts.push({
         id: attempt.id,
@@ -362,7 +371,12 @@ export async function startAttempt(
     }
     // Per-strategy cap + reuse justification — against ALL-TIME failed
     // clusters of this task (a failed method is remembered task-wide).
-    const matched = guard.failedClustersAllTime.find((c) => isSameStrategy(strategyTitle, c.sampleTitle));
+    // Membership rule: the candidate matches when it is similar to ANY
+    // member of a cluster — the same conservative rule the clusters are
+    // built with (a reworded retry cannot slip between members).
+    const matched = guard.failedClustersAllTime.find((c) =>
+      c.attempts.some((m) => isSameStrategy(strategyTitle, m.strategyTitle))
+    );
     if (matched && matched.attempts.length >= guard.caps.attemptsPerStrategy) {
       throw new ApiError(
         409,
@@ -690,26 +704,31 @@ export async function memoryForTask(userId: string, taskId: string): Promise<Mem
   const allEntries = Array.from(merged.values());
   // Exact keys are the memory address; the ADVICE reads similarity clusters —
   // a reworded variant of the same failed strategy must not hide behind a
-  // slightly different key. Greedy similarity merge over the merged entries.
-  const advisoryEntries: StrategyMemoryEntry[] = [];
+  // slightly different key. The SAME membership rule as the enforcement
+  // clustering: a candidate entry joins a cluster when similar to ANY member.
+  const advisoryEntries: { titles: string[]; entry: StrategyMemoryEntry }[] = [];
   for (const entry of allEntries) {
-    const existing = advisoryEntries.find((e) => isSameStrategy(e.sampleTitle, entry.sampleTitle));
+    const existing = advisoryEntries.find((cluster) =>
+      cluster.titles.some((t) => isSameStrategy(entry.sampleTitle, t))
+    );
     if (!existing) {
-      advisoryEntries.push({ ...entry, taskTitles: [...entry.taskTitles] });
+      advisoryEntries.push({ titles: [entry.sampleTitle], entry: { ...entry, taskTitles: [...entry.taskTitles] } });
     } else {
-      existing.failed += entry.failed;
-      existing.succeeded += entry.succeeded;
-      existing.partial += entry.partial;
-      existing.unresolved += entry.unresolved;
-      existing.sampleCount += entry.sampleCount;
+      existing.titles.push(entry.sampleTitle);
+      existing.entry.failed += entry.failed;
+      existing.entry.succeeded += entry.succeeded;
+      existing.entry.partial += entry.partial;
+      existing.entry.unresolved += entry.unresolved;
+      existing.entry.sampleCount += entry.sampleCount;
       for (const t of entry.taskTitles) {
-        if (existing.taskTitles.length < 3 && !existing.taskTitles.includes(t)) {
-          existing.taskTitles.push(t);
+        if (existing.entry.taskTitles.length < 3 && !existing.entry.taskTitles.includes(t)) {
+          existing.entry.taskTitles.push(t);
         }
       }
-      existing.sampleWeight = existing.sampleCount >= 3 ? "SUFFICIENT" : "LOW_SAMPLE";
+      existing.entry.sampleWeight = existing.entry.sampleCount >= 3 ? "SUFFICIENT" : "LOW_SAMPLE";
     }
   }
+  const advisoryList = advisoryEntries.map((c) => c.entry);
 
   return {
     taskId,
@@ -718,11 +737,11 @@ export async function memoryForTask(userId: string, taskId: string): Promise<Mem
     sameProject,
     similarTasks,
     advice: {
-      avoid: advisoryEntries
+      avoid: advisoryList
         .filter((e) => e.failed >= 2 && e.succeeded === 0)
         .sort((a, b) => b.failed - a.failed)
         .slice(0, 3),
-      prefer: advisoryEntries
+      prefer: advisoryList
         .filter((e) => e.succeeded >= 1 && e.failed === 0)
         .sort((a, b) => b.succeeded - a.succeeded)
         .slice(0, 3),

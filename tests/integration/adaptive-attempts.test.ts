@@ -400,6 +400,27 @@ describe("Adaptive Persistence & Strategy Memory — the 12 mandatory acceptance
     expect(clusters[1].attempts.length).toBe(1);
   });
 
+  it("clusterFailedStrategies uses MEMBERSHIP matching — a reworded chain cannot escape between members", () => {
+    const now = new Date();
+    const mk = (id: string, title: string) => ({
+      id,
+      strategyTitle: title,
+      strategyKey: title,
+      endedAt: now,
+      failureCategory: "TECHNICAL" as const,
+    });
+    // A~B 0.67, B~C 0.67, A~C 0.33 — under the old representative-only rule C
+    // escaped the cluster; membership matching keeps the reworded family in
+    // ONE cluster (the conservative anti-retry-loop direction).
+    const clusters = clusterFailedStrategies([
+      mk("1", "فروش مستقیم"),
+      mk("2", "فروش مستقیم سریع"),
+      mk("3", "فروش سریع"),
+    ]);
+    expect(clusters.length).toBe(1);
+    expect(clusters[0].attempts.length).toBe(3);
+  });
+
   it("source pins: the attempt engine NEVER mutates tasks, and the real flows close OPEN attempts", () => {
     const moduleSrc = readFileSync(resolve(ROOT, "src/modules/execution/attempts.ts"), "utf8");
     // Zero task mutations inside the engine — the goal is the user's.
