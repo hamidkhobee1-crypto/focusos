@@ -52,6 +52,8 @@ export const PATCH = withApi(
     ...(body.persistenceTotalAttempts !== undefined ? { persistenceTotalAttempts: body.persistenceTotalAttempts } : {}),
     ...(body.persistenceTimeBudgetMinutes !== undefined ? { persistenceTimeBudgetMinutes: body.persistenceTimeBudgetMinutes } : {}),
     ...(body.persistenceCostBudget !== undefined ? { persistenceCostBudget: body.persistenceCostBudget } : {}),
+    // ── Stale escalation reminder (wave #83) — additive, user-tunable ──
+    ...(body.escalationStaleHours !== undefined ? { escalationStaleHours: body.escalationStaleHours } : {}),
     ...(body.markProfileComplete ? { profileCompletedAt: new Date() } : {}),
   };
   const settings = await db.userSettings.upsert({

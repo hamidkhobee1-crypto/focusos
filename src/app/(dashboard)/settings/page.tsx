@@ -301,6 +301,8 @@ export default function SettingsPage() {
     totalAttempts: "9",
     timeBudget: "0",
     costBudget: "0",
+    // Wave #83 — stale-escalation reminder threshold (0 = reminder honestly off).
+    escalationStaleHours: "72",
   });
   const [capsBusy, setCapsBusy] = React.useState(false);
   // ── Wave #68 — focus timer prefs (server-persisted; editable here) ──
@@ -380,6 +382,7 @@ export default function SettingsPage() {
         totalAttempts: String(settings.persistenceTotalAttempts ?? 9),
         timeBudget: String(settings.persistenceTimeBudgetMinutes ?? 0),
         costBudget: String(settings.persistenceCostBudget ?? 0),
+        escalationStaleHours: String(settings.escalationStaleHours ?? 72),
       });
       // Wave #68 — focus timer prefs (honest parse; fallback [15,25,45,60])
       const focusDurations = parseFocusDurations(settings.focusDurations);
@@ -745,15 +748,17 @@ export default function SettingsPage() {
       persistenceTotalAttempts: Number(caps.totalAttempts),
       persistenceTimeBudgetMinutes: Number(caps.timeBudget),
       persistenceCostBudget: Number(caps.costBudget),
+      escalationStaleHours: Number(caps.escalationStaleHours),
     };
     if (
       !Number.isInteger(parsed.persistenceAttemptsPerStrategy) || parsed.persistenceAttemptsPerStrategy < 1 || parsed.persistenceAttemptsPerStrategy > 10 ||
       !Number.isInteger(parsed.persistenceStrategies) || parsed.persistenceStrategies < 1 || parsed.persistenceStrategies > 10 ||
       !Number.isInteger(parsed.persistenceTotalAttempts) || parsed.persistenceTotalAttempts < 1 || parsed.persistenceTotalAttempts > 50 ||
       !Number.isInteger(parsed.persistenceTimeBudgetMinutes) || parsed.persistenceTimeBudgetMinutes < 0 ||
-      !Number.isInteger(parsed.persistenceCostBudget) || parsed.persistenceCostBudget < 0
+      !Number.isInteger(parsed.persistenceCostBudget) || parsed.persistenceCostBudget < 0 ||
+      !Number.isInteger(parsed.escalationStaleHours) || parsed.escalationStaleHours < 0 || parsed.escalationStaleHours > 720
     ) {
-      toast.error("مقادیر سقف‌ها نامعتبر است (۱–۱۰، ۱–۵۰، بودجهٔ ۰ یعنی بدون سقف).");
+      toast.error("مقادیر سقف‌ها نامعتبر است (۱–۱۰، ۱–۵۰، بودجهٔ ۰ یعنی بدون سقف، یادآور ۰–۷۲۰ ساعت).");
       return;
     }
     setCapsBusy(true);
@@ -1495,6 +1500,20 @@ export default function SettingsPage() {
                 onChange={(e) => setCaps({ ...caps, costBudget: e.target.value })}
               />
             </div>
+          </div>
+          <div className="space-y-2">
+            <Label htmlFor="caps-escalation-stale">یادآور تصمیم معلق فرسوده (ساعت — ۰ یعنی خاموش)</Label>
+            <Input
+              id="caps-escalation-stale"
+              type="number"
+              min={0}
+              max={720}
+              value={caps.escalationStaleHours}
+              onChange={(e) => setCaps({ ...caps, escalationStaleHours: e.target.value })}
+            />
+            <p className="text-xs text-muted-foreground">
+              اگر پس از عبور از مرز تصمیم انسانی، این ساعت‌ها بی‌تصمیم بمانید، ضربان سیستم فقط یادآور می‌دهد — هیچ اقدام خودکاری انجام نمی‌شود.
+            </p>
           </div>
           <Button onClick={() => void saveCaps()} disabled={capsBusy} className="h-11">
             {capsBusy ? <Loader2 className="size-4 animate-spin" aria-hidden="true" /> : <Save className="size-4" aria-hidden="true" />}

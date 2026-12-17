@@ -114,6 +114,13 @@ model UserSettings {
   persistenceTotalAttempts       Int @default(9) // 1–50 total attempts (any outcome) → human review
   persistenceTimeBudgetMinutes   Int @default(0) // 0 = no budget (honest)
   persistenceCostBudget          Int @default(0) // 0 = no budget (honest); minor currency units
+  // ── Stale escalation reminder (wave #83 — «چرخهٔ بستهٔ اجرا و یادگیری») ──
+  // An OPEN escalation (the derived human-review state crossed, no fresh
+  // human decision yet) older than this asks the user to decide — the
+  // adaptive twin of PAUSE_STALE_HOURS (wave #80). 0 = the reminder is
+  // honestly OFF. The escalation state itself stays DERIVED from the ledger
+  // + the last human decision (no stored flag can drift).
+  escalationStaleHours Int @default(72) // 0 = reminder off (honest); 1–720
   createdAt            DateTime  @default(now())
   updatedAt            DateTime  @updatedAt
 

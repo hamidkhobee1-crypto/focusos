@@ -18,9 +18,12 @@ export const POST = withApi(
       create: { userId: user.id },
       update: {},
     });
+    // Wave #83 — the row is ALREADY here; passing it removes the engine's
+    // duplicated sequential settings roundtrip from the 60-second heartbeat.
     const result = await agentTick(user.id, {
       tz: settings.timezone,
       ip: clientIp(req),
+      settings,
     });
     return jsonOk({ result });
   }

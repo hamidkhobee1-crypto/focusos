@@ -27,6 +27,8 @@ import {
 } from "@/components/ui/select";
 import { Badge } from "@/components/ui/badge";
 import { Skeleton } from "@/components/ui/skeleton";
+import { REVIEW_DECISION_LABELS } from "@/lib/adaptive-constants";
+import type { WeeklyLearningReport } from "@/components/shared/api-types";
 import { ConfirmDialog } from "@/components/shared/confirm-dialog";
 import { PageHeader } from "@/components/shared/page-header";
 import { AiInsightButton } from "@/components/shared/ai-insight-button";
@@ -71,6 +73,24 @@ export default function WeeklyReviewPage() {
   const [loading, setLoading] = React.useState(true);
   const [saving, setSaving] = React.useState(false);
   const [confirmOpen, setConfirmOpen] = React.useState(false);
+  // Wave #83 — the learning section: one honest, advisory read of the REAL
+  // StrategyAttempt ledger for the SELECTED week. A failed read leaves the
+  // section absent — never a fabricated week.
+  const [learning, setLearning] = React.useState<WeeklyLearningReport | null>(null);
+
+  const loadLearning = React.useCallback(async (week: string) => {
+    if (!week) {
+      setLearning(null);
+      return;
+    }
+    try {
+      setLearning(
+        await api<WeeklyLearningReport>(`/api/weekly-review/learning?weekStart=${encodeURIComponent(week)}`)
+      );
+    } catch {
+      setLearning(null);
+    }
+  }, []);
 
   const load = React.useCallback(async () => {
     setLoading(true);
@@ -86,6 +106,7 @@ export default function WeeklyReviewPage() {
       setSelectedWeek((prev) => prev || weekStart);
       const current = rows.find((r) => r.weekStart === weekStart);
       setForm(current ? reviewToForm(current) : { ...EMPTY_WEEK_FORM });
+      void loadLearning(weekStart);
     } catch (error) {
       toast.error(error instanceof Error ? error.message : "خطای شبکه — دوباره تلاش کنید");
     } finally {
@@ -107,6 +128,7 @@ export default function WeeklyReviewPage() {
     setSelectedWeek(week);
     const record = reviews.find((r) => r.weekStart === week);
     setForm(record ? reviewToForm(record) : { ...EMPTY_WEEK_FORM });
+    void loadLearning(week);
   };
 
   const beginSave = () => {
@@ -184,6 +206,55 @@ export default function WeeklyReviewPage() {
         />
       ) : (
         <>
+          {/* Wave #83 — the learning section: what the ledger says about the
+              selected week. Every number is real; zeros are real zeros. */}
+          {learning ? (
+            <Card>
+              <CardHeader className="pb-3">
+                <CardTitle className="flex items-center gap-2 text-base">
+                  <ClipboardEdit className="size-4" aria-hidden="true" />
+                  یادگیری این هفته از دفتر اجرا
+                </CardTitle>
+                <CardDescription>
+                  از ledger واقعی تلاش‌ها و تصمیم‌ها — مشورتی؛ هیچ تجربه‌ای قانون قطعی نیست.
+                </CardDescription>
+              </CardHeader>
+              <CardContent className="space-y-3 text-sm">
+                <div className="flex flex-wrap gap-2">
+                  <Badge variant="outline" className="font-normal">{learning.attemptsThisWeek.total} تلاش</Badge>
+                  <Badge variant="outline" className="font-normal">موفق: {learning.attemptsThisWeek.byOutcome.SUCCEEDED}</Badge>
+                  <Badge variant="outline" className="font-normal">ناموفق: {learning.attemptsThisWeek.byOutcome.FAILED}</Badge>
+                  <Badge variant="outline" className="font-normal">ناقص: {learning.attemptsThisWeek.byOutcome.PARTIAL}</Badge>
+                  <Badge variant="outline" className="font-normal">نامشخص: {learning.attemptsThisWeek.byOutcome.UNRESOLVED}</Badge>
+                  <Badge variant="outline" className="font-normal">زمان واقعی: {learning.attemptsThisWeek.spentMinutes} دقیقه</Badge>
+                </div>
+                {learning.strategiesThisWeek.length > 0 ? (
+                  <ul className="space-y-1 text-muted-foreground">
+                    {learning.strategiesThisWeek.slice(0, 6).map((s) => (
+                      <li key={s.key}>
+                        «{s.sampleTitle}» — {s.succeeded > 0 ? `${s.succeeded} موفق` : `${s.failed} شکست`}
+                        {s.taskTitles && s.taskTitles.length > 0 ? ` (${s.taskTitles.join("، ")})` : ""}
+                      </li>
+                    ))}
+                  </ul>
+                ) : null}
+                {learning.decisionsThisWeek.length > 0 ? (
+                  <ul className="space-y-1 text-muted-foreground">
+                    {learning.decisionsThisWeek.slice(0, 6).map((d) => (
+                      <li key={d.id}>
+                        تصمیم ثبت‌شده برای «{d.taskTitle}»: {REVIEW_DECISION_LABELS[d.decision]} — دلیل: {d.reason.slice(0, 80)}
+                      </li>
+                    ))}
+                  </ul>
+                ) : null}
+                {learning.openEscalations.length > 0 ? (
+                  <p className="text-amber-600 dark:text-amber-400">
+                    {learning.openEscalations.length} تصمیم معلق باز — در «اجرا و یادگیری» نوبت شماست؛ هیچ اقدام خودکاری انجام نمی‌شود.
+                  </p>
+                ) : null}
+              </CardContent>
+            </Card>
+          ) : null}
           <Card>
             <CardHeader className="pb-3">
               <CardTitle className="flex items-center gap-2 text-base">

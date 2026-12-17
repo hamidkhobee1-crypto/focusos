@@ -44,6 +44,8 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { formatDateFa } from "@/components/shared/format";
+import { useSettings } from "@/components/shared/settings-context";
+import type { WeeklyLearningReport } from "@/components/shared/api-types";
 import {
   ATTEMPT_OUTCOME_LABELS,
   FAILURE_CATEGORY_LABELS,
@@ -177,6 +179,7 @@ function formatMoney(minor: number): string {
 }
 
 export default function AdaptivePage() {
+  const { settings } = useSettings();
   const [summary, setSummary] = React.useState<AdaptiveSummary | null>(null);
   const [attempts, setAttempts] = React.useState<AttemptDto[]>([]);
   const [openCount, setOpenCount] = React.useState(0);
@@ -222,6 +225,17 @@ export default function AdaptivePage() {
   const [reviewDecision, setReviewDecision] = React.useState<ReviewDecision>("CONTINUE_NEW_ROUND");
   const [reviewReason, setReviewReason] = React.useState("");
   const [reviewBusy, setReviewBusy] = React.useState(false);
+  // Wave #83 — the «این هفته» learning panel: one honest read of the REAL
+  // ledger for the current Iranian week (Saturday-start). Advisory only.
+  const [weekly, setWeekly] = React.useState<WeeklyLearningReport | null>(null);
+
+  const loadWeekly = React.useCallback(async () => {
+    try {
+      setWeekly(await api<WeeklyLearningReport>("/api/weekly-review/learning"));
+    } catch {
+      // The panel stays absent honestly if the read fails — never a fake week.
+    }
+  }, []);
 
   const loadSummary = React.useCallback(async () => {
     try {
@@ -278,12 +292,13 @@ export default function AdaptivePage() {
     void loadSummary();
     void loadAttempts(1, "ALL");
     void loadOpenTasks();
-  }, [loadSummary, loadAttempts, loadOpenTasks]);
+    void loadWeekly();
+  }, [loadSummary, loadAttempts, loadOpenTasks, loadWeekly]);
 
   const refreshAll = React.useCallback(async () => {
-    await Promise.all([loadSummary(), loadAttempts(page, outcomeFilter), loadOpenTasks()]);
+    await Promise.all([loadSummary(), loadAttempts(page, outcomeFilter), loadOpenTasks(), loadWeekly()]);
     if (taskId) void loadMemory(taskId);
-  }, [loadSummary, loadAttempts, loadOpenTasks, loadMemory, page, outcomeFilter, taskId]);
+  }, [loadSummary, loadAttempts, loadOpenTasks, loadMemory, loadWeekly, page, outcomeFilter, taskId]);
 
   const openStartDialog = () => {
     setStrategyTitle("");
@@ -494,6 +509,47 @@ export default function AdaptivePage() {
                 {FAILURE_CATEGORY_LABELS[c.category]}: {formatMoney(c.count)} بار
               </Badge>
             ))}
+          </CardContent>
+        </Card>
+      ) : null}
+
+      {/* Wave #83 — the «این هفته» panel: the REAL week from the ledger,
+          shown calmly next to the caps and decisions. Renders only when the
+          weekly read succeeded; an empty week renders its real zeros. */}
+      {weekly ? (
+        <Card>
+          <CardHeader className="pb-3">
+            <CardTitle className="text-base">یادگیری این هفته</CardTitle>
+            <CardDescription>
+              از دفتر واقعی تلاش‌ها — هفتهٔ {formatDateFa(weekly.weekStart, settings?.timezone ?? "Asia/Tehran")} تا {formatDateFa(weekly.weekEnd, settings?.timezone ?? "Asia/Tehran")}؛ مشورتی، هرگز قطعی نیست.
+            </CardDescription>
+          </CardHeader>
+          <CardContent className="space-y-3 text-sm">
+            <div className="flex flex-wrap gap-2">
+              <Badge variant="outline" className="font-normal">{formatMoney(weekly.attemptsThisWeek.total)} تلاش این هفته</Badge>
+              <Badge variant="outline" className="font-normal">موفق: {formatMoney(weekly.attemptsThisWeek.byOutcome.SUCCEEDED)}</Badge>
+              <Badge variant="outline" className="font-normal">ناقص: {formatMoney(weekly.attemptsThisWeek.byOutcome.PARTIAL)}</Badge>
+              <Badge variant="outline" className="font-normal">ناموفق: {formatMoney(weekly.attemptsThisWeek.byOutcome.FAILED)}</Badge>
+              <Badge variant="outline" className="font-normal">نامشخص: {formatMoney(weekly.attemptsThisWeek.byOutcome.UNRESOLVED)}</Badge>
+              <Badge variant="outline" className="font-normal">زمان واقعی: {formatMoney(weekly.attemptsThisWeek.spentMinutes)} دقیقه</Badge>
+            </div>
+            {weekly.strategiesThisWeek.length > 0 ? (
+              <ul className="space-y-1">
+                {weekly.strategiesThisWeek.slice(0, 6).map((s) => (
+                  <li key={s.key} className="text-muted-foreground">
+                    «{s.sampleTitle}» — {s.succeeded > 0 ? `${formatMoney(s.succeeded)} موفق` : `${formatMoney(s.failed)} شکست`}
+                    {s.taskTitles && s.taskTitles.length > 0 ? ` (${s.taskTitles.join("، ")})` : ""}
+                  </li>
+                ))}
+              </ul>
+            ) : (
+              <p className="text-muted-foreground">این هفته تلاش ثبت‌نشده‌ای در دفتر نیست — صفرِ واقعی، نه نبود داده.</p>
+            )}
+            {weekly.openEscalations.length > 0 ? (
+              <p className="text-amber-600 dark:text-amber-400">
+                {formatMoney(weekly.openEscalations.length)} تصمیم معلق — کارت «نیازمند تصمیم شما» پایین‌تر.
+              </p>
+            ) : null}
           </CardContent>
         </Card>
       ) : null}

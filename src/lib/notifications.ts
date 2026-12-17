@@ -20,6 +20,7 @@ export const NOTIFICATION_TYPES = [
   "TASK_DUE_SOON",
   "TASK_OVERDUE",
   "PAUSE_STALE",
+  "ESCALATION_STALE",
   "SYSTEM",
 ] as const;
 export type NotificationType = (typeof NOTIFICATION_TYPES)[number];
@@ -32,6 +33,7 @@ export const NOTIFICATION_TYPE_LABELS: Record<NotificationType, string> = {
   TASK_DUE_SOON: "ددلاین نزدیک",
   TASK_OVERDUE: "وظیفه عقب‌افتاده",
   PAUSE_STALE: "توقف فرسوده",
+  ESCALATION_STALE: "تصمیم معلق فرسوده",
   SYSTEM: "سیستم",
 };
 
@@ -126,6 +128,28 @@ export function pauseStaleNotification(
     title: "توقف فرسوده — تعیین تکلیف",
     body: `«${taskTitle}» حدود ${pausedHours} ساعت متوقف مانده است (دلیل ثبت‌شده: ${reason}). سراغش برو: از سر بگیر، زمان‌بندی کن یا صادقانه لغوش کن — در دفتر توقف‌ها.`,
     linkUrl: "/pauses",
+  };
+}
+
+/**
+ * Wave #83 — an OPEN escalation (the derived human-review state crossed,
+ * no fresh human decision yet) older than escalationStaleHours asks the
+ * user to decide. The engine NEVER decides on its own — this reminder is
+ * the honest twin of pauseStaleNotification: it asks, it never acts. The
+ * dedupe key carries the escalation-window stamp (the last human decision
+ * or the oldest crossing failure), so a fresh decision re-opening the
+ * window allows a fresh nudge — one per window, never a drumbeat.
+ */
+export function escalationStaleNotification(
+  taskTitle: string,
+  failedStrategies: number,
+  staleHours: number
+): NotifyCopy {
+  return {
+    type: "ESCALATION_STALE",
+    title: "تصمیم معلق فرسوده — نوبت شماست",
+    body: `«${taskTitle}»: ${failedStrategies} راهبرد مستقل شکست خورده و مرز تصمیم انسانی عبور شده است — حدود ${staleHours} ساعت است که بی‌تصمیم مانده. هیچ اقدام خودکاری انجام نمی‌شود؛ تصمیم در «اجرا و یادگیری» با شماست.`,
+    linkUrl: "/adaptive",
   };
 }
 

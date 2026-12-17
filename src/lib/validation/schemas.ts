@@ -587,6 +587,10 @@ export const settingsUpdateSchema = z.object({
   persistenceTotalAttempts: z.number().int().min(1).max(50).optional(),
   persistenceTimeBudgetMinutes: z.number().int().min(0).max(1_000_000).optional(),
   persistenceCostBudget: z.number().int().min(0).max(1_000_000_000_000).optional(),
+  // ── Stale escalation reminder (wave #83) — the adaptive twin of
+  // PAUSE_STALE_HOURS: 0 = the reminder is honestly OFF, never a fake
+  // "no stale escalations".
+  escalationStaleHours: z.number().int().min(0).max(720).optional(),
   // Set to true only by the profile-save action → stamps profileCompletedAt.
   markProfileComplete: z.boolean().optional(),
 });

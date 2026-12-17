@@ -31,6 +31,7 @@ import {
   PauseCircle,
   Radar,
   Sparkles,
+  SquareStack,
   Trash2,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -67,6 +68,9 @@ const TYPE_META: Record<
   TASK_OVERDUE: { label: "عقب‌افتاده", icon: AlarmClock, tone: "text-red-500" },
   // Wave #80 — the «تعیین تکلیف» nudge for stale OPEN pauses.
   PAUSE_STALE: { label: "توقف فرسوده", icon: PauseCircle, tone: "text-destructive" },
+  // Wave #83 — the «نوبت شماست» nudge for stale OPEN escalations. The
+  // reminder asks; the engine NEVER decides on its own.
+  ESCALATION_STALE: { label: "تصمیم معلق فرسوده", icon: SquareStack, tone: "text-amber-600" },
   SYSTEM: { label: "سیستم", icon: Sparkles, tone: "text-violet-500" },
 };
 

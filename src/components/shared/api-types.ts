@@ -26,6 +26,7 @@ export interface NotificationDto {
     | "TASK_DUE_SOON"
     | "TASK_OVERDUE"
     | "PAUSE_STALE"
+    | "ESCALATION_STALE"
     | "SYSTEM";
   title: string;
   body: string;
@@ -56,6 +57,8 @@ export interface SettingsDto {
   persistenceTotalAttempts?: number;
   persistenceTimeBudgetMinutes?: number;
   persistenceCostBudget?: number;
+  // Wave #83 — stale-escalation reminder threshold (0 = reminder honestly off)
+  escalationStaleHours?: number;
   // Personal Operating Profile (0/empty/UNKNOWN = not provided yet)
   skills?: string; // JSON string[]
   weeklyFreeHours?: number;
@@ -547,6 +550,9 @@ export interface PlanItem {
   reasons?: string[];
   approach?: string[];
   resources?: ActionResource[];
+  // Wave #83 — real strategy-memory advisory chips; ABSENT when the task has
+  // no closed ledger rows (honest "no history yet"). Advisory: never blocks.
+  memory?: TaskMemoryAdvice;
   source: "SYSTEM" | "USER";
 }
 
@@ -815,4 +821,60 @@ export interface Decision {
   status: "OPEN" | "EVALUATED";
   createdAt: string;
   updatedAt: string;
+}
+
+/* --------------------- Adaptive learning (wave #83) --------------------- */
+
+/** One aggregated real-strategy memory entry (shared by memory + weekly). */
+export interface StrategyMemoryEntry {
+  key: string;
+  sampleTitle: string;
+  failed: number;
+  succeeded: number;
+  partial: number;
+  unresolved: number;
+  sampleCount: number;
+  /** Honest sample-size signal — a low-sample experience never reads as a law. */
+  sampleWeight: "LOW_SAMPLE" | "SUFFICIENT";
+  lastOutcome: "SUCCEEDED" | "PARTIAL" | "UNRESOLVED" | "FAILED" | null;
+  lastEndedAt?: string | null;
+  taskTitles?: string[];
+}
+
+/** Per-task advisory memory chips on the daily plan (read-only, never blocks). */
+export interface TaskMemoryAdvice {
+  taskId: string;
+  avoid: StrategyMemoryEntry[];
+  prefer: StrategyMemoryEntry[];
+  advisory: true;
+}
+
+export interface WeeklyLearningReport {
+  weekStart: string;
+  weekEnd: string;
+  attemptsThisWeek: {
+    total: number;
+    byOutcome: Record<"SUCCEEDED" | "PARTIAL" | "UNRESOLVED" | "FAILED", number>;
+    topFailureCategories: { category: string; count: number }[];
+    spentMinutes: number;
+    spentCost: number;
+  };
+  strategiesThisWeek: StrategyMemoryEntry[];
+  decisionsThisWeek: {
+    id: string;
+    taskId: string;
+    taskTitle: string;
+    decision: "CONTINUE_NEW_ROUND" | "RESCOPE" | "PAUSE_FOR_RESOURCES" | "CONCLUDE_MANUALLY";
+    reason: string;
+    createdAt: string;
+  }[];
+  openEscalations: {
+    taskId: string;
+    taskTitle: string;
+    escalateReason: "STRATEGIES" | "TOTAL_ATTEMPTS" | null;
+    failedStrategyClusters: { sampleTitle: string; failed: number }[];
+    totalAttemptsSinceDecision: number;
+    staleForHours: number | null;
+  }[];
+  advisory: true;
 }

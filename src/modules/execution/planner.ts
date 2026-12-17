@@ -14,6 +14,7 @@ import {
   type SuggestionTask,
 } from "@/modules/execution/daily-suggest";
 import { buildActionResources, type ActionResource } from "@/modules/execution/action-resources";
+import { memoryAdviceForTasks, type TaskMemoryAdvice } from "@/modules/execution/attempts";
 import { writeAudit } from "@/lib/audit";
 
 async function getUserTz(userId: string): Promise<{ tz: string; capacity: number }> {
@@ -38,6 +39,13 @@ interface PlanItemEnrichment {
   reasons: string[];
   approach: string[];
   resources: ActionResource[];
+  /**
+   * Wave #83 — real strategy-memory advisory chips (avoid/prefer with real
+   * sample counts and LOW_SAMPLE/SUFFICIENT labels). Read-only, advisory —
+   * it never blocks planning; ABSENT when the task has no closed ledger
+   * rows (the honest "no history yet", never a fabricated suggestion).
+   */
+  memory?: TaskMemoryAdvice;
 }
 
 function parseReasons(reasonsJson: string): string[] {
@@ -63,6 +71,32 @@ function enrichPlan<T extends { items: PlanItemRow[] }>(
   plan: T
 ): Omit<T, "items"> & { items: Array<T["items"][number] & PlanItemEnrichment> } {
   return { ...plan, items: plan.items.map(enrichItem) };
+}
+
+/**
+ * Wave #83 — one bounded read per plan view (not per item) attaches the
+ * real strategy-memory advice to the items that have a task AND actual
+ * closed ledger rows. Read-only: nothing here writes to DailyPlan, blocks
+ * an item, or invents history for an empty task — the plan shape is
+ * otherwise byte-identical.
+ */
+async function attachMemoryAdvice<P extends { items: Array<PlanItemRow & { taskId?: string | null }> }>(
+  userId: string,
+  plan: P
+): Promise<P> {
+  const taskIds = Array.from(
+    new Set(plan.items.map((i) => i.taskId).filter((t): t is string => Boolean(t)))
+  );
+  if (taskIds.length === 0) return plan;
+  const advice = await memoryAdviceForTasks(userId, taskIds);
+  if (advice.size === 0) return plan;
+  return {
+    ...plan,
+    items: plan.items.map((item) => {
+      const entry = item.taskId ? advice.get(item.taskId) : undefined;
+      return entry ? { ...item, memory: entry } : item;
+    }),
+  };
 }
 
 async function ensurePlan(userId: string, tz: string, capacity: number, day: string) {
@@ -113,7 +147,7 @@ export async function getPlanForDay(userId: string, day?: string) {
   const { tz, capacity } = await getUserTz(userId);
   const target = day ?? dayStringInTz(new Date(), tz);
   const plan = await ensurePlan(userId, tz, capacity, target);
-  return enrichPlan(plan);
+  return attachMemoryAdvice(userId, enrichPlan(plan));
 }
 
 export async function generatePlan(
@@ -125,7 +159,7 @@ export async function generatePlan(
   const target = opts.date ?? dayStringInTz(new Date(), tz);
   const plan = await ensurePlan(userId, tz, capacity, target);
   if (plan.isRestDay) {
-    return { plan: enrichPlan(plan), restDay: true as const, suggestions: [] as Suggestion[] };
+    return { plan: await attachMemoryAdvice(userId, enrichPlan(plan)), restDay: true as const, suggestions: [] as Suggestion[] };
   }
   const { result } = await openTaskSuggestions(userId, tz, capacity);
   if (opts.replacePending) {
@@ -161,7 +195,7 @@ export async function generatePlan(
     where: { userId_date: { userId, date: target } },
     include: { items: { orderBy: { order: "asc" } } },
   });
-  return { plan: enrichPlan(updated), restDay: false as const, suggestions: result.suggestions };
+  return { plan: await attachMemoryAdvice(userId, enrichPlan(updated)), restDay: false as const, suggestions: result.suggestions };
 }
 
 export async function addManualItem(

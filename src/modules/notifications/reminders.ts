@@ -19,7 +19,9 @@ import {
   taskDueSoonNotification,
   taskOverdueNotification,
   pauseStaleNotification,
+  escalationStaleNotification,
 } from "@/lib/notifications";
+import { deriveTaskGuard, escalationStaleHoursFromSettings } from "@/modules/execution/attempts";
 
 /** Tasks due within this horizon notify once (decision #43: 48 hours). */
 export const REMINDER_WINDOW_HOURS = 48;
@@ -37,6 +39,14 @@ const SCAN_TAKE = 10;
 export const PAUSE_STALE_HOURS = 72;
 /** Hard cap on fresh stale-pause rows per sync (added to the deadline cap). */
 export const MAX_PAUSE_REMINDERS_PER_SYNC = 3;
+
+/**
+ * Wave #83 — an OPEN escalation (the derived human-review state crossed,
+ * no fresh human decision yet) older than the user's escalationStaleHours
+ * asks the user to decide. The threshold is per-user and 0 means the
+ * reminder is honestly OFF.
+ */
+export const MAX_ESCALATION_REMINDERS_PER_SYNC = 3;
 
 const OPEN_STATUSES = ["TODO", "IN_PROGRESS", "BLOCKED", "REVIEW"] as const;
 
@@ -158,6 +168,82 @@ export async function syncStalePauseReminders(
     return { created };
   } catch (error) {
     console.error("[reminders] stale-pause reminder sync failed (best-effort):", error);
+    return { created: 0 };
+  }
+}
+
+/**
+ * Wave #83 — stale-escalation reminders, same DNA as the deadline and
+ * stale-pause syncs: best-effort (never throws), idempotent (dedupe on
+ * userId + type + relatedId = a WINDOW stamp, not just the task id),
+ * bounded (scan + per-sync caps), honest (only tasks whose DERIVED guard
+ * says the human-review line is crossed; staleFor = since the window
+ * opened, i.e. the last human decision or — with none — the oldest
+ * crossing failure). The reminder ASKS for a decision; it never makes one,
+ * never mutates the task, and a fresh human decision (CONTINUE_NEW_ROUND
+ * included) legitimately opens a new window with a new dedupe key.
+ *
+ * escalationStaleHours = 0 means the reminder is honestly OFF — an absent
+ * nudge is recorded, never a fabricated "no stale escalations".
+ */
+export async function syncStaleEscalationReminders(
+  userId: string,
+  now: number = Date.now()
+): Promise<{ created: number }> {
+  try {
+    const settings = await db.userSettings.findUnique({ where: { userId } });
+    const staleHours = escalationStaleHoursFromSettings(settings);
+    if (staleHours <= 0) return { created: 0 };
+
+    const failedRows = await db.strategyAttempt.findMany({
+      where: { userId, outcome: "FAILED" },
+      orderBy: { startedAt: "desc" },
+      take: 200,
+      select: { taskId: true },
+    });
+    const taskIds = Array.from(new Set(failedRows.map((r) => r.taskId))).slice(0, SCAN_TAKE);
+    if (taskIds.length === 0) return { created: 0 };
+
+    const taskRows = await db.task.findMany({
+      where: { userId, id: { in: taskIds } },
+      select: { id: true, title: true },
+    });
+
+    let created = 0;
+    for (const taskId of taskIds) {
+      if (created >= MAX_ESCALATION_REMINDERS_PER_SYNC) break;
+      const taskRow = taskRows.find((t) => t.id === taskId);
+      if (!taskRow) continue;
+      const guard = await deriveTaskGuard(db, userId, taskId);
+      if (!guard.escalateReached) continue;
+      const windowRows = guard.lastDecisionAt ? guard.failedClustersSinceDecision : guard.failedClustersAllTime;
+      const stamps = windowRows.flatMap((c) =>
+        c.attempts.map((a) => (a.endedAt && a.endedAt.getTime() > 0 ? a.endedAt.getTime() : now))
+      );
+      if (stamps.length === 0) continue;
+      const staleAt = Math.min(...stamps);
+      const staleForHours = Math.max(1, Math.floor((now - staleAt) / 3_600_000));
+      if (staleForHours < staleHours) continue;
+      // Dedupe on the WINDOW, not the task: a fresh human decision opens a
+      // fresh window (new stamp) and thereby allows one honest new nudge.
+      const relatedId = `escalation-${taskId}-${new Date(staleAt).toISOString()}`;
+      if (await alreadyNotified(userId, "ESCALATION_STALE", relatedId)) continue;
+      await notifyUser(
+        userId,
+        {
+          ...escalationStaleNotification(
+            taskRow.title,
+            guard.failedClustersSinceDecision.length,
+            staleForHours
+          ),
+          relatedId,
+        }
+      );
+      created += 1;
+    }
+    return { created };
+  } catch (error) {
+    console.error("[reminders] stale-escalation reminder sync failed (best-effort):", error);
     return { created: 0 };
   }
 }

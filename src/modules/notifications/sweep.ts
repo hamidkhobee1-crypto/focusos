@@ -34,6 +34,7 @@ import { hourInTz, isQuietHour, parseAgentPrefs } from "@/lib/agent-prefs";
 import {
   syncDeadlineReminders,
   syncStalePauseReminders,
+  syncStaleEscalationReminders,
   REMINDER_WINDOW_HOURS,
   PAUSE_STALE_HOURS,
 } from "@/modules/notifications/reminders";
@@ -61,6 +62,9 @@ export interface ReminderSweepSummary {
   remindersCreated: number;
   /** Wave #80 — fresh stale-pause nudges, kept SEPARATE from deadline counts. */
   pauseRemindersCreated: number;
+  /** Wave #83 — fresh stale-escalation nudges, their OWN honest counter
+   *  (never folded into deadline or pause numbers). */
+  escalationRemindersCreated: number;
   quietHoursSkipped: number;
   failures: ReminderSweepFailure[];
   truncated: boolean;
@@ -99,6 +103,15 @@ export function reminderCandidateWhere(now: number): Prisma.TaskWhereInput {
           some: { resolvedAt: null, pausedAt: { lt: staleCutoff } },
         },
       },
+      // Wave #83 — a task with ANY failed strategy attempt is an escalation
+      // REMINDER candidate. This is deliberately the WIDE filter (bounded by
+      // the same maxUsers batch): the per-user sync is the precise one — it
+      // re-derives the real guard and only nudges genuinely stale escalations.
+      {
+        strategyAttempts: {
+          some: { outcome: "FAILED" },
+        },
+      },
     ],
   };
 }
@@ -115,6 +128,7 @@ export async function runReminderSweep(
     maxUsers?: number;
     sync?: SyncFn;
     pauseSync?: SyncFn;
+    escalationSync?: SyncFn;
     listCandidates?: () => Promise<ReminderSweepCandidate[]>;
     countCandidates?: () => Promise<number>;
     loadProfiles?: (userIds: string[]) => Promise<Map<string, ReminderSweepProfile>>;
@@ -126,6 +140,8 @@ export async function runReminderSweep(
     opts.sync ?? ((userId, at) => syncDeadlineReminders(userId, at));
   const pauseSync: SyncFn =
     opts.pauseSync ?? ((userId, at) => syncStalePauseReminders(userId, at));
+  const escalationSync: SyncFn =
+    opts.escalationSync ?? ((userId, at) => syncStaleEscalationReminders(userId, at));
 
   const where = reminderCandidateWhere(now.getTime());
   const listCandidates =
@@ -168,9 +184,29 @@ export async function runReminderSweep(
     synced: 0,
     remindersCreated: 0,
     pauseRemindersCreated: 0,
+    escalationRemindersCreated: 0,
     quietHoursSkipped: 0,
     failures: [],
     truncated: candidates > rows.length,
+  };
+
+  // Wave #83 — the per-user syncs are INDEPENDENT of each other (each reads
+  // its own ledger slice), so they now run in PARALLEL with per-sync failure
+  // isolation: one sync's error lands in `failures` verbatim and can never
+  // mask or cancel the others. This is the same topology fix that wave #79
+  // gave the report path (recorded telemetry: the /api/agent/tick +
+  // /api/notifications exceededCpu cluster) — fewer wall-clock roundtrips,
+  // identical output, no sequential read returns to the hot path.
+  const runSync = async (label: string, fn: () => Promise<{ created: number }>): Promise<{ created: number } | { error: string }> => {
+    try {
+      return await fn();
+    } catch (error) {
+      // The DEADLINE error keeps its exact prior shape (no prefix — the
+      // documented contract pinned by the isolation test); the pause and
+      // escalation errors carry their own labels for honest disambiguation.
+      const base = errorMessage(error);
+      return { error: label ? `${label}: ${base}` : base };
+    }
   };
 
   for (const row of rows) {
@@ -184,13 +220,36 @@ export async function runReminderSweep(
         summary.quietHoursSkipped += 1;
         continue;
       }
-      const result = await sync(row.userId, now.getTime());
-      summary.synced += 1;
-      summary.remindersCreated += result.created;
+      const [deadlineRes, pauseRes, escalationRes] = await Promise.all([
+        runSync("", () => sync(row.userId, now.getTime())),
+        runSync("pause", () => pauseSync(row.userId, now.getTime())),
+        runSync("escalation", () => escalationSync(row.userId, now.getTime())),
+      ]);
+      // `synced` keeps its EXACT prior meaning: the deadline sync completing
+      // without a throw. A failed deadline sync lands in failures with its
+      // EXACT prior message shape (no label — the documented contract) and
+      // does NOT count as synced; the parallel pause/escalation syncs carry
+      // their own labeled errors so a mixed failure is never ambiguous.
+      if ("created" in deadlineRes) {
+        summary.synced += 1;
+        summary.remindersCreated += deadlineRes.created;
+      } else {
+        summary.failures.push({ userId: row.userId, error: deadlineRes.error });
+      }
       // Wave #80 — the pause ledger's own sync, its own honest counter:
       // a pause nudge is NEVER folded into the deadline number.
-      const pauseResult = await pauseSync(row.userId, now.getTime());
-      summary.pauseRemindersCreated += pauseResult.created;
+      if ("created" in pauseRes) {
+        summary.pauseRemindersCreated += pauseRes.created;
+      } else {
+        summary.failures.push({ userId: row.userId, error: pauseRes.error });
+      }
+      // Wave #83 — the escalation ledger's own sync, its own honest counter:
+      // an escalation nudge is NEVER folded into the deadline or pause numbers.
+      if ("created" in escalationRes) {
+        summary.escalationRemindersCreated += escalationRes.created;
+      } else {
+        summary.failures.push({ userId: row.userId, error: escalationRes.error });
+      }
     } catch (error) {
       summary.failures.push({ userId: row.userId, error: errorMessage(error) });
     }
@@ -208,6 +267,7 @@ export async function runReminderSweep(
       synced: summary.synced,
       remindersCreated: summary.remindersCreated,
       pauseRemindersCreated: summary.pauseRemindersCreated,
+      escalationRemindersCreated: summary.escalationRemindersCreated,
       quietHoursSkipped: summary.quietHoursSkipped,
       truncated: summary.truncated,
       failures: summary.failures,

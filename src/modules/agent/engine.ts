@@ -78,22 +78,42 @@ export interface AgentTickResult {
 const OPEN_STATUSES = new Set(["TODO", "IN_PROGRESS", "REVIEW"]);
 
 /**
+ * Wave #83 — the caller may pass the settings row it ALREADY upserted
+ * (the /api/agent/tick route did, one roundtrip before). Without it the
+ * engine upserts as before — identical behavior for every other caller.
+ * This removes a duplicated sequential settings roundtrip from the hot
+ * 60-second heartbeat (recorded telemetry: the tick+notifications
+ * exceededCpu cluster) with byte-identical semantics.
+ */
+export interface AgentTickSettings {
+  timezone: string;
+  dailyCapacityMinutes: number;
+  agentMode: string;
+  agentPrefs: string;
+  agentKilledAt: Date | null;
+  agentKillReason: string;
+  agentPreviousMode: string;
+  agentActionsDate: string;
+  agentActionsCount: number;
+}
+
+/**
  * One agent heartbeat. Safe by construction: every write path is bounded,
  * logged to AuditLog, capped per day, and suppressed by quiet hours / kill
  * switch / rest day. Never throws for expected business states.
  */
 export async function agentTick(
   userId: string,
-  opts: { tz: string; todayIso?: string; now?: Date; ip?: string }
+  opts: { tz: string; todayIso?: string; now?: Date; ip?: string; settings?: AgentTickSettings }
 ): Promise<AgentTickResult> {
   const now = opts.now ?? new Date();
   const today = opts.todayIso ?? dayStringInTz(now, opts.tz);
 
-  const settings = await db.userSettings.upsert({
+  const settings = opts.settings ?? (await db.userSettings.upsert({
     where: { userId },
     create: { userId },
     update: {},
-  });
+  }));
 
   const mode = parseAgentMode(settings.agentMode);
   const prefs = parseAgentPrefs(settings.agentPrefs);
@@ -246,21 +266,25 @@ export async function agentTick(
       create: { userId, date: today, capacityMinutes: settings.dailyCapacityMinutes },
       update: {},
     });
-    let order = 10;
-    for (const s of suggest.suggestions) {
-      await db.dailyPlanItem.create({
-        data: {
-          planId: planRow.id,
-          taskId: s.taskId,
-          title: s.title,
-          plannedMinutes: s.plannedMinutes,
-          order: order++,
-          suggestionScore: s.score,
-          reasonsJson: JSON.stringify(s.reasons ?? []),
-          source: "SYSTEM",
-        },
-      });
-    }
+    // Wave #83 — the item creates are INDEPENDENT rows (distinct order values
+    // computed inline), so they run in PARALLEL: identical rows, identical
+    // order fields, fewer sequential roundtrips on the agent path.
+    await Promise.all(
+      suggest.suggestions.map((s, idx) =>
+        db.dailyPlanItem.create({
+          data: {
+            planId: planRow.id,
+            taskId: s.taskId,
+            title: s.title,
+            plannedMinutes: s.plannedMinutes,
+            order: 10 + idx,
+            suggestionScore: s.score,
+            reasonsJson: JSON.stringify(s.reasons ?? []),
+            source: "SYSTEM",
+          },
+        })
+      )
+    );
     autoActions.push({
       type: "PLAN_ENSURED",
       detail: `${suggest.suggestions.length} اقدام برای امروز در برنامه ثبت شد`,

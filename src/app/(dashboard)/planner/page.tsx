@@ -62,6 +62,7 @@ import { extractPlan } from "@/components/shared/plan-utils";
 import { useSettings } from "@/components/shared/settings-context";
 import { formatDayStringFa, formatFa, formatMinutes } from "@/components/shared/format";
 import { ActionResourcesBlock } from "@/components/shared/action-resources-block";
+import { MemoryAdviceChips } from "@/components/shared/memory-advice-chips";
 import { buildFounderStudySuggestions } from "@/modules/execution/action-resources";
 import type { DailyPlan, GeneratePlanResponse, PlanItem } from "@/components/shared/api-types";
 
@@ -395,6 +396,8 @@ export default function PlannerPage() {
                                   resources={item.resources}
                                 />
                               ) : null}
+                              {/* Wave #83 — real strategy-memory advisory chips (only with real ledger rows). */}
+                              {!item.done ? <MemoryAdviceChips memory={item.memory} /> : null}
                             </div>
                             <div className="flex shrink-0 gap-1">
                               <Button

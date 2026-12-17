@@ -21,7 +21,12 @@ export function prepareTestDatabase(): void {
   // engine cannot create it on every CI/filesystem permission layout.
   mkdirSync(DB_DIR, { recursive: true });
   if (existsSync(TEST_DB)) rmSync(TEST_DB);
-  execSync(`bunx prisma migrate deploy`, {
+  // Wave #83 note: resolved via the LOCKED local binary (node_modules/.bin)
+  // instead of `bunx` — bunx can resolve a DIFFERENT prisma from the runner
+  // cache, and a version/schema mismatch silently skips new migrations
+  // (observed live: the wave-#83 column was missing from the test DB). The
+  // locked local binary always matches the generated client.
+  execSync("./node_modules/.bin/prisma migrate deploy", {
     env: { ...process.env, DATABASE_URL: `file:${TEST_DB}` },
     stdio: "pipe",
     cwd: PROJECT_ROOT,

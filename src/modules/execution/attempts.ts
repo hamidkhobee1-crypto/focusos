@@ -53,6 +53,7 @@ import {
   type ReviewDecision,
 } from "@/lib/adaptive-constants";
 import { isSameStrategy, areSimilarTasks, strategyKey, tokens } from "@/lib/strategy-similarity";
+import { weekStartString, isValidDayString, dayStringInTz, startOfDayInTz } from "@/lib/time";
 
 export {
   ADAPTIVE_DEFAULTS,
@@ -103,6 +104,17 @@ export function capsFromSettings(settings: {
 export async function getAdaptiveCaps(userId: string): Promise<AdaptiveCaps> {
   const settings = await db.userSettings.findUnique({ where: { userId } });
   return capsFromSettings(settings);
+}
+
+/**
+ * Wave #83 — the per-user stale-escalation reminder threshold. 72h default
+ * (the PAUSE_STALE_HOURS twin); 0 = the reminder is honestly OFF. Clamped
+ * 0–720 so a bad value can never create an unbounded heartbeat scan.
+ */
+export function escalationStaleHoursFromSettings(settings: {
+  escalationStaleHours?: number | null;
+} | null | undefined): number {
+  return clampInt(settings?.escalationStaleHours, 0, 720, 72);
 }
 
 /**
@@ -754,6 +766,95 @@ export async function memoryForTask(userId: string, taskId: string): Promise<Mem
 
 const LIST_TAKE = 20;
 
+export interface TaskMemoryAdvice {
+  taskId: string;
+  avoid: StrategyMemoryEntry[];
+  prefer: StrategyMemoryEntry[];
+  /** Advisory only — no entry here can ever block or mutate anything. */
+  advisory: true;
+}
+
+/**
+ * Wave #83 — the DAILY-PLAN pre-selection memory: the same advisory rule as
+ * memoryForTask (chronological MEMBERSHIP clusters, avoid = failed ≥2 with
+ * zero successes, prefer = succeeded ≥1 with zero failures, honest sample
+ * labels), applied to MANY tasks in ONE bounded read — so the plan response
+ * can carry real experience chips without N×heavy queries on the hot GET.
+ * A task with no closed ledger rows simply gets NO entry (absence = the
+ * honest "no history yet", never a fabricated suggestion).
+ */
+export async function memoryAdviceForTasks(
+  userId: string,
+  taskIds: string[]
+): Promise<Map<string, TaskMemoryAdvice>> {
+  const ids = Array.from(new Set(taskIds.filter(Boolean))).slice(0, 20);
+  const out = new Map<string, TaskMemoryAdvice>();
+  if (ids.length === 0) return out;
+  const rows = await db.strategyAttempt.findMany({
+    where: { userId, taskId: { in: ids }, outcome: { not: null } },
+    orderBy: { startedAt: "asc" },
+    take: 500,
+  });
+  const byTask = new Map<string, typeof rows>();
+  for (const row of rows) {
+    const list = byTask.get(row.taskId) ?? [];
+    list.push(row);
+    byTask.set(row.taskId, list);
+  }
+  for (const [taskId, taskRows] of byTask) {
+    // The SAME membership rule and asc direction as the enforcement and
+    // advisory clustering: a reworded retry aggregates, never fragments.
+    const clusters: { titles: string[]; entry: StrategyMemoryEntry }[] = [];
+    for (const row of taskRows) {
+      if (!row.outcome) continue;
+      const existing = clusters.find((c) =>
+        c.titles.some((t) => isSameStrategy(row.strategyTitle, t))
+      );
+      if (existing) {
+        existing.titles.push(row.strategyTitle);
+        existing.entry.failed += row.outcome === "FAILED" ? 1 : 0;
+        existing.entry.succeeded += row.outcome === "SUCCEEDED" ? 1 : 0;
+        existing.entry.partial += row.outcome === "PARTIAL" ? 1 : 0;
+        existing.entry.unresolved += row.outcome === "UNRESOLVED" ? 1 : 0;
+        existing.entry.sampleCount += 1;
+        existing.entry.lastOutcome = row.outcome as AttemptOutcome;
+        existing.entry.lastEndedAt = (row.endedAt ?? row.startedAt).toISOString();
+        existing.entry.sampleWeight =
+          existing.entry.sampleCount >= 3 ? "SUFFICIENT" : "LOW_SAMPLE";
+      } else {
+        clusters.push({
+          titles: [row.strategyTitle],
+          entry: {
+            key: row.strategyKey || strategyKey(row.strategyTitle),
+            sampleTitle: row.strategyTitle,
+            failed: row.outcome === "FAILED" ? 1 : 0,
+            succeeded: row.outcome === "SUCCEEDED" ? 1 : 0,
+            partial: row.outcome === "PARTIAL" ? 1 : 0,
+            unresolved: row.outcome === "UNRESOLVED" ? 1 : 0,
+            sampleCount: 1,
+            sampleWeight: "LOW_SAMPLE",
+            lastOutcome: row.outcome as AttemptOutcome,
+            lastEndedAt: (row.endedAt ?? row.startedAt).toISOString(),
+            taskTitles: [],
+          },
+        });
+      }
+    }
+    const advisoryList = clusters.map((c) => c.entry);
+    const avoid = advisoryList
+      .filter((e) => e.failed >= 2 && e.succeeded === 0)
+      .sort((a, b) => b.failed - a.failed)
+      .slice(0, 3);
+    const prefer = advisoryList
+      .filter((e) => e.succeeded >= 1 && e.failed === 0)
+      .sort((a, b) => b.succeeded - a.succeeded)
+      .slice(0, 3);
+    if (avoid.length === 0 && prefer.length === 0) continue;
+    out.set(taskId, { taskId, avoid, prefer, advisory: true });
+  }
+  return out;
+}
+
 export interface AttemptListDto {
   records: AttemptDto[];
   openCount: number;
@@ -989,3 +1090,207 @@ export async function decideReview(
 }
 
 export { tokens as strategyTokens, toDto as toAttemptDto };
+
+// ─────────────────────────────────────────────────────────────────────────────
+// Wave #83 — «چرخهٔ بستهٔ اجرا و یادگیری»: the weekly-review learning section.
+// One honest read of the REAL ledger for one Iranian week (Saturday-start):
+// what was tried, what actually happened, which human decisions were
+// recorded, and which escalations are still OPEN and waiting for the user.
+// Advisory:true — a summary can never mutate anything; every zero here is a
+// REAL zero, every window is bounded, and no number is ever invented.
+// ─────────────────────────────────────────────────────────────────────────────
+
+export interface WeeklyStrategyEntry {
+  key: string;
+  sampleTitle: string;
+  failed: number;
+  succeeded: number;
+  partial: number;
+  unresolved: number;
+  sampleCount: number;
+  sampleWeight: "LOW_SAMPLE" | "SUFFICIENT";
+  lastOutcome: AttemptOutcome | null;
+  taskTitles: string[];
+}
+
+export interface WeeklyLearningReport {
+  weekStart: string;
+  weekEnd: string;
+  /** Real ledger counts for the week window ([weekStart, weekEnd) in the user's tz). */
+  attemptsThisWeek: {
+    total: number;
+    byOutcome: Record<AttemptOutcome, number>;
+    topFailureCategories: { category: FailureCategory; count: number }[];
+    spentMinutes: number;
+    spentCost: number;
+  };
+  strategiesThisWeek: WeeklyStrategyEntry[];
+  decisionsThisWeek: {
+    id: string;
+    taskId: string;
+    taskTitle: string;
+    decision: ReviewDecision;
+    reason: string;
+    createdAt: string;
+  }[];
+  openEscalations: {
+    taskId: string;
+    taskTitle: string;
+    escalateReason: "STRATEGIES" | "TOTAL_ATTEMPTS" | null;
+    failedStrategyClusters: { sampleTitle: string; failed: number }[];
+    totalAttemptsSinceDecision: number;
+    staleForHours: number | null;
+  }[];
+  advisory: true;
+}
+
+const WEEKLY_TAKE = 500;
+
+export async function weeklyLearning(
+  userId: string,
+  weekStartInput?: string
+): Promise<WeeklyLearningReport> {
+  const tzRow = await db.userSettings.findUnique({ where: { userId }, select: { timezone: true } });
+  const tz = tzRow?.timezone || "Asia/Tehran";
+  const today = dayStringInTz(new Date(), tz);
+  const weekStart =
+    weekStartInput && isValidDayString(weekStartInput)
+      ? weekStartString(weekStartInput)
+      : weekStartString(today);
+  const weekStartDate = startOfDayInTz(tz, weekStart);
+  const weekEndDate = new Date(weekStartDate.getTime() + 7 * 86_400_000);
+
+  const [attemptRows, decisionRows] = await Promise.all([
+    db.strategyAttempt.findMany({
+      where: { userId, startedAt: { gte: weekStartDate, lt: weekEndDate } },
+      orderBy: { startedAt: "asc" },
+      take: WEEKLY_TAKE,
+      include: { task: { select: { title: true } } },
+    }),
+    db.adaptiveReviewDecision.findMany({
+      where: { userId, createdAt: { gte: weekStartDate, lt: weekEndDate } },
+      orderBy: { createdAt: "desc" },
+      take: 100,
+      include: { task: { select: { title: true } } },
+    }),
+  ]);
+
+  const byOutcome: Record<AttemptOutcome, number> = { SUCCEEDED: 0, PARTIAL: 0, UNRESOLVED: 0, FAILED: 0 };
+  const failureCategories = new Map<string, number>();
+  let spentMinutes = 0;
+  let spentCost = 0;
+  const strategyClusters: { titles: string[]; entry: WeeklyStrategyEntry }[] = [];
+  for (const row of attemptRows) {
+    if (row.outcome) byOutcome[row.outcome as AttemptOutcome] += 1;
+    if (row.outcome === "FAILED" && row.failureCategory) {
+      failureCategories.set(row.failureCategory, (failureCategories.get(row.failureCategory) ?? 0) + 1);
+    }
+    spentMinutes += row.minutesSpent ?? 0;
+    spentCost += row.costSpent ?? 0;
+    // Membership clusters — the SAME rule as the memory engine: a reworded
+    // variant of a tried strategy aggregates into one honest entry.
+    const existing = strategyClusters.find((c) =>
+      c.titles.some((t) => isSameStrategy(row.strategyTitle, t))
+    );
+    const taskTitle = row.task.title;
+    if (existing) {
+      existing.titles.push(row.strategyTitle);
+      existing.entry.failed += row.outcome === "FAILED" ? 1 : 0;
+      existing.entry.succeeded += row.outcome === "SUCCEEDED" ? 1 : 0;
+      existing.entry.partial += row.outcome === "PARTIAL" ? 1 : 0;
+      existing.entry.unresolved += row.outcome === "UNRESOLVED" ? 1 : 0;
+      existing.entry.sampleCount += 1;
+      if (!existing.entry.taskTitles.includes(taskTitle) && existing.entry.taskTitles.length < 3) {
+        existing.entry.taskTitles.push(taskTitle);
+      }
+      existing.entry.lastOutcome = (row.outcome as AttemptOutcome) ?? existing.entry.lastOutcome;
+      existing.entry.sampleWeight =
+        existing.entry.sampleCount >= 3 ? "SUFFICIENT" : "LOW_SAMPLE";
+    } else {
+      strategyClusters.push({
+        titles: [row.strategyTitle],
+        entry: {
+          key: row.strategyKey || strategyKey(row.strategyTitle),
+          sampleTitle: row.strategyTitle,
+          failed: row.outcome === "FAILED" ? 1 : 0,
+          succeeded: row.outcome === "SUCCEEDED" ? 1 : 0,
+          partial: row.outcome === "PARTIAL" ? 1 : 0,
+          unresolved: row.outcome === "UNRESOLVED" ? 1 : 0,
+          sampleCount: 1,
+          sampleWeight: "LOW_SAMPLE",
+          lastOutcome: (row.outcome as AttemptOutcome | null) ?? null,
+          taskTitles: [taskTitle],
+        },
+      });
+    }
+  }
+
+  // Open escalations — the SAME derived rule as /api/adaptive (no stored
+  // flag): tasks with FAILED attempts whose guard crossed the line and no
+  // fresh decision re-opened the window. staleForHours = how long the
+  // decision has been pending (null = crossed within the last hour).
+  const failedRows = attemptRows.filter((a) => a.outcome === "FAILED");
+  const taskIds = Array.from(new Set(failedRows.map((a) => a.taskId))).slice(0, 20);
+  const taskRows = taskIds.length
+    ? await db.task.findMany({ where: { userId, id: { in: taskIds } }, select: { id: true, title: true } })
+    : [];
+  const openEscalations: WeeklyLearningReport["openEscalations"] = [];
+  for (const taskId of taskIds) {
+    const taskRow = taskRows.find((t) => t.id === taskId);
+    if (!taskRow) continue;
+    const guard = await deriveTaskGuard(db, userId, taskId);
+    if (!guard.escalateReached) continue;
+    const windowRows = guard.lastDecisionAt ? guard.failedClustersSinceDecision : guard.failedClustersAllTime;
+    const stamps = windowRows.flatMap((c) =>
+      c.attempts.map((a) => (a.endedAt && a.endedAt.getTime() > 0 ? a.endedAt.getTime() : Date.now()))
+    );
+    const staleForHours =
+      stamps.length > 0
+        ? Math.max(1, Math.floor((Date.now() - Math.min(...stamps)) / 3_600_000))
+        : null;
+    openEscalations.push({
+      taskId,
+      taskTitle: taskRow.title,
+      escalateReason: guard.escalateReason,
+      failedStrategyClusters: guard.failedClustersSinceDecision.map((c) => ({
+        sampleTitle: c.sampleTitle,
+        failed: c.attempts.length,
+      })),
+      totalAttemptsSinceDecision: guard.totalAttemptsSinceDecision,
+      staleForHours,
+    });
+    if (openEscalations.length >= 10) break;
+  }
+
+  return {
+    weekStart,
+    weekEnd: addDaysIso(weekStart, 7),
+    attemptsThisWeek: {
+      total: attemptRows.length,
+      byOutcome,
+      topFailureCategories: Array.from(failureCategories.entries())
+        .sort((a, b) => b[1] - a[1])
+        .slice(0, 3)
+        .map(([category, count]) => ({ category: category as FailureCategory, count })),
+      spentMinutes,
+      spentCost,
+    },
+    strategiesThisWeek: strategyClusters.map((c) => c.entry),
+    decisionsThisWeek: decisionRows.map((d) => ({
+      id: d.id,
+      taskId: d.taskId,
+      taskTitle: d.task.title,
+      decision: d.decision as ReviewDecision,
+      reason: d.reason,
+      createdAt: d.createdAt.toISOString(),
+    })),
+    openEscalations,
+    advisory: true,
+  };
+}
+
+function addDaysIso(day: string, days: number): string {
+  const d = new Date(`${day}T00:00:00Z`);
+  d.setUTCDate(d.getUTCDate() + days);
+  return d.toISOString().slice(0, 10);
+}
