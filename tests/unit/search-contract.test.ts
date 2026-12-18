@@ -61,11 +61,12 @@ describe("wave #87 — search contract", () => {
   });
 
   it("groupSearchHits filters empty families and keeps the stable order", () => {
+    // Wave #88 shape: every fixture carries the real matchField/snippet pair.
     const hits: SearchHit[] = [
-      { type: "transaction", id: "t1", title: "هزینهٔ تبلیغات", subtitle: "تبلیغات", href: "/finance" },
-      { type: "idea", id: "i1", title: "ایدهٔ اول", subtitle: null, href: "/ideas?q=x" },
-      { type: "task", id: "k1", title: "وظیفهٔ اول", subtitle: null, href: "/tasks" },
-      { type: "idea", id: "i2", title: "ایدهٔ دوم", subtitle: null, href: "/ideas?q=y" },
+      { type: "transaction", id: "t1", title: "هزینهٔ تبلیغات", subtitle: "تبلیغات", href: "/finance", matchField: "title", snippet: null },
+      { type: "idea", id: "i1", title: "ایدهٔ اول", subtitle: null, href: "/ideas?q=x", matchField: "title", snippet: null },
+      { type: "task", id: "k1", title: "وظیفهٔ اول", subtitle: null, href: "/tasks", matchField: "body", snippet: "…شرحی با واژهٔ اول در متن…" },
+      { type: "idea", id: "i2", title: "ایدهٔ دوم", subtitle: null, href: "/ideas?q=y", matchField: "title", snippet: null },
     ];
     const groups = groupSearchHits(hits);
     expect(groups.map((g) => g.type)).toEqual(["idea", "task", "transaction"]);
