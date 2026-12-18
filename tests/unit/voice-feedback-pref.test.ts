@@ -76,7 +76,7 @@ describe("voice feedback pref — pure logic (decision #23)", () => {
 });
 
 describe("voice feedback pref — wiring pins (decision #23)", () => {
-  const settingsPath = "src/app/(dashboard)/settings/page.tsx";
+  const settingsPath = "src/app/(dashboard)/settings/sections/settings-main.tsx";
   const settingsSource = readFileSync(join(process.cwd(), settingsPath), "utf-8");
 
   it("the settings toggle exists with its aria label and honest scope text", () => {

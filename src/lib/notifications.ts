@@ -67,7 +67,8 @@ export function ideaScoredNotification(ideaTitle: string, finalScore: number): N
     type: "IDEA_SCORED",
     title: "امتیاز ایده ثبت شد",
     body: `امتیاز نهایی «${ideaTitle}» به ${finalScore} از ۱۰۰ رسید.`,
-    linkUrl: "/scoring",
+    // Wave #86 — the scoring surface is the «هوشمندی ایده‌ها» tab of /ideas.
+    linkUrl: "/ideas?tab=scoring",
   };
 }
 
@@ -76,7 +77,8 @@ export function opportunitySavedNotification(opportunityTitle: string): NotifyCo
     type: "OPPORTUNITY_SAVED",
     title: "فرصت درآمدی جدید ثبت شد",
     body: `«${opportunityTitle}» به رادار فرصت‌های درآمدی اضافه شد؛ برای بررسی و اقدام بازش کنید.`,
-    linkUrl: "/opportunities",
+    // Wave #86 — opportunities are the second tab of /finance.
+    linkUrl: "/finance?tab=opportunities",
   };
 }
 
@@ -127,7 +129,8 @@ export function pauseStaleNotification(
     type: "PAUSE_STALE",
     title: "توقف فرسوده — تعیین تکلیف",
     body: `«${taskTitle}» حدود ${pausedHours} ساعت متوقف مانده است (دلیل ثبت‌شده: ${reason}). سراغش برو: از سر بگیر، زمان‌بندی کن یا صادقانه لغوش کن — در دفتر توقف‌ها.`,
-    linkUrl: "/pauses",
+    // Wave #86 — the pause ledger is the second tab of /adaptive.
+    linkUrl: "/adaptive?tab=pauses",
   };
 }
 

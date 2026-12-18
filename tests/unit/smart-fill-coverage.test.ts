@@ -34,12 +34,12 @@ function read(rel: string): string {
 /** Every (file, kind) pair that MUST render a SmartFillButton. */
 const REQUIRED_SMART_FILL: Array<[string, string]> = [
   ["components/tasks/task-form-dialog.tsx", "task"],
-  ["app/(dashboard)/risks/page.tsx", "risk"],
-  ["app/(dashboard)/evidence/page.tsx", "evidence"],
-  ["app/(dashboard)/decisions/page.tsx", "decision"],
+  ["app/(dashboard)/risks/sections/risks-section.tsx", "risk"],
+  ["app/(dashboard)/risks/sections/evidence-section.tsx", "evidence"],
+  ["app/(dashboard)/risks/sections/decisions-section.tsx", "decision"],
   ["app/(dashboard)/experiments/page.tsx", "experiment"],
-  ["app/(dashboard)/weekly-review/page.tsx", "weekly-review"],
-  ["app/(dashboard)/opportunities/page.tsx", "opportunity"],
+  ["app/(dashboard)/reports/sections/weekly-section.tsx", "weekly-review"],
+  ["app/(dashboard)/finance/sections/opportunities-section.tsx", "opportunity"],
   ["app/(dashboard)/projects/page.tsx", "exit-strategy"],
   ["app/(dashboard)/projects/[id]/page.tsx", "exit-strategy"],
   ["components/projects/project-actions.tsx", "pause-reason"],
@@ -49,7 +49,7 @@ const REQUIRED_SMART_FILL: Array<[string, string]> = [
   ["app/(dashboard)/projects/[id]/page.tsx", "phase"],
   ["app/(dashboard)/projects/[id]/page.tsx", "milestone"],
   ["app/(dashboard)/projects/[id]/page.tsx", "deliverable"],
-  ["app/(dashboard)/finance/page.tsx", "finance-note"],
+  ["app/(dashboard)/finance/sections/finance-section.tsx", "finance-note"],
   // Wave #78 — «در بخش تمرکز کلید هوشمند پر کردن هم داشته باشد»: the focus
   // section's own creation surface (the active session's end-form).
   ["app/(dashboard)/focus/page.tsx", "focus-session"],
@@ -68,7 +68,7 @@ describe("smart-fill UI coverage — «این دکمه در تمام بخش‌ه
   });
 
   it("the ideas page keeps its own «دریافت هوشمند» intake autofill", () => {
-    const src = read("app/(dashboard)/ideas/page.tsx");
+    const src = read("app/(dashboard)/ideas/sections/ideas-section.tsx");
     expect(src).toContain("دریافت هوشمند");
     expect(src).toContain("/api/ideas/autofill");
   });
@@ -86,7 +86,7 @@ describe("smart-fill UI coverage — «این دکمه در تمام بخش‌ه
   });
 
   it("the finance draft never touches amount/date/status in the wiring itself", () => {
-    const src = read("app/(dashboard)/finance/page.tsx");
+    const src = read("app/(dashboard)/finance/sections/finance-section.tsx");
     const start = src.indexOf('kind="finance-note"');
     expect(start).toBeGreaterThan(-1);
     const apply = src.slice(start, src.indexOf("className=\"w-full\"", start));

@@ -51,14 +51,16 @@ describe("Persian copy builders (decision #39)", () => {
     expect(copy.type).toBe("IDEA_SCORED");
     expect(copy.body).toContain("72");
     expect(copy.body).toContain("پلتفرم آموزشی");
-    expect(copy.linkUrl).toBe("/scoring");
+    // Wave #86 — the scoring surface is the «هوشمندی ایده‌ها» tab of /ideas.
+    expect(copy.linkUrl).toBe("/ideas?tab=scoring");
   });
 
   it("opportunity copy points at the radar page", () => {
     const copy = opportunitySavedNotification("اشتراک ماهانه");
     expect(copy.type).toBe("OPPORTUNITY_SAVED");
     expect(copy.body).toContain("اشتراک ماهانه");
-    expect(copy.linkUrl).toBe("/opportunities");
+    // Wave #86 — opportunities are the second tab of /finance.
+    expect(copy.linkUrl).toBe("/finance?tab=opportunities");
   });
 });
 

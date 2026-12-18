@@ -193,7 +193,8 @@ describe("stale-pause reminders — the «تعیین تکلیف» nudge (real DB
     const notification = await db.notification.findFirstOrThrow({
       where: { userId: A.id, type: "PAUSE_STALE", relatedId: stale.id },
     });
-    expect(notification.linkUrl).toBe("/pauses");
+    // Wave #86 — the pause ledger is the second tab of /adaptive.
+      expect(notification.linkUrl).toBe("/adaptive?tab=pauses");
     expect(notification.body).toContain("دلیل ثبت‌شدهٔ توقف فرسوده");
     // A FRESH record is never nagged.
     const task2 = await makeTask(A.id, "وظیفهٔ تازه");

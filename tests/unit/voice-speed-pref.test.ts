@@ -156,7 +156,7 @@ describe("voice speed pref — source pins (wave #70 wiring)", () => {
   });
 
   it("the settings card exists with all four speeds and persists per device", () => {
-    const src = readSource("src/app/(dashboard)/settings/page.tsx");
+    const src = readSource("src/app/(dashboard)/settings/sections/settings-main.tsx");
     expect(src).toContain("سرعت پخش راهنمای صوتی");
     expect(src).toContain('id="settings-voice-speed"');
     expect(src).toContain('value="0.75"');
@@ -168,7 +168,7 @@ describe("voice speed pref — source pins (wave #70 wiring)", () => {
   });
 
   it("the honest «گویش‌های دیگر» boundary is stated in the UI — never fabricated", () => {
-    const src = readSource("src/app/(dashboard)/settings/page.tsx");
+    const src = readSource("src/app/(dashboard)/settings/sections/settings-main.tsx");
     expect(src).toContain("پاسخ صادقانه دربارهٔ «گویش‌های دیگر»");
     expect(src).toContain("دقیقاً دو صدای واقعی فارسی دارد");
     expect(src).toContain("اجازه نمی‌دهد گویش جعلی بسازیم");

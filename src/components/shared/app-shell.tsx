@@ -117,8 +117,11 @@ function NavList({ compact, onNavigate }: { compact: boolean; onNavigate?: () =>
     } catch {
       // Storage unavailable — fall through to the default below.
     }
-    // First visit (no saved state): collapse everything except the active group.
-    setOpenGroups(saved ?? (activeGroupKey ? { [activeGroupKey]: true } : {}));
+    // Wave #86 — first visit (no saved state): ALL groups open. The menu is
+    // consolidated now (4 groups / 13 items) and the owner's complaint was
+    // exactly the confusion of buried sub-items — nothing is hidden by
+    // default; a group can still be collapsed by hand and that persists.
+    setOpenGroups(saved ?? Object.fromEntries(NAV_GROUPS.map((g) => [g.key, true])));
      
   }, []);
 

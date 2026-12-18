@@ -327,7 +327,7 @@ export default function DashboardPage() {
       return { text: "وظایف عقب‌افتاده را بازبینی کنید", href: "/tasks", label: "بازبینی وظایف" };
     }
     if (!hasPlanItems) {
-      return { text: "برنامه امروز را بسازید", href: "/planner", label: "ساخت برنامه" };
+      return { text: "برنامه امروز را بسازید", href: "/tasks?tab=plan", label: "ساخت برنامه" };
     }
     if (focus.session) {
       return { text: "جلسه تمرکز فعال دارید — ادامه دهید", href: "/focus", label: "ادامه تمرکز" };
@@ -385,7 +385,7 @@ export default function DashboardPage() {
               </a>
             </Button>
             <Button asChild variant="outline" className="h-11">
-              <Link href="/opportunities">بررسی بازار و رقبا</Link>
+              <Link href="/finance?tab=opportunities">بررسی بازار و رقبا</Link>
             </Button>
           </div>
         </div>
@@ -501,7 +501,7 @@ export default function DashboardPage() {
       {/* ── Wave #60 §3 — quick-action cards (real descriptors) ─────────── */}
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
         <Link
-          href="/planner"
+          href="/tasks?tab=plan"
           className="group flex items-center justify-between gap-3 rounded-2xl border bg-card p-4 shadow-sm transition-colors hover:border-emerald-500/40 hover:bg-emerald-500/5"
         >
           <div className="min-w-0">
@@ -549,7 +549,7 @@ export default function DashboardPage() {
         </Link>
 
         <Link
-          href="/opportunities"
+          href="/finance?tab=opportunities"
           className="group flex items-center justify-between gap-3 rounded-2xl border bg-card p-4 shadow-sm transition-colors hover:border-violet-500/40 hover:bg-violet-500/5"
         >
           <div className="min-w-0">
@@ -887,7 +887,7 @@ export default function DashboardPage() {
               </p>
             )}
             <Button asChild variant="outline" className="h-11 w-full">
-              <Link href="/pauses">
+              <Link href="/adaptive?tab=pauses">
                 <PauseCircle className="size-4" aria-hidden="true" />
                 دفتر توقف‌ها
               </Link>

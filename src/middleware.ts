@@ -10,6 +10,14 @@ import { verifySession } from "@/lib/auth/session";
 const PROTECTED_PREFIXES = [
   "/dashboard",
   "/ideas",
+  // Wave #86 — «ترکیب و ادغام منوها»: the pre-consolidation routes stay
+  // protected BY DESIGN — they still exist as redirect stubs into the
+  // merged surfaces (/scoring → /ideas?tab=scoring, /planner →
+  // /tasks?tab=plan, /pauses → /adaptive?tab=pauses, /opportunities →
+  // /finance?tab=opportunities, /decisions + /evidence → /risks?tab=…,
+  // /weekly-review → /reports?tab=weekly, /profile →
+  // /settings?tab=operational), and a redirect must never leak page
+  // existence to an unauthenticated visitor either.
   "/scoring",
   "/projects",
   "/experiments",
@@ -17,6 +25,10 @@ const PROTECTED_PREFIXES = [
   "/tasks",
   "/planner",
   "/focus",
+  // Wave #86 — /pauses was MISSING from this edge list (the layout's
+  // getSessionUser guard caught it instead); with the route becoming a
+  // redirect stub into /adaptive the edge protection is closed too.
+  "/pauses",
   "/agent",
   "/finance",
   "/risks",

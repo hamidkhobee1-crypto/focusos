@@ -148,7 +148,7 @@ describe("focus prefs — wiring", () => {
   });
 
   it("the settings page exposes the focus editor and caption choice", () => {
-    const page = read("src/app/(dashboard)/settings/page.tsx");
+    const page = read("src/app/(dashboard)/settings/sections/settings-main.tsx");
     expect(page).toContain("تنظیمات تمرکز");
     expect(page).toContain("saveFocusPrefs");
     expect(page).toContain("نمایش متن راهنمای صوتی");

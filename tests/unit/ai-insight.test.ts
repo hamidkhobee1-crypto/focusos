@@ -68,25 +68,28 @@ describe("INSIGHT_SECTIONS registry (decision #26 contract)", () => {
 /* --------------------------- wiring file-scan pin --------------------------- */
 
 describe("AiInsightButton wiring on every section page", () => {
-  const PAGES: Array<{ dir: string; section: string }> = [
-    { dir: "experiments", section: "experiments" },
-    { dir: "focus", section: "focus" },
-    { dir: "finance", section: "finance" },
-    { dir: "risks", section: "risks" },
-    { dir: "evidence", section: "evidence" },
-    { dir: "decisions", section: "decisions" },
-    { dir: "reports", section: "reports" },
-    { dir: "weekly-review", section: "weekly-review" },
-    { dir: "profile", section: "profile" },
-    { dir: "settings", section: "settings" },
+  // Wave #86 — «ترکیب و ادغام منوها»: merged surfaces keep their AI insight
+  // button inside their SECTION files; standalone pages keep page.tsx. The
+  // `file` column is the path under src/app/(dashboard)/.
+  const PAGES: Array<{ label: string; file: string; section: string }> = [
+    { label: "experiments", file: "experiments/page.tsx", section: "experiments" },
+    { label: "focus", file: "focus/page.tsx", section: "focus" },
+    { label: "finance", file: "finance/sections/finance-section.tsx", section: "finance" },
+    { label: "risks", file: "risks/sections/risks-section.tsx", section: "risks" },
+    { label: "evidence", file: "risks/sections/evidence-section.tsx", section: "evidence" },
+    { label: "decisions", file: "risks/sections/decisions-section.tsx", section: "decisions" },
+    { label: "reports", file: "reports/sections/reports-section.tsx", section: "reports" },
+    { label: "weekly-review", file: "reports/sections/weekly-section.tsx", section: "weekly-review" },
+    { label: "profile", file: "settings/sections/operational-section.tsx", section: "profile" },
+    { label: "settings", file: "settings/sections/settings-main.tsx", section: "settings" },
   ];
 
-  for (const { dir, section } of PAGES) {
-    it(`mounts the AI insight button in ${dir}`, () => {
-      const file = fileURLToPath(
-        new URL(`../../src/app/(dashboard)/${dir}/page.tsx`, import.meta.url)
+  for (const { label, file, section } of PAGES) {
+    it(`mounts the AI insight button in ${label}`, () => {
+      const resolved = fileURLToPath(
+        new URL(`../../src/app/(dashboard)/${file}`, import.meta.url)
       );
-      const source = readFileSync(file, "utf8");
+      const source = readFileSync(resolved, "utf8");
       expect(source).toContain('from "@/components/shared/ai-insight-button"');
       expect(source).toContain(`section="${section}"`);
     });

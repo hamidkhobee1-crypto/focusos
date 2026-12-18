@@ -39,13 +39,32 @@ describe("voice-guide UI coverage — the foundational contract (all sections, n
   it("every dashboard page passes voiceClip to PageHeader or renders VoiceGuide", () => {
     const pages = allTsx.filter((f) => f.endsWith(`${path.sep}page.tsx`) && f.includes(`${path.sep}(dashboard)${path.sep}`));
     expect(pages.length, "dashboard page inventory unexpectedly small").toBeGreaterThanOrEqual(15);
+    // Wave #86 — «ترکیب و ادغام منوها»: merged surfaces render SECTIONS;
+    // a wrapper page is covered when it renders section files (each section
+    // carries its own PageHeader voiceClip), and redirect stubs render no
+    // surface at all — exactly scripts/audit_voice_coverage.py's rules.
     const missing = pages.filter((f) => {
       const src = readFileSync(f, "utf8");
+      if (src.includes("redirect(")) return false;
+      if (src.includes('from "./sections/')) return false;
       return !src.includes("voiceClip=") && !src.includes("VoiceGuide");
     });
     expect(
       missing.map((f) => path.relative(SRC, f)),
       "dashboard pages without any voice guide",
+    ).toEqual([]);
+  });
+
+  it("every merged section file carries its own voice guide (wave #86)", () => {
+    const sections = allTsx.filter((f) => f.includes(`${path.sep}(dashboard)${path.sep}`) && f.includes(`${path.sep}sections${path.sep}`));
+    expect(sections.length, "section inventory unexpectedly small").toBeGreaterThanOrEqual(15);
+    const missing = sections.filter((f) => {
+      const src = readFileSync(f, "utf8");
+      return !src.includes("voiceClip=") && !src.includes("VoiceGuide");
+    });
+    expect(
+      missing.map((f) => path.relative(SRC, f)),
+      "sections without any voice guide",
     ).toEqual([]);
   });
 

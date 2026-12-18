@@ -95,7 +95,7 @@ describe("buildBoostPlan", () => {
 
 describe("wave #77 — the intelligent risk-colored slider bar (page pins)", () => {
   const ROOT = resolve(__dirname, "../..");
-  const page = readFileSync(resolve(ROOT, "src/app/(dashboard)/scoring/page.tsx"), "utf8");
+  const page = readFileSync(resolve(ROOT, "src/app/(dashboard)/ideas/sections/scoring-section.tsx"), "utf8");
   const engine = readFileSync(resolve(ROOT, "src/modules/scoring/engine.ts"), "utf8");
 
   it("the page computes risk with the ENGINE math, never a parallel formula", () => {

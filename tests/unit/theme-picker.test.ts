@@ -29,7 +29,7 @@ const providerSrc = readFileSync(
   "utf8",
 );
 const settingsSrc = readFileSync(
-  path.join(PROJECT_ROOT, "src/app/(dashboard)/settings/page.tsx"),
+  path.join(PROJECT_ROOT, "src/app/(dashboard)/settings/sections/settings-main.tsx"),
   "utf8",
 );
 

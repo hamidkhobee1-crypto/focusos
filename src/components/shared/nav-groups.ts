@@ -1,24 +1,18 @@
 import {
   BarChart3,
   Bot,
-  CalendarCheck2,
   CalendarDays,
   CircleHelp,
   FlaskConical,
   FolderKanban,
-  FolderOpen,
   Gauge,
-  GitBranch,
   LayoutDashboard,
   Lightbulb,
   ListChecks,
-  PauseCircle,
-  Radar,
   RefreshCcw,
   Settings,
   ShieldAlert,
   Timer,
-  UserRound,
   Wallet,
 } from "lucide-react";
 
@@ -27,78 +21,63 @@ import {
  * decision #41 so the command palette and the sidebar render the same groups
  * without circular imports).
  *
- * Grouped navigation (decision #40, ordering: ایده → اجرا → درآمد → ریسک/دانش
- * → پایش → حساب) — decision #61 (owner request «رنگی نباشد»): the per-group
- * color tone system (GROUP_TONES with emerald/amber/rose/violet/sky dots and
- * tinted tiles) is REMOVED entirely. The sidebar and the command palette are
- * monochrome now — hierarchy comes from typography, spacing and the neutral
- * active state, never from color. NAV_GROUPS carries no tone field anymore.
+ * Wave #86 — «ترکیب و ادغام منوها» (owner request: the menu had grown to 21
+ * entries across 6 groups and the sub-items confused the user). The sidebar
+ * consolidates to 4 groups / 13 items along the product's own funnel —
+ * خانه → ایده تا اجرا → درآمد و ریسک → پایش و حساب. Related surfaces moved
+ * UNDER ONE ROUTE as honest tabs (each tab keeps its own PageHeader, voice
+ * guide and real data; old routes redirect, nothing is lost):
+ *   /ideas    = صندوق ایده‌ها + هوشمندی ایده‌ها (old /scoring)
+ *   /tasks    = وظایف + برنامهٔ امروز (old /planner)
+ *   /adaptive = یادگیری و سازگاری + دفتر توقف‌ها (old /pauses)
+ *   /finance  = مالی + فرصت‌های درآمدی (old /opportunities)
+ *   /risks    = ریسک‌ها + تصمیم‌ها + اسناد و شواهد (old /decisions, /evidence)
+ *   /reports  = گزارش‌ها + بازنگری هفتگی (old /weekly-review)
+ *   /settings = تنظیمات + نمای عملیاتی (old /profile)
+ * Grouped navigation ordering preserved from decision #40 (ایده → اجرا →
+ * درآمد → ریسک → پایش → حساب) and decision #61 (owner request
+ * «رنگی نباشد»): fully monochrome — hierarchy comes from typography,
+ * spacing and the neutral active state, never from color.
  */
 export const NAV_GROUPS = [
   {
-    key: "core",
-    label: "مسیر ایده",
+    key: "home",
+    label: "خانه",
     items: [
       { href: "/dashboard", label: "داشبورد", icon: LayoutDashboard },
-      { href: "/ideas", label: "صندوق ایده‌ها", icon: Lightbulb },
-      { href: "/scoring", label: "هوشمندی ایده‌ها", icon: Gauge },
-    ],
-  },
-  {
-    key: "execution",
-    label: "اجرا و پروژه",
-    items: [
-      { href: "/projects", label: "پروژه‌ها", icon: FolderKanban },
-      { href: "/experiments", label: "اعتبارسنجی بازار", icon: FlaskConical },
-      { href: "/tasks", label: "وظایف", icon: ListChecks },
-      { href: "/planner", label: "برنامه روزانه", icon: CalendarDays },
-      { href: "/focus", label: "تمرکز", icon: Timer },
-      // Wave #80 — «دفتر توقف‌ها»: the Recovery engine's own surface. A
-      // pause is never silent and never forgotten — the ledger is where
-      // every stop's reason, category and resume path lives.
-      { href: "/pauses", label: "دفتر توقف‌ها", icon: PauseCircle },
-      // Wave #82 — «اجرا و یادگیری سازگار»: the Bounded Persistence Engine
-      // and the Strategy Memory Engine's own surface — caps that stop the
-      // METHOD (never the goal) and a memory that advises with real samples.
-      { href: "/adaptive", label: "اجرا و یادگیری", icon: RefreshCcw },
       { href: "/agent", label: "ایجنت هوشمند", icon: Bot },
     ],
   },
   {
-    key: "revenue",
-    label: "درآمد و مالی",
+    key: "execution",
+    label: "ایده تا اجرا",
     items: [
-      { href: "/opportunities", label: "فرصت‌های درآمدی", icon: Radar },
-      { href: "/finance", label: "مالی", icon: Wallet },
+      { href: "/ideas", label: "ایده‌ها", icon: Lightbulb },
+      { href: "/projects", label: "پروژه‌ها", icon: FolderKanban },
+      { href: "/experiments", label: "اعتبارسنجی بازار", icon: FlaskConical },
+      { href: "/tasks", label: "وظایف و برنامه", icon: ListChecks },
+      { href: "/focus", label: "تمرکز", icon: Timer },
+      // Wave #82/#86 — «اجرا و یادگیری سازگار»: the Bounded Persistence
+      // Engine, the Strategy Memory and the pause ledger live together as
+      // tabs — caps that stop the METHOD (never the goal), a memory that
+      // advises with real samples, and a pause that is never forgotten.
+      { href: "/adaptive", label: "اجرا و یادگیری", icon: RefreshCcw },
     ],
   },
   {
-    key: "risk",
-    label: "ریسک و دانش",
+    key: "revenue-risk",
+    label: "درآمد و ریسک",
     items: [
-      { href: "/risks", label: "ریسک‌ها", icon: ShieldAlert },
-      { href: "/evidence", label: "اسناد و شواهد", icon: FolderOpen },
-      { href: "/decisions", label: "تاریخچه تصمیم‌ها", icon: GitBranch },
+      { href: "/finance", label: "مالی و فرصت‌ها", icon: Wallet },
+      { href: "/risks", label: "ریسک و دانش", icon: ShieldAlert },
     ],
   },
   {
-    key: "review",
-    label: "پایش و بهبود",
+    key: "review-account",
+    label: "پایش و حساب",
     items: [
-      { href: "/reports", label: "گزارش‌ها", icon: BarChart3 },
-      { href: "/weekly-review", label: "بازنگری هفتگی", icon: CalendarCheck2 },
-    ],
-  },
-  {
-    key: "account",
-    label: "حساب و تنظیمات",
-    items: [
-      { href: "/profile", label: "پروفایل عملیاتی", icon: UserRound },
+      { href: "/reports", label: "گزارش و بازنگری", icon: BarChart3 },
       { href: "/settings", label: "تنظیمات", icon: Settings },
-      // Wave #84 — «وضعیت هوش مصنوعی را در بخش تنظیمات ادغام کن»: the
-      // standalone /ai-status page merged into the settings page as the
-      // AiStatusPanel card; the nav entry is gone by design, the content
-      // lives one click away inside تنظیمات.
       { href: "/help", label: "راهنما", icon: CircleHelp },
     ],
   },
@@ -108,7 +87,7 @@ export const NAV_GROUPS = [
 export const MOBILE_PRIMARY = [
   { href: "/dashboard", label: "داشبورد", icon: LayoutDashboard },
   { href: "/ideas", label: "ایده‌ها", icon: Lightbulb },
-  { href: "/planner", label: "برنامه", icon: CalendarDays },
+  { href: "/tasks", label: "وظایف", icon: ListChecks },
   { href: "/focus", label: "تمرکز", icon: Timer },
 ] as const;
 

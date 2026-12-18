@@ -53,16 +53,34 @@ function listPages(dir: string): string[] {
   });
 }
 
+function listAllTsx(dir: string): string[] {
+  return readdirSync(dir, { withFileTypes: true }).flatMap((e) => {
+    const full = path.join(dir, e.name);
+    return e.isDirectory() ? listAllTsx(full) : full.endsWith(".tsx") ? [full] : [];
+  });
+}
+
 describe("page-heading coverage — the heading exists from the first paint (wave #54)", () => {
-  const pages = listPages(SRC);
+  // Wave #86 — «ترکیب و ادغام منوها»: merged surfaces render SECTION files;
+  // each section IS a first-paint surface (tab bar + its PageHeader), so the
+  // scan covers sections too. Redirect stubs render nothing (immediate
+  // redirect) — there is no first paint to label, exactly like
+  // scripts/audit-h1-loading-54.py's rule after the consolidation.
+  const pages = listPages(SRC).filter((f) => {
+    const src = readFileSync(f, "utf8");
+    return !src.includes("redirect(");
+  });
+  const sections = listAllTsx(SRC).filter((f) => f.includes(`${path.sep}sections${path.sep}`));
+  const surfaces = [...pages, ...sections];
 
   it("discovers the full dashboard page set (guard against the scan silently going empty)", () => {
-    expect(pages.length).toBeGreaterThanOrEqual(19);
+    expect(pages.length).toBeGreaterThanOrEqual(13);
+    expect(surfaces.length).toBeGreaterThanOrEqual(26);
   });
 
   it("every page renders a heading in every skeleton/empty branch", () => {
     const offenders: string[] = [];
-    for (const file of pages) {
+    for (const file of surfaces) {
       const src = readFileSync(file, "utf8");
       const rel = path.relative(SRC, file);
       const hasHeadingSource = src.includes("PageHeader") || src.includes("<h1");

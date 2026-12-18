@@ -32,7 +32,7 @@ const read = (rel: string) => readFileSync(path.join(ROOT, rel), "utf8");
 const GLUE_RE = /[A-Za-z]+(?:های|ها[« »،.؟)]|ی ثبت|ی باز|ی جدید|ی الزامی|ی اختیاری)/;
 
 const UI_SOURCES = [
-  "src/app/(dashboard)/reports/page.tsx",
+  "src/app/(dashboard)/reports/sections/reports-section.tsx",
   "src/app/(dashboard)/dashboard/page.tsx",
   "src/app/(dashboard)/projects/[id]/page.tsx",
   "src/components/projects/project-actions.tsx",
@@ -55,7 +55,7 @@ describe("wave #75 — mixed-direction integrity (RTL template)", () => {
   }
 
   it("reports page uses the Persian milestone term in the three fixed spots", () => {
-    const src = read("src/app/(dashboard)/reports/page.tsx");
+    const src = read("src/app/(dashboard)/reports/sections/reports-section.tsx");
     expect(src).toContain("نقاط عطف باز");
     expect(src).toContain("نقطهٔ عطف باز وجود ندارد.");
     expect(src).toContain("نقطهٔ عطف: ${m.title}");
@@ -80,7 +80,7 @@ describe("wave #75 — mixed-direction integrity (RTL template)", () => {
 });
 
 describe("wave #75 — Persian file picker (settings backup restore)", () => {
-  const src = read("src/app/(dashboard)/settings/page.tsx");
+  const src = read("src/app/(dashboard)/settings/sections/settings-main.tsx");
 
   it("restore input is visually hidden (no browser-default English caption)", () => {
     expect(src).toContain('id="backup-restore-file"');
@@ -109,13 +109,18 @@ describe("wave #75 — the responsive audit tool exists and covers the app", () 
     expect(audit).toContain("offenders");
   });
 
-  it("every dashboard route from nav-groups is audited", () => {
+  it("every dashboard route from nav-groups is audited (wave #86: 13 consolidated items)", () => {
     const nav = read("src/components/shared/nav-groups.ts");
     const hrefs = [...nav.matchAll(/href: "([^"]+)"/g)]
       .map((m) => m[1])
       .filter((h) => h.startsWith("/") && !h.startsWith("/api"));
     const unique = [...new Set(hrefs)];
-    expect(unique.length).toBeGreaterThanOrEqual(15);
+    // Wave #86 — «ترکیب و ادغام منوها»: the sidebar consolidates from 21
+    // entries to 13 (4 groups) because related surfaces became tabs on ONE
+    // route; the audit still covers every nav href (plus each tab variant,
+    // pinned inside the audit script itself).
+    expect(unique.length).toBeGreaterThanOrEqual(13);
+    expect(unique.length).toBeLessThanOrEqual(13);
     for (const href of unique) {
       expect(audit).toContain(`"${href}"`);
     }

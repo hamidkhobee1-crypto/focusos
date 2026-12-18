@@ -101,7 +101,7 @@ describe("wave #60 — the assistant is intake-only: one save path", () => {
   });
 
   it("the ideas page accepts the ?intake= deep-link and pre-fills the dialog", () => {
-    const ideas = read("src/app/(dashboard)/ideas/page.tsx");
+    const ideas = read("src/app/(dashboard)/ideas/sections/ideas-section.tsx");
     expect(ideas).toContain('params.get("intake")');
     expect(ideas).toContain("setIntakeOpen(true)");
     expect(ideas).toContain("no AI call without explicit intent");
@@ -119,9 +119,9 @@ describe("wave #60 — real data surfaces on the template sections", () => {
   });
 
   it("quick-action cards describe the loaded report (no invented numbers)", () => {
-    expect(page).toContain('href="/planner"');
+    expect(page).toContain('href="/tasks?tab=plan"');
     expect(page).toContain('href="/finance"');
-    expect(page).toContain('href="/opportunities"');
+    expect(page).toContain('href="/finance?tab=opportunities"');
     expect(page).toContain('href="/reports"');
     expect(page).toContain("report.finance.hasTransactions");
     expect(page).toContain("report.ideas.backlog");

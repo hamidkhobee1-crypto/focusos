@@ -33,31 +33,37 @@ const WIDTHS = JSON.parse(process.env.AUDIT_WIDTHS ?? "[375, 768, 1280]");
 const HEIGHT = 812;
 const SESSION = "focusos-responsive-audit";
 
-/** Every dashboard route (nav-groups, decision #41) + the three guest surfaces. */
+/**
+ * Wave #86 — the consolidated surfaces + EVERY tab variant (each tab is a
+ * real rendered surface and must be overflow-audited). The pre-consolidation
+ * routes (/scoring, /planner, …) are honest redirect stubs now — auditing a
+ * redirect is meaningless, so they are replaced by the tab URLs they point
+ * at. Guest surfaces unchanged.
+ */
 const ROUTES = [
   { path: "/", guest: true, label: "landing" },
   { path: "/login", guest: true, label: "login" },
   { path: "/register", guest: true, label: "register" },
   "/dashboard",
   "/ideas",
-  "/scoring",
+  "/ideas?tab=scoring",
   "/projects",
   "/experiments",
   "/tasks",
-  "/planner",
+  "/tasks?tab=plan",
   "/focus",
-  "/pauses",
   "/adaptive",
+  "/adaptive?tab=pauses",
   "/agent",
-  "/opportunities",
   "/finance",
+  "/finance?tab=opportunities",
   "/risks",
-  "/evidence",
-  "/decisions",
+  "/risks?tab=decisions",
+  "/risks?tab=evidence",
   "/reports",
-  "/weekly-review",
-  "/profile",
+  "/reports?tab=weekly",
   "/settings",
+  "/settings?tab=operational",
   // Wave #84 — the standalone /ai-status page merged into /settings
   // (AiStatusPanel card); the route no longer exists by design.
   "/help",

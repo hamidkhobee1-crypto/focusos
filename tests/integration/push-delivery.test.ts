@@ -387,7 +387,7 @@ describe("wave-74 wiring — source pins", () => {
   });
 
   it("settings page carries the push card and notifyUser rides the fan-out", () => {
-    const settings = readFileSync(join(root, "src/app/(dashboard)/settings/page.tsx"), "utf8");
+    const settings = readFileSync(join(root, "src/app/(dashboard)/settings/sections/settings-main.tsx"), "utf8");
     expect(settings).toContain("PushSettingsCard");
     const notifications = readFileSync(join(root, "src/lib/notifications.ts"), "utf8");
     expect(notifications).toContain("fanOutPush");

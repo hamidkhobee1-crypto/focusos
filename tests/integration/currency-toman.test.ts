@@ -204,14 +204,14 @@ describe("wave #85 — fresh rows are Toman by schema default", () => {
 
 describe("wave #85 — the display layer never offers or hardcodes Rial", () => {
   it("the settings picker is TOMAN/USD/EUR and the budget unit is the selected currency", () => {
-    const page = source("src/app/(dashboard)/settings/page.tsx");
+    const page = source("src/app/(dashboard)/settings/sections/settings-main.tsx");
     expect(page).toContain('const CURRENCIES = ["TOMAN", "USD", "EUR"] as const;');
     expect(page).toContain("سقف سرمایه ({currencyLabel(currency)})");
     expect(page).not.toContain('"IRR"');
   });
 
   it("the finance page labels the ledger unit TOMAN", () => {
-    const page = source("src/app/(dashboard)/finance/page.tsx");
+    const page = source("src/app/(dashboard)/finance/sections/finance-section.tsx");
     expect(page).toContain('const currency = "TOMAN";');
     expect(page).toContain("مبلغ (تومان)");
     expect(page).toContain("مبلغ به تومان و به‌صورت عدد صحیح ثبت می‌شود");
@@ -221,7 +221,7 @@ describe("wave #85 — the display layer never offers or hardcodes Rial", () => 
     for (const rel of [
       "src/app/(dashboard)/dashboard/page.tsx",
       "src/app/(dashboard)/projects/[id]/page.tsx",
-      "src/app/(dashboard)/reports/page.tsx",
+      "src/app/(dashboard)/reports/sections/reports-section.tsx",
     ]) {
       expect(source(rel)).toContain('settings?.currency ?? "TOMAN"');
     }
