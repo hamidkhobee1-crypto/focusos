@@ -2,7 +2,22 @@
 
 import * as React from "react";
 import { useRouter } from "next/navigation";
-import { FolderKanban, Lightbulb, Moon, Search, Sun } from "lucide-react";
+import {
+  FileText,
+  FolderKanban,
+  Lightbulb,
+  ListChecks,
+  Moon,
+  PauseCircle,
+  Route,
+  Scale,
+  Search,
+  ShieldAlert,
+  Sun,
+  TrendingUp,
+  Wallet,
+} from "lucide-react";
+import type { LucideIcon } from "lucide-react";
 import {
   CommandDialog,
   CommandEmpty,
@@ -17,6 +32,13 @@ import { useTheme } from "@/components/shared/theme-provider";
 import { useDebouncedValue } from "@/hooks/use-debounced-value";
 import { api } from "@/components/shared/api-client";
 import type { Idea, Project, ProjectsListResponse } from "@/components/shared/api-types";
+import {
+  groupSearchHits,
+  SEARCH_MIN_QUERY,
+  type SearchHit,
+  type SearchResponse,
+  type SearchType,
+} from "@/lib/search-contract";
 import {
   COMMAND_PALETTE_EVENT,
   NAV_GROUPS,
@@ -37,10 +59,26 @@ export function CommandPaletteTrigger() {
   );
 }
 
+/** One real icon per search family — same map everywhere, testable via source pin. */
+const SEARCH_TYPE_ICONS: Record<SearchType, LucideIcon> = {
+  idea: Lightbulb,
+  project: FolderKanban,
+  task: ListChecks,
+  risk: ShieldAlert,
+  decision: Scale,
+  evidence: FileText,
+  attempt: Route,
+  pause: PauseCircle,
+  opportunity: TrendingUp,
+  transaction: Wallet,
+};
+
 /**
  * Global quick-jump palette (decision #41): ⌘K / Ctrl+K anywhere.
- * - همهٔ صفحه‌ها در شش گروه رنگی (هم‌گام با نوار کناری)
- * - جستجوی زندهٔ ایده‌ها (سرچ سرور با ?q=) و پروژه‌ها
+ * - همهٔ صفحه‌ها در گروه‌های هم‌گام با نوار کناری
+ * - جست‌وجوی سراسری واقعی (موج #۸۷): یک /api/search در ۱۰ خانوادهٔ دادهٔ
+ *   واقعی کاربر — ایده، پروژه، وظیفه، ریسک، تصمیم، مدرک، تلاش راهبردی،
+ *   توقف، فرصت و تراکنش — با لینک عمیق واقعیِ ساخته‌شده در سرور
  * - اقدام سریع: تغییر تم
  */
 export function CommandPalette() {
@@ -50,8 +88,8 @@ export function CommandPalette() {
   const [query, setQuery] = React.useState("");
   const debouncedQuery = useDebouncedValue(query, 250);
   const [recentIdeas, setRecentIdeas] = React.useState<Idea[]>([]);
-  const [ideaHits, setIdeaHits] = React.useState<Idea[] | null>(null);
   const [projects, setProjects] = React.useState<Project[]>([]);
+  const [searchHits, setSearchHits] = React.useState<SearchHit[] | null>(null);
   const searchSeq = React.useRef(0);
 
   const toggleTheme = () => {
@@ -81,7 +119,7 @@ export function CommandPalette() {
     if (!open) return;
     let cancelled = false;
     const seq = ++searchSeq.current;
-    setIdeaHits(null);
+    setSearchHits(null);
     api<{ ideas: Idea[] }>("/api/ideas?page=1&pageSize=5")
       .then((data) => {
         if (!cancelled && seq === searchSeq.current) {
@@ -105,22 +143,21 @@ export function CommandPalette() {
     };
   }, [open]);
 
-  // Live server-side idea search as the query grows.
+  // Live REAL global search (wave #87): one /api/search call covers all ten
+  // families — server builds the real deep links, the client only renders.
   React.useEffect(() => {
     const q = debouncedQuery.trim();
-    if (!open || q.length < 2) return;
+    if (!open || q.length < SEARCH_MIN_QUERY) return;
     let cancelled = false;
     const seq = ++searchSeq.current;
-    api<{ ideas: Idea[] }>(
-      `/api/ideas?q=${encodeURIComponent(q)}&page=1&pageSize=8`
-    )
+    api<SearchResponse>(`/api/search?q=${encodeURIComponent(q)}`)
       .then((data) => {
         if (!cancelled && seq === searchSeq.current) {
-          setIdeaHits(Array.isArray(data?.ideas) ? data.ideas : []);
+          setSearchHits(Array.isArray(data?.results) ? data.results : []);
         }
       })
       .catch(() => {
-        if (!cancelled && seq === searchSeq.current) setIdeaHits([]);
+        if (!cancelled && seq === searchSeq.current) setSearchHits([]);
       });
     return () => {
       cancelled = true;
@@ -132,8 +169,12 @@ export function CommandPalette() {
     router.push(href);
   };
 
-  const ideasShown = ideaHits ?? recentIdeas;
   const q = query.trim();
+  const searching = searchHits !== null;
+  const searchGroups = React.useMemo(
+    () => (searchHits ? groupSearchHits(searchHits) : []),
+    [searchHits],
+  );
 
   return (
     <CommandDialog
@@ -142,24 +183,56 @@ export function CommandPalette() {
         setOpen(next);
         if (!next) {
           setQuery("");
-          setIdeaHits(null);
+          setSearchHits(null);
         }
       }}
       title="جستجوی سریع"
       description="جستجو و پرش سریع در FocusOS"
       className="sm:max-w-xl"
+      // The REAL filtering already happened: server-side for the wave-#87
+      // global search, locally (label.includes) for the page items. cmdk's
+      // own value filter must never hide an authoritative result.
+      shouldFilter={false}
     >
       <CommandInput
         value={query}
         onValueChange={setQuery}
-        placeholder="جستجوی صفحه، ایده یا پروژه… (Ctrl+K)"
+        placeholder="جستجوی صفحه، ایده، وظیفه، ریسک و… (Ctrl+K)"
       />
       <CommandList className="max-h-[min(60vh,420px)] overflow-x-hidden">
-        <CommandEmpty>نتیجه‌ای پیدا نشد — عبارت دیگری را امتحان کنید.</CommandEmpty>
+        <CommandEmpty>
+          {searching && searchHits.length === 0
+            ? "در داده‌های واقعی شما نتیجه‌ای پیدا نشد — عبارت دیگری را امتحان کنید."
+            : "نتیجه‌ای پیدا نشد — عبارت دیگری را امتحان کنید."}
+        </CommandEmpty>
 
-        {ideasShown.length > 0 ? (
+        {/* Real global search results (wave #87) — grouped by family, real deep links. */}
+        {searchGroups.map((group) => {
+          const Icon = SEARCH_TYPE_ICONS[group.type];
+          return (
+            <CommandGroup key={group.type} heading={group.label}>
+              {group.hits.map((hit) => (
+                <CommandItem
+                  key={`${hit.type}-${hit.id}`}
+                  value={`${group.label}-${hit.title}`}
+                  onSelect={() => go(hit.href)}
+                >
+                  <Icon className="size-4 shrink-0 text-primary" aria-hidden="true" />
+                  <span className="min-w-0 flex-1 truncate">{hit.title}</span>
+                  {hit.subtitle ? (
+                    <span className="shrink-0 text-xs text-muted-foreground">{hit.subtitle}</span>
+                  ) : null}
+                </CommandItem>
+              ))}
+            </CommandGroup>
+          );
+        })}
+        {searchGroups.length > 0 ? <CommandSeparator /> : null}
+
+        {/* Recent seed lists — only while NOT searching (the search groups take over). */}
+        {!searching && recentIdeas.length > 0 ? (
           <CommandGroup heading="ایده‌های من">
-            {ideasShown.map((idea) => (
+            {recentIdeas.map((idea) => (
               <CommandItem
                 key={idea.id}
                 value={`idea-${idea.title}`}
@@ -175,13 +248,13 @@ export function CommandPalette() {
           </CommandGroup>
         ) : null}
 
-        {projects.length > 0 ? (
+        {!searching && projects.length > 0 ? (
           <CommandGroup heading="پروژه‌های من">
             {projects.slice(0, 6).map((p) => (
               <CommandItem
                 key={p.id}
                 value={`project-${p.title}`}
-                onSelect={() => go("/projects")}
+                onSelect={() => go(`/projects/${p.id}`)}
               >
                 <FolderKanban className="size-4 shrink-0 text-emerald-600 dark:text-emerald-400" aria-hidden="true" />
                 <span className="min-w-0 flex-1 truncate">{p.title}</span>
@@ -190,7 +263,9 @@ export function CommandPalette() {
           </CommandGroup>
         ) : null}
 
-        {ideasShown.length > 0 || projects.length > 0 ? <CommandSeparator /> : null}
+        {!searching && (recentIdeas.length > 0 || projects.length > 0) ? (
+          <CommandSeparator />
+        ) : null}
 
         {NAV_GROUPS.map((group) => {
           const items = group.items.filter((i) => !q || i.label.includes(q));
