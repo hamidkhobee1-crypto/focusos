@@ -202,10 +202,11 @@ describe("wave #88 — palette + service pins", () => {
     expect(palette).toContain("FilterChip");
     expect(palette).toContain('aria-label="فیلترهای پیشنهادی نتایج"');
     expect(palette).toContain('label="همه"');
-    expect(palette).toContain("highlightParts(");
-    expect(palette).toContain("<mark");
+    // Wave #89 — the highlighter and the chip moved to shared modules; the
+    // palette still paints the same <mark> through the shared Highlighted.
+    expect(palette).toContain('from "@/components/shared/search-highlight"');
+    expect(palette).toContain('from "@/components/shared/search-chips"');
     expect(palette).toContain("hit.snippet");
-    expect(palette).toContain('h.matchField === "body"');
     expect(palette).toContain("search.suggestions");
     expect(palette).toContain("setActiveFilter(null)");
     // Wave-#87 honesty pins survive unchanged.
@@ -215,6 +216,16 @@ describe("wave #88 — palette + service pins", () => {
     expect(palette).toContain("SEARCH_MIN_QUERY");
     expect(palette).toContain("go(`/projects/${p.id}`)");
     expect(palette).not.toContain('onSelect={() => go("/projects")}');
+  });
+
+  it("wave #89 — the «در متن» chip REDIRECTS to the dedicated page; the palette never narrows by body", () => {
+    const palette = readFileSync(resolve(ROOT, "src/components/shared/command-palette.tsx"), "utf8");
+    // The navigational chip builds the URL with the ONE shared builder.
+    expect(palette).toContain("searchPageHref(search.q, true)");
+    expect(palette).toContain("navigates");
+    // The old body view-narrowing is gone — the body scope lives on the page.
+    expect(palette).not.toContain('h.matchField === "body"');
+    expect(palette).not.toContain('{ kind: "body" }');
   });
 
   it("the service derives matchField/snippet/bodyMatchCount from the SAME real read", () => {

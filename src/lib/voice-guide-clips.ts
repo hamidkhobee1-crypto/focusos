@@ -41,6 +41,7 @@ export const VOICE_GUIDE_CLIPS = [
   "profile",
   "risks",
   "risks-form",
+  "search",
   "assistant",
   "settings",
   "ai-status",

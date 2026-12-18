@@ -2,22 +2,7 @@
 
 import * as React from "react";
 import { useRouter } from "next/navigation";
-import {
-  FileText,
-  FolderKanban,
-  Lightbulb,
-  ListChecks,
-  Moon,
-  PauseCircle,
-  Route,
-  Scale,
-  Search,
-  ShieldAlert,
-  Sun,
-  TrendingUp,
-  Wallet,
-} from "lucide-react";
-import type { LucideIcon } from "lucide-react";
+import { FolderKanban, Lightbulb, Moon, Search, Sun } from "lucide-react";
 import {
   CommandDialog,
   CommandEmpty,
@@ -31,11 +16,13 @@ import { Button } from "@/components/ui/button";
 import { useTheme } from "@/components/shared/theme-provider";
 import { useDebouncedValue } from "@/hooks/use-debounced-value";
 import { api } from "@/components/shared/api-client";
-import { formatFa } from "@/components/shared/format";
 import type { Idea, Project, ProjectsListResponse } from "@/components/shared/api-types";
+import { Highlighted } from "@/components/shared/search-highlight";
+import { FilterChip } from "@/components/shared/search-chips";
+import { SEARCH_TYPE_ICONS } from "@/components/shared/search-type-icons";
 import {
   groupSearchHits,
-  highlightParts,
+  searchPageHref,
   SEARCH_MIN_QUERY,
   type SearchFilterSuggestion,
   type SearchHit,
@@ -62,79 +49,20 @@ export function CommandPaletteTrigger() {
   );
 }
 
-/** One real icon per search family — same map everywhere, testable via source pin. */
-const SEARCH_TYPE_ICONS: Record<SearchType, LucideIcon> = {
-  idea: Lightbulb,
-  project: FolderKanban,
-  task: ListChecks,
-  risk: ShieldAlert,
-  decision: Scale,
-  evidence: FileText,
-  attempt: Route,
-  pause: PauseCircle,
-  opportunity: TrendingUp,
-  transaction: Wallet,
-};
+/**
+ * The one-real-icon-per-family map now lives in its own shared module
+ * (wave #89) — the dedicated results page renders the exact same icons.
+ * The <mark> highlighter (search-highlight) and the FilterChip
+ * (search-chips) also moved to shared modules (wave #89) — one
+ * implementation for the palette AND the dedicated results page.
+ */
 
 /**
- * Wave #88 — renders text with the REAL searched query occurrences wrapped
- * in <mark>. The splitting comes from the shared pure highlightParts (the
- * exact same matching semantics the server used to find these hits), so a
- * highlight only ever marks what was really searched — never a guess.
+ * The active view filter over the ALREADY-authoritative server results.
+ * Wave #89 — family-only: the «در متن» scope moved to the dedicated results
+ * page (the chip redirects there), so the palette never narrows by body.
  */
-function Highlighted({ text, q }: { text: string; q: string }) {
-  const parts = React.useMemo(() => highlightParts(text, q), [text, q]);
-  return (
-    <>
-      {parts.map((part, i) =>
-        part.match ? (
-          <mark key={i} className="rounded-sm bg-primary/20 px-0.5 text-foreground">
-            {part.text}
-          </mark>
-        ) : (
-          <React.Fragment key={i}>{part.text}</React.Fragment>
-        ),
-      )}
-    </>
-  );
-}
-
-/**
- * Wave #88 — one smart suggested-filter chip. A plain button on purpose:
- * chips narrow the VIEW only, they are not cmdk items and must never join
- * the arrow-key navigation or steal the list's selection.
- */
-function FilterChip({
-  label,
-  count,
-  active,
-  onClick,
-}: {
-  label: string;
-  count: number;
-  active: boolean;
-  onClick: () => void;
-}) {
-  return (
-    <button
-      type="button"
-      onClick={onClick}
-      aria-pressed={active}
-      className={
-        "inline-flex items-center gap-1 rounded-full border px-2.5 py-0.5 text-xs transition-colors " +
-        (active
-          ? "border-primary bg-primary text-primary-foreground"
-          : "bg-background text-muted-foreground hover:bg-accent hover:text-foreground")
-      }
-    >
-      <span className="max-w-40 truncate">{label}</span>
-      <span className={active ? "opacity-80" : "opacity-60"}>{formatFa(count)}</span>
-    </button>
-  );
-}
-
-/** The active view filter over the ALREADY-authoritative server results. */
-type ActiveFilter = { kind: "family"; type: SearchType } | { kind: "body" } | null;
+type ActiveFilter = { kind: "family"; type: SearchType } | null;
 
 /** The one search result set the palette currently renders (with its own q). */
 interface PaletteSearch {
@@ -153,6 +81,9 @@ interface PaletteSearch {
  * - موج #۸۸: فیلترهای پیشنهادی هوشمند روی نتایج (چیپ‌های واقعیِ ساخته‌شده
  *   در سرور + «همه» و «در متن») و هایلایتِ عبارت جست‌وجو در عنوان، زیرعنوان
  *   و گزیدهٔ متنِ واقعیِ خانواده‌ها (وظایف، ایده‌ها و بقیه)
+ * - موج #۸۹: چیپ «در متن» به صفحهٔ اختصاصی نتایج (/search?…&in=body)
+ *   ریدایرکت می‌شود — فضای کامل برای گزیده‌ها و هایلایت؛ چیپ‌های خانواده
+ *   همچنان دیدِ همین پالت را تنگ می‌کنند
  * - اقدام سریع: تغییر تم
  */
 export function CommandPalette() {
@@ -266,14 +197,13 @@ export function CommandPalette() {
   const searchHits = search?.hits ?? null;
   const searchedQ = search?.q ?? "";
 
-  // The chips narrow the VIEW over the already-authoritative server results
-  // — nothing is re-filtered or hidden behind cmdk; every hit stays real.
+  // The family chips narrow the VIEW over the already-authoritative server
+  // results — nothing is re-filtered or hidden behind cmdk; every hit stays
+  // real. The body scope lives on the dedicated results page (wave #89).
   const visibleHits = React.useMemo(() => {
     if (!search) return null;
     if (!activeFilter) return search.hits;
-    return search.hits.filter((h) =>
-      activeFilter.kind === "body" ? h.matchField === "body" : h.type === activeFilter.type,
-    );
+    return search.hits.filter((h) => h.type === activeFilter.type);
   }, [search, activeFilter]);
 
   const searchGroups = React.useMemo(
@@ -307,10 +237,12 @@ export function CommandPalette() {
         placeholder="جستجوی صفحه، ایده، وظیفه، ریسک و… (Ctrl+K)"
       />
 
-      {/* Wave #88 — the smart suggested filters, server-derived from the REAL
-          result counts: «همه» + one chip per family with real hits + the
-          «در متن» chip when body-only matches exist. Rendered between the
-          input and the list so it stays pinned while results scroll. */}
+      {/* Wave #88/#89 — the smart suggested filters, server-derived from the
+          REAL result counts: «همه» + one chip per family with real hits +
+          the «در متن» chip when body-only matches exist. Family chips narrow
+          this view; the «در متن» chip REDIRECTS to the dedicated results
+          page /search?q=…&in=body where the snippets get full room (and the
+          page's own chips take the view over from there). */}
       {search && search.hits.length > 0 ? (
         <div
           className="flex flex-wrap gap-1.5 border-b px-3 py-2"
@@ -323,27 +255,26 @@ export function CommandPalette() {
             active={activeFilter === null}
             onClick={() => setActiveFilter(null)}
           />
-          {search.suggestions.map((s) => {
-            const active =
-              s.kind === "body"
-                ? activeFilter?.kind === "body"
-                : activeFilter?.kind === "family" && activeFilter.type === s.type;
-            return (
+          {search.suggestions.map((s) =>
+            s.kind === "body" ? (
               <FilterChip
-                key={s.kind === "body" ? "body" : `family-${s.type}`}
+                key="body"
                 label={s.label}
                 count={s.count}
-                active={active}
-                onClick={() =>
-                  setActiveFilter(
-                    s.kind === "body"
-                      ? { kind: "body" }
-                      : { kind: "family", type: s.type as SearchType },
-                  )
-                }
+                active={false}
+                navigates
+                onClick={() => go(searchPageHref(search.q, true))}
               />
-            );
-          })}
+            ) : (
+              <FilterChip
+                key={`family-${s.type}`}
+                label={s.label}
+                count={s.count}
+                active={activeFilter?.kind === "family" && activeFilter.type === s.type}
+                onClick={() => setActiveFilter({ kind: "family", type: s.type as SearchType })}
+              />
+            ),
+          )}
         </div>
       ) : null}
 

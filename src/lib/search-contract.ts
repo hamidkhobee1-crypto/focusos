@@ -72,6 +72,31 @@ export const SEARCH_SNIPPET_RADIUS = 34;
 /** Wave #88 — the «در متن» chip label (body-text-only matches). */
 export const SEARCH_BODY_CHIP_LABEL = "در متن";
 
+/**
+ * Wave #89 — «صفحهٔ اختصاصی نتایج جست‌وجو»: the palette's «در متن» chip
+ * no longer narrows the tiny palette view — it REDIRECTS here. One path,
+ * one scope param, ONE URL builder shared by the palette and the page so
+ * tests pin the shape once and the two surfaces can never drift.
+ */
+export const SEARCH_PAGE_PATH = "/search";
+/** Wave #89 — the scope param that opens the page on body-text matches. */
+export const SEARCH_PAGE_IN_PARAM = "in";
+export const SEARCH_IN_BODY_PARAM_VALUE = "body";
+
+/** Wave #89 — badge on a hit whose match lives ONLY in body text. */
+export const SEARCH_BODY_HIT_BADGE = "یافته در متن";
+
+/**
+ * Wave #89 — the ONE URL builder for the dedicated results page:
+ * /search?q=<encoded> and, when the body scope is requested, &in=body.
+ * The query is always encodeURIComponent-ed — a Persian or special-char
+ * query must survive the URL round-trip byte-identical.
+ */
+export function searchPageHref(q: string, inBody: boolean): string {
+  const base = `${SEARCH_PAGE_PATH}?q=${encodeURIComponent(q)}`;
+  return inBody ? `${base}&${SEARCH_PAGE_IN_PARAM}=${SEARCH_IN_BODY_PARAM_VALUE}` : base;
+}
+
 /** Wave #88 — where the query actually matched within a hit. */
 export type SearchMatchField = "title" | "body";
 

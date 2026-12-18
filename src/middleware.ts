@@ -41,6 +41,12 @@ const PROTECTED_PREFIXES = [
   // Wave #84 — /ai-status merged into /settings (AiStatusPanel card); the
   // standalone route no longer exists, so it is no longer a protected page.
   "/help",
+  // Wave #89 — «صفحهٔ اختصاصی نتایج جست‌وجو»: the ⌘K palette's «در متن»
+  // chip redirects here (/search?q=…&in=body). A protected page like every
+  // other dashboard surface — a redirect target must never leak its
+  // existence to an unauthenticated visitor either; the (dashboard)
+  // layout's session guard backs this up server-side.
+  "/search",
 ];
 
 const AUTH_PAGES = ["/login", "/register"];
