@@ -75,8 +75,9 @@ describe("focus-session smart fill (wave #78)", () => {
     expect(src).toContain("Math.max(1, Math.round(session.elapsedSeconds / 60))");
   });
 
-  it("the focus page renders the button with the declared kind (source pin)", () => {
-    const src = readFileSync(resolve(ROOT, "src/app/(dashboard)/focus/page.tsx"), "utf8");
+  it("the focus section renders the button with the declared kind (source pin)", () => {
+    // Wave #90 — /focus merged into /tasks as the «تمرکز» tab.
+    const src = readFileSync(resolve(ROOT, "src/app/(dashboard)/tasks/sections/focus-section.tsx"), "utf8");
     expect(src).toContain("SmartFillButton");
     expect(src).toContain('kind="focus-session"');
     // The applied fields land in the real state setters — nothing auto-saves.

@@ -72,8 +72,10 @@ describe("AiInsightButton wiring on every section page", () => {
   // button inside their SECTION files; standalone pages keep page.tsx. The
   // `file` column is the path under src/app/(dashboard)/.
   const PAGES: Array<{ label: string; file: string; section: string }> = [
-    { label: "experiments", file: "experiments/page.tsx", section: "experiments" },
-    { label: "focus", file: "focus/page.tsx", section: "focus" },
+    // Wave #90 — /experiments merged into /ideas (experiments-section.tsx).
+    { label: "experiments", file: "ideas/sections/experiments-section.tsx", section: "experiments" },
+    // Wave #90 — /focus merged into /tasks (focus-section.tsx).
+    { label: "focus", file: "tasks/sections/focus-section.tsx", section: "focus" },
     { label: "finance", file: "finance/sections/finance-section.tsx", section: "finance" },
     { label: "risks", file: "risks/sections/risks-section.tsx", section: "risks" },
     { label: "evidence", file: "risks/sections/evidence-section.tsx", section: "evidence" },

@@ -91,15 +91,34 @@ function relativeTimeFa(iso: string, now: number): string {
 /**
  * The shared bell trigger — identical markup on both presentations so the
  * mobile/desktop switch never remounts a different-looking button.
+ *
+ * Wave #90 FIX (owner: «ایکون نوتیفیکشن کار نمی‌کند») — the bell NEVER opened
+ * in production: Radix's `PopoverTrigger/SheetTrigger asChild` forwards the
+ * real trigger props (aria-haspopup, aria-expanded, data-state and the toggle
+ * onClick) INTO `BellTrigger` as props, and the old signature destructured
+ * only { unread, onOpen } — silently dropping everything Radix sent. The
+ * button looked alive, clicked fine, and toggled nothing (verified live: the
+ * rendered button had NO data-state and NO aria-haspopup; zero popper mounts).
+ * The trigger now spreads EVERY forwarded prop onto the Button and composes
+ * its own refresh (`onOpen`) with the incoming toggle instead of swallowing
+ * it — so Radix owns open/close state and the panel load stays one click.
  */
-function BellTrigger({ unread, onOpen }: { unread: number; onOpen: () => void }) {
+type BellTriggerProps = { unread: number; onOpen: () => void } & React.ComponentProps<
+  typeof Button
+>;
+
+function BellTrigger({ unread, onOpen, ...props }: BellTriggerProps) {
   return (
     <Button
       variant="ghost"
       size="icon"
       className="relative"
       aria-label={unread > 0 ? `نوتیفیکیشن‌ها — ${unread} خوانده‌نشده` : "نوتیفیکیشن‌ها"}
-      onClick={onOpen}
+      {...props}
+      onClick={(event) => {
+        props.onClick?.(event);
+        onOpen();
+      }}
     >
       <Bell className="size-5" aria-hidden="true" />
       {unread > 0 ? (

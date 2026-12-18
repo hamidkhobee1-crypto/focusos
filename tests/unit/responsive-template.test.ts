@@ -109,18 +109,19 @@ describe("wave #75 — the responsive audit tool exists and covers the app", () 
     expect(audit).toContain("offenders");
   });
 
-  it("every dashboard route from nav-groups is audited (wave #86: 13 consolidated items)", () => {
+  it("every dashboard route from nav-groups is audited (wave #90: 11 consolidated items)", () => {
     const nav = read("src/components/shared/nav-groups.ts");
     const hrefs = [...nav.matchAll(/href: "([^"]+)"/g)]
       .map((m) => m[1])
       .filter((h) => h.startsWith("/") && !h.startsWith("/api"));
     const unique = [...new Set(hrefs)];
-    // Wave #86 — «ترکیب و ادغام منوها»: the sidebar consolidates from 21
-    // entries to 13 (4 groups) because related surfaces became tabs on ONE
-    // route; the audit still covers every nav href (plus each tab variant,
-    // pinned inside the audit script itself).
-    expect(unique.length).toBeGreaterThanOrEqual(13);
-    expect(unique.length).toBeLessThanOrEqual(13);
+    // Wave #86 — «ترکیب و ادغام منوها»: the sidebar consolidated from 21
+    // entries to 13 (4 groups). Wave #90 — «ادغام ایده تا اجرا»: the
+    // execution group calms to 4 items (11 total) because /experiments and
+    // /focus became tabs of /ideas and /tasks; the audit still covers every
+    // nav href (plus each tab variant, pinned inside the audit script).
+    expect(unique.length).toBeGreaterThanOrEqual(11);
+    expect(unique.length).toBeLessThanOrEqual(11);
     for (const href of unique) {
       expect(audit).toContain(`"${href}"`);
     }

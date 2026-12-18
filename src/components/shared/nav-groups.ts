@@ -3,16 +3,13 @@ import {
   Bot,
   CalendarDays,
   CircleHelp,
-  FlaskConical,
   FolderKanban,
-  Gauge,
   LayoutDashboard,
   Lightbulb,
   ListChecks,
   RefreshCcw,
   Settings,
   ShieldAlert,
-  Timer,
   Wallet,
 } from "lucide-react";
 
@@ -23,10 +20,10 @@ import {
  *
  * Wave #86 — «ترکیب و ادغام منوها» (owner request: the menu had grown to 21
  * entries across 6 groups and the sub-items confused the user). The sidebar
- * consolidates to 4 groups / 13 items along the product's own funnel —
- * خانه → ایده تا اجرا → درآمد و ریسک → پایش و حساب. Related surfaces moved
- * UNDER ONE ROUTE as honest tabs (each tab keeps its own PageHeader, voice
- * guide and real data; old routes redirect, nothing is lost):
+ * consolidates along the product's own funnel — خانه → ایده تا اجرا →
+ * درآمد و ریسک → پایش و حساب. Related surfaces moved UNDER ONE ROUTE as
+ * honest tabs (each tab keeps its own PageHeader, voice guide and real
+ * data; old routes redirect, nothing is lost):
  *   /ideas    = صندوق ایده‌ها + هوشمندی ایده‌ها (old /scoring)
  *   /tasks    = وظایف + برنامهٔ امروز (old /planner)
  *   /adaptive = یادگیری و سازگاری + دفتر توقف‌ها (old /pauses)
@@ -34,6 +31,10 @@ import {
  *   /risks    = ریسک‌ها + تصمیم‌ها + اسناد و شواهد (old /decisions, /evidence)
  *   /reports  = گزارش‌ها + بازنگری هفتگی (old /weekly-review)
  *   /settings = تنظیمات + نمای عملیاتی (old /profile)
+ * Wave #90 — «ادغام ایده تا اجرا» (owner request: the execution group still
+ * showed too many sub-items): market validation joined /ideas as a tab
+ * (old /experiments) and the focus timer joined /tasks as a tab (old
+ * /focus). The funnel is unchanged — the group now holds exactly 4 items:
  * Grouped navigation ordering preserved from decision #40 (ایده → اجرا →
  * درآمد → ریسک → پایش → حساب) and decision #61 (owner request
  * «رنگی نباشد»): fully monochrome — hierarchy comes from typography,
@@ -54,9 +55,7 @@ export const NAV_GROUPS = [
     items: [
       { href: "/ideas", label: "ایده‌ها", icon: Lightbulb },
       { href: "/projects", label: "پروژه‌ها", icon: FolderKanban },
-      { href: "/experiments", label: "اعتبارسنجی بازار", icon: FlaskConical },
       { href: "/tasks", label: "وظایف و برنامه", icon: ListChecks },
-      { href: "/focus", label: "تمرکز", icon: Timer },
       // Wave #82/#86 — «اجرا و یادگیری سازگار»: the Bounded Persistence
       // Engine, the Strategy Memory and the pause ledger live together as
       // tabs — caps that stop the METHOD (never the goal), a memory that
@@ -83,12 +82,16 @@ export const NAV_GROUPS = [
   },
 ] as const;
 
-/** Mobile bottom-nav primary slots (spec: ≤5 items + More). */
+/**
+ * Mobile bottom-nav primary slots (spec: ≤5 items + More).
+ * Wave #90 — /focus became a tab of /tasks, so the fourth slot follows the
+ * funnel itself: پروژه‌ها. Tab deep-links stay reachable via «بیشتر».
+ */
 export const MOBILE_PRIMARY = [
   { href: "/dashboard", label: "داشبورد", icon: LayoutDashboard },
   { href: "/ideas", label: "ایده‌ها", icon: Lightbulb },
   { href: "/tasks", label: "وظایف", icon: ListChecks },
-  { href: "/focus", label: "تمرکز", icon: Timer },
+  { href: "/projects", label: "پروژه‌ها", icon: FolderKanban },
 ] as const;
 
 /** Window event name used to open the command palette from anywhere. */

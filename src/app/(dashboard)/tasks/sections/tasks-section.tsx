@@ -418,7 +418,7 @@ function TasksPageInner() {
   const renderActions = (task: Task, compact = false) => (
     <div className={`flex flex-wrap items-center ${compact ? "gap-1" : "gap-2"}`}>
       <Button asChild variant="outline" size={compact ? "sm" : "default"} className={compact ? "h-8" : "h-11"}>
-        <Link href={`/focus?taskId=${task.id}`}>
+        <Link href={`/tasks?tab=focus&taskId=${task.id}`}>
           <Play className="size-3.5" aria-hidden="true" />
           شروع تمرکز
         </Link>
@@ -693,7 +693,7 @@ function TasksPageInner() {
                               <Pencil className="size-3.5" aria-hidden="true" />
                             </Button>
                             <Button asChild variant="ghost" size="sm" className="h-7 text-xs">
-                              <Link href={`/focus?taskId=${task.id}`}>
+                              <Link href={`/tasks?tab=focus&taskId=${task.id}`}>
                                 <Play className="size-3" aria-hidden="true" />
                                 تمرکز
                               </Link>

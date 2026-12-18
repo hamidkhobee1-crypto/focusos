@@ -37,7 +37,8 @@ const REQUIRED_SMART_FILL: Array<[string, string]> = [
   ["app/(dashboard)/risks/sections/risks-section.tsx", "risk"],
   ["app/(dashboard)/risks/sections/evidence-section.tsx", "evidence"],
   ["app/(dashboard)/risks/sections/decisions-section.tsx", "decision"],
-  ["app/(dashboard)/experiments/page.tsx", "experiment"],
+  // Wave #90 — /experiments merged into /ideas (experiments-section).
+  ["app/(dashboard)/ideas/sections/experiments-section.tsx", "experiment"],
   ["app/(dashboard)/reports/sections/weekly-section.tsx", "weekly-review"],
   ["app/(dashboard)/finance/sections/opportunities-section.tsx", "opportunity"],
   ["app/(dashboard)/projects/page.tsx", "exit-strategy"],
@@ -52,7 +53,8 @@ const REQUIRED_SMART_FILL: Array<[string, string]> = [
   ["app/(dashboard)/finance/sections/finance-section.tsx", "finance-note"],
   // Wave #78 — «در بخش تمرکز کلید هوشمند پر کردن هم داشته باشد»: the focus
   // section's own creation surface (the active session's end-form).
-  ["app/(dashboard)/focus/page.tsx", "focus-session"],
+  // Wave #90 — /focus merged into /tasks (focus-section).
+  ["app/(dashboard)/tasks/sections/focus-section.tsx", "focus-session"],
   // Wave #84 — «دکمه دریافت هوشمند را در تمام قسمت ها باید اعمال کنید»: the
   // create-project dialog was the LAST uncovered creation surface.
   ["app/(dashboard)/projects/page.tsx", "project"],

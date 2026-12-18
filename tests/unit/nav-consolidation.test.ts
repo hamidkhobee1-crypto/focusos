@@ -9,10 +9,11 @@ import { describe, expect, it } from "vitest";
  * impossible (same self-guard pattern as sidebar-neutral.test.ts):
  *
  *  1. The sidebar funnel: exactly 4 groups — خانه → ایده تا اجرا →
- *     درآمد و ریسک → پایش و حساب — holding exactly 13 items (was 21/6).
+ *     درآمد و ریسک → پایش و حساب — holding exactly 11 items (was 21/6,
+ *     then 13 after wave #86).
  *  2. No duplicate hrefs; every nav href lands on a REAL rendered surface,
  *     never on a redirect stub.
- *  3. The 7 merged surfaces define their tabs explicitly and import their
+ *  3. The merged surfaces define their tabs explicitly and import their
  *     sections (each tab keeps its own PageHeader + voice guide + real data).
  *  4. Every pre-consolidation route is an honest redirect stub whose target
  *     tab key EXISTS in the target page's TABS (cross-file consistency — a
@@ -23,6 +24,10 @@ import { describe, expect, it } from "vitest";
  *  7. First visit opens ALL groups — nothing is hidden by default.
  *  8. The command palette consumes the SAME NAV_GROUPS (single source of
  *     truth survives the redesign).
+ *
+ * Wave #90 — «ادغام ایده تا اجرا» (owner request: the execution group still
+ * showed too many sub-items): /experiments became a tab of /ideas and
+ * /focus a tab of /tasks — 13 items → 11.
  */
 
 const ROOT = path.resolve(__dirname, "../..");
@@ -46,7 +51,7 @@ const EXPECTED_GROUPS = [
   {
     key: "execution",
     label: "ایده تا اجرا",
-    items: ["/ideas", "/projects", "/experiments", "/tasks", "/focus", "/adaptive"],
+    items: ["/ideas", "/projects", "/tasks", "/adaptive"],
   },
   {
     key: "revenue-risk",
@@ -63,12 +68,12 @@ const EXPECTED_GROUPS = [
 /** Merged surface: page route → its tab keys and section files. */
 const MERGED: Record<string, { tabs: string[]; sections: string[] }> = {
   "/ideas": {
-    tabs: ["ideas", "scoring"],
-    sections: ["ideas-section", "scoring-section"],
+    tabs: ["ideas", "scoring", "experiments"],
+    sections: ["ideas-section", "scoring-section", "experiments-section"],
   },
   "/tasks": {
-    tabs: ["tasks", "plan"],
-    sections: ["tasks-section", "plan-section"],
+    tabs: ["tasks", "plan", "focus"],
+    sections: ["tasks-section", "plan-section", "focus-section"],
   },
   "/adaptive": {
     tabs: ["learning", "pauses"],
@@ -95,7 +100,9 @@ const MERGED: Record<string, { tabs: string[]; sections: string[] }> = {
 /** Old route → the exact merged URL it must redirect to. */
 const REDIRECTS: Record<string, string> = {
   "/scoring": "/ideas?tab=scoring",
+  "/experiments": "/ideas?tab=experiments",
   "/planner": "/tasks?tab=plan",
+  "/focus": "/tasks?tab=focus",
   "/pauses": "/adaptive?tab=pauses",
   "/opportunities": "/finance?tab=opportunities",
   "/weekly-review": "/reports?tab=weekly",
@@ -111,7 +118,7 @@ describe("wave #86 — the consolidated navigation funnel", () => {
     return [...block.matchAll(/href: "([^"]+)"/g)].map((m) => m[1]);
   })();
 
-  it("the sidebar is exactly 4 groups / 13 items in the funnel order", () => {
+  it("the sidebar is exactly 4 groups / 11 items in the funnel order", () => {
     for (const group of EXPECTED_GROUPS) {
       expect(NAV).toContain(`key: "${group.key}"`);
       expect(NAV).toContain(`label: "${group.label}"`);
@@ -119,7 +126,7 @@ describe("wave #86 — the consolidated navigation funnel", () => {
         expect(NAV).toContain(`href: "${href}"`);
       }
     }
-    expect(NAV_GROUP_HREFS.length).toBe(13);
+    expect(NAV_GROUP_HREFS.length).toBe(11);
     // No duplicate entry anywhere — duplication was the confusion the owner
     // reported.
     expect(new Set(NAV_GROUP_HREFS).size).toBe(NAV_GROUP_HREFS.length);
@@ -137,7 +144,7 @@ describe("wave #86 — the consolidated navigation funnel", () => {
     }
   });
 
-  it("the 7 merged surfaces define their tabs and render their sections", () => {
+  it("the merged surfaces define their tabs and render their sections", () => {
     for (const [href, spec] of Object.entries(MERGED)) {
       const src = read(pageFile(href));
       expect(src, `${href} uses MergedTabs`).toContain("MergedTabs");
@@ -163,9 +170,11 @@ describe("wave #86 — the consolidated navigation funnel", () => {
   it("every old route is an honest redirect whose target tab really exists", () => {
     for (const [oldHref, target] of Object.entries(REDIRECTS)) {
       const stub = read(pageFile(oldHref));
-      expect(stub, `${oldHref} redirects to ${target}`).toContain(
-        `redirect("${target}")`
-      );
+      // The stub REALLY calls redirect() on the merged target — either the
+      // plain redirect(target) shape (wave #86) or the wave-#90
+      // param-forwarding shape (the target appears in a template literal).
+      expect(stub, `${oldHref} really redirects`).toContain("redirect(");
+      expect(stub, `${oldHref} targets ${target}`).toContain(target);
       // A stub renders nothing else — no fake surface, no PageHeader.
       expect(stub).not.toContain("PageHeader");
       const [base, query] = target.split("?");
@@ -177,6 +186,15 @@ describe("wave #86 — the consolidated navigation funnel", () => {
         `${oldHref} → tab "${tab}" must exist on ${base}`
       ).toContain(tab);
     }
+  });
+
+  it("the wave-#90 redirects forward deep-link params (taskId survives)", () => {
+    const focusStub = read(pageFile("/focus"));
+    expect(focusStub).toContain("searchParams");
+    expect(focusStub).toContain("`/tasks?tab=focus");
+    const expStub = read(pageFile("/experiments"));
+    expect(expStub).toContain("searchParams");
+    expect(expStub).toContain("`/ideas?tab=experiments");
   });
 
   it("MergedTabs is a neutral link tablist — URL is the state, no hue", () => {

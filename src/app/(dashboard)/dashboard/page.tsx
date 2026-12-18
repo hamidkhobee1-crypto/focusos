@@ -330,9 +330,9 @@ export default function DashboardPage() {
       return { text: "برنامه امروز را بسازید", href: "/tasks?tab=plan", label: "ساخت برنامه" };
     }
     if (focus.session) {
-      return { text: "جلسه تمرکز فعال دارید — ادامه دهید", href: "/focus", label: "ادامه تمرکز" };
+      return { text: "جلسه تمرکز فعال دارید — ادامه دهید", href: "/tasks?tab=focus", label: "ادامه تمرکز" };
     }
-    return { text: "تمرکز را روی اقدام بعدی شروع کنید", href: "/focus", label: "شروع تمرکز" };
+    return { text: "تمرکز را روی اقدام بعدی شروع کنید", href: "/tasks?tab=focus", label: "شروع تمرکز" };
   })();
 
   const recentProjects = (projects ?? []).slice(0, 3);
@@ -816,14 +816,14 @@ export default function DashboardPage() {
             {trends ? <FocusTrendChart data={trends.focusDaily} /> : null}
             {focus.session ? (
               <Button asChild variant="secondary" className="h-11 w-full">
-                <Link href="/focus">
+                <Link href="/tasks?tab=focus">
                   جلسه تمرکز فعال است — ادامه
                   <ArrowLeft className="size-4" aria-hidden="true" />
                 </Link>
               </Button>
             ) : (
               <Button asChild variant="outline" className="h-11 w-full">
-                <Link href="/focus">
+                <Link href="/tasks?tab=focus">
                   <Timer className="size-4" aria-hidden="true" />
                   شروع جلسه تمرکز
                 </Link>

@@ -222,7 +222,7 @@ export function AssistantWidget() {
     <>
       {open ? (
         <div
-          className="fixed bottom-4 left-4 z-50 flex h-[min(76vh,40rem)] w-[min(92vw,26rem)] flex-col overflow-hidden rounded-2xl border bg-card shadow-xl"
+          className="fixed bottom-[calc(4.75rem_+_env(safe-area-inset-bottom))] left-4 z-50 flex h-[min(76vh,40rem)] w-[min(92vw,26rem)] flex-col overflow-hidden rounded-2xl border bg-card shadow-xl lg:bottom-4"
           role="dialog"
           aria-label="گفتگو با دستیار هوشمند FocusOS"
           onKeyDown={onKeyDownPanel}
@@ -425,7 +425,7 @@ export function AssistantWidget() {
         <Button
           onClick={() => setOpen(true)}
           className={cn(
-            "fixed bottom-4 left-4 z-50 h-12 gap-2 rounded-full px-4 shadow-lg",
+            "fixed bottom-[calc(4.75rem_+_env(safe-area-inset-bottom))] left-4 z-50 h-12 gap-2 rounded-full px-4 shadow-lg lg:bottom-4",
             "text-sm font-bold"
           )}
           aria-label="باز کردن دستیار هوشمند FocusOS"

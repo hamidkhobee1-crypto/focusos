@@ -361,6 +361,11 @@ export default function SettingsPage() {
   // server-side factory reset + device-local voice prefs back to defaults.
   const [factoryResetOpen, setFactoryResetOpen] = React.useState(false);
   const [factoryResetBusy, setFactoryResetBusy] = React.useState(false);
+  // Wave #90 — «پاک کردن تمام موارد ایجاد شده»: the real data wipe (one
+  // atomic server transaction, audited with per-model counts). Two-step
+  // confirm like the factory reset, destructive variant.
+  const [wipeAllOpen, setWipeAllOpen] = React.useState(false);
+  const [wipeAllBusy, setWipeAllBusy] = React.useState(false);
   // Honest-error contract (decision #37): a failed fetch must NEVER render as
   // «no backups yet» — that would fabricate a false fact about real data.
   const [backupsError, setBackupsError] = React.useState(false);
@@ -972,6 +977,24 @@ export default function SettingsPage() {
       toast.error(error instanceof Error ? error.message : "خطای شبکه — دوباره تلاش کنید");
     } finally {
       setFactoryResetBusy(false);
+    }
+  };
+
+  // Wave #90 — the ONE-click wipe of ALL created business data. The dialog
+  // names exactly what is deleted and what survives; the server answers with
+  // the real per-model counts and the audit trail records the event (the
+  // wipe itself is the event that must stay visible).
+  const wipeAllData = async () => {
+    if (wipeAllBusy) return;
+    setWipeAllBusy(true);
+    try {
+      const res = await api<{ message: string }>("/api/settings/wipe-all-data", { method: "POST" });
+      toast.success(res.message ?? "همهٔ داده‌ها پاک شد");
+      await loadAudit(1, auditFilter);
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "خطای شبکه — دوباره تلاش کنید");
+    } finally {
+      setWipeAllBusy(false);
     }
   };
 
@@ -2183,6 +2206,52 @@ export default function SettingsPage() {
         description="تمام تنظیمات به پیش‌فرض کارخانه بازمی‌گردد و این عمل در دفتر رخدادها ثبت می‌شود. هیچ دادهٔ کاری حذف نمی‌شود؛ برگرداندن هر تنظیم به سلیقهٔ فعلی، دستی و دوباره انجام می‌شود. ادامه می‌دهید؟"
         confirmLabel="بله، بازگشت به کارخانه"
         onConfirm={factoryReset}
+      />
+
+      {/* Wave #90 — «پاک کردن تمام موارد ایجاد شده»: the ONE-click wipe of
+          every created business row. The dialog names EXACTLY what is
+          deleted and what survives — no surprise loss; the audit trail and
+          backups remain as the honest trail and the only undo path. */}
+      <Card className="border-destructive/40">
+        <CardHeader className="pb-3">
+          <CardTitle className="flex items-center gap-2 text-base">
+            <Trash2 className="size-4 text-destructive" aria-hidden="true" />
+            پاک‌سازی همهٔ داده‌ها
+          </CardTitle>
+          <CardDescription>
+            همهٔ موارد ساخته‌شده در یک عملیات اتمیک حذف می‌شوند: ایده‌ها و امتیازهایشان، پروژه‌ها با
+            همهٔ اهداف، فازها، نقاط عطف، تحویل‌دادنی‌ها، اقلام اجرا و پژوهش‌ها، وظایف با چک‌لیست،
+            وابستگی‌ها، تلاش‌ها، توقف‌ها، جلسات تمرکز و ثبت زمان، برنامه‌های روزانه، آزمایش‌ها،
+            ریسک‌ها، تصمیم‌ها، اسناد، تراکنش‌های مالی، فرصت‌ها و تحلیل‌های رادار، بازنگری‌های هفتگی
+            و نوتیفیکیشن‌ها. حساب شما، تنظیمات، دفتر رخدادها، پشتیبان‌ها، آمار مصرف هوش مصنوعی و
+            اشتراک نوتیفیکیشن دستگاه‌ها دست‌نخورده می‌مانند.
+          </CardDescription>
+        </CardHeader>
+        <CardContent className="flex flex-wrap gap-2">
+          <Button
+            variant="outline"
+            onClick={() => setWipeAllOpen(true)}
+            disabled={wipeAllBusy}
+            className="h-11 border-destructive/40 text-destructive hover:bg-destructive/10 hover:text-destructive"
+          >
+            {wipeAllBusy ? (
+              <Loader2 className="size-4 animate-spin" aria-hidden="true" />
+            ) : (
+              <Trash2 className="size-4" aria-hidden="true" />
+            )}
+            پاک‌سازی همهٔ داده‌ها
+          </Button>
+        </CardContent>
+      </Card>
+
+      <ConfirmDialog
+        open={wipeAllOpen}
+        onOpenChange={setWipeAllOpen}
+        title="پاک‌سازی همهٔ داده‌ها"
+        description="همهٔ ایده‌ها، پروژه‌ها، وظایف، برنامه‌ها، مالی و دانش ثبت‌شده برای همیشه حذف می‌شود؛ بازگرداندن فقط با بازیابی پشتیبان ممکن است. این عمل در دفتر رخدادها ثبت می‌شود. ادامه می‌دهید؟"
+        confirmLabel="بله، همه را پاک کن"
+        destructive
+        onConfirm={wipeAllData}
       />
     </div>
   );

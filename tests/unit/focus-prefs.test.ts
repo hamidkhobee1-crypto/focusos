@@ -137,8 +137,9 @@ describe("focus prefs — wiring", () => {
   const repo = join(__dirname, "..", "..");
   const read = (p: string) => readFileSync(join(repo, p), "utf8");
 
-  it("the focus page reads the settings-driven durations/default/goal", () => {
-    const page = read("src/app/(dashboard)/focus/page.tsx");
+  it("the focus section reads the settings-driven durations/default/goal", () => {
+    // Wave #90 — /focus merged into /tasks as the «تمرکز» tab.
+    const page = read("src/app/(dashboard)/tasks/sections/focus-section.tsx");
     expect(page).toContain("parseFocusDurations");
     expect(page).toContain("resolveFocusDefaultMinutes");
     expect(page).toContain("parseFocusDailyGoal");

@@ -161,7 +161,7 @@ const JOURNEY = [
     body: "برنامهٔ روز بر پایهٔ ظرفیت واقعی، اجرا با تایمر تمرکز و ثبت نتیجه.",
     href: "/tasks?tab=plan",
     link: "برنامه روزانه",
-    extra: { href: "/focus", label: "تمرکز" },
+    extra: { href: "/tasks?tab=focus", label: "تمرکز" },
   },
   {
     n: "۶",
@@ -230,7 +230,7 @@ const MODULES = [
     icon: Timer,
     title: "تمرکز",
     body: "اجرای یک وظیفه با تایمر (۵ تا ۲۴۰ دقیقه، پیش‌فرض ۲۵) و ثبت نتیجه/یادداشت در پایان جلسه.",
-    href: "/focus",
+    href: "/tasks?tab=focus",
   },
   {
     icon: BarChart3,

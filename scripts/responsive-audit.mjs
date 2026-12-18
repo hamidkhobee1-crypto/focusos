@@ -39,6 +39,8 @@ const SESSION = "focusos-responsive-audit";
  * routes (/scoring, /planner, …) are honest redirect stubs now — auditing a
  * redirect is meaningless, so they are replaced by the tab URLs they point
  * at. Guest surfaces unchanged.
+ * Wave #90 — «ادغام ایده تا اجرا»: /experiments and /focus are redirect
+ * stubs now, replaced by their tab URLs on /ideas and /tasks.
  */
 const ROUTES = [
   { path: "/", guest: true, label: "landing" },
@@ -47,11 +49,11 @@ const ROUTES = [
   "/dashboard",
   "/ideas",
   "/ideas?tab=scoring",
+  "/ideas?tab=experiments",
   "/projects",
-  "/experiments",
   "/tasks",
   "/tasks?tab=plan",
-  "/focus",
+  "/tasks?tab=focus",
   "/adaptive",
   "/adaptive?tab=pauses",
   "/agent",
