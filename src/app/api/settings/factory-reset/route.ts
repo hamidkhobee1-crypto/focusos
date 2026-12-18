@@ -29,7 +29,7 @@ export const POST = withApi(
         theme: DEFAULT_THEME,
         timezone: "Asia/Tehran",
         dailyCapacityMinutes: 180,
-        currency: "IRR",
+        currency: "TOMAN", // wave #85 — factory default is Toman, never Rial
         // ── هوش مصنوعی (سقف ماهانه؛ mode از مسیر /api/agent/* می‌آید) ──
         aiProvider: null,
         aiMonthlyRequestCap: 0,

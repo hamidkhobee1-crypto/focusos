@@ -142,6 +142,11 @@ export function isPastDate(iso: string | null | undefined): boolean {
 }
 
 export const CURRENCY_LABELS: Record<string, string> = {
+  // Wave #85 — «ارز را ریال نگذار تومان باشد»: TOMAN is the product's
+  // Iranian currency. IRR stays ONLY as an honest display fallback for any
+  // row that predates the 2026-12-18 conversion and was somehow left
+  // unconverted — it is never offered as a choice anywhere.
+  TOMAN: "تومان",
   IRR: "ریال",
   USD: "دلار",
   EUR: "یورو",

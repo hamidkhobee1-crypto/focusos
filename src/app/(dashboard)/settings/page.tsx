@@ -11,6 +11,7 @@ import {
   DownloadCloud,
   FlaskConical,
   FileUp,
+  GraduationCap,
   KeyRound,
   Loader2,
   Mic,
@@ -38,6 +39,8 @@ import {
 } from "lucide-react";
 import { toast } from "@/lib/toast";
 import { Button } from "@/components/ui/button";
+import { Badge } from "@/components/ui/badge";
+import { Progress } from "@/components/ui/progress";
 import {
   Card,
   CardContent,
@@ -75,7 +78,9 @@ import { ConfirmDialog } from "@/components/shared/confirm-dialog";
 import { AgentSettingsCard } from "@/components/shared/agent-settings-card";
 import { PushSettingsCard } from "@/components/shared/push-settings-card";
 import { AiStatusPanel } from "@/components/shared/ai-status-panel";
-import { currencyLabel, formatDateFa, formatFa } from "@/components/shared/format";
+import { currencyLabel, formatDateTimeFa, formatDateFa, formatFa } from "@/components/shared/format";
+import { UserAvatar } from "@/components/shared/user-avatar";
+import { AvatarCard } from "@/components/shared/avatar-card";
 import { cn } from "@/lib/utils";
 import { Switch } from "@/components/ui/switch";
 import {
@@ -130,7 +135,10 @@ const TIMEZONES = [
   "America/Los_Angeles",
 ] as const;
 
-const CURRENCIES = ["IRR", "USD", "EUR"] as const;
+// Wave #85 — «ارز را ریال نگذار تومان باشد»: TOMAN is the first choice and
+// the factory default; IRR is gone from every picker — a legacy label exists
+// only in format.ts as an honest display fallback.
+const CURRENCIES = ["TOMAN", "USD", "EUR"] as const;
 
 /**
  * Wave #66 — the sample-preview player lives at MODULE scope (not a React
@@ -314,7 +322,7 @@ export default function SettingsPage() {
   const [focusGoal, setFocusGoal] = React.useState("0");
   const [newDuration, setNewDuration] = React.useState("");
   const [focusBusy, setFocusBusy] = React.useState(false);
-  const [currency, setCurrency] = React.useState("IRR");
+  const [currency, setCurrency] = React.useState("TOMAN");
   const [currencyBusy, setCurrencyBusy] = React.useState(false);
 
   const [currentPassword, setCurrentPassword] = React.useState("");
@@ -414,6 +422,33 @@ export default function SettingsPage() {
       setLongTermGoals(settings.longTermGoals ?? "");
     }
   }, [settings]);
+
+  // Wave #85 — the REAL completion count (the exact same honest 10-field
+  // formula /profile renders): a filled field counts, unknown stays unknown,
+  // nothing is fabricated. Rendered as a chip + progress bar so the owner
+  // SEES what saving produced.
+  const profileSkillsParsed: string[] = React.useMemo(() => {
+    try {
+      const parsed: unknown = JSON.parse(settings?.skills ?? "[]");
+      return Array.isArray(parsed)
+        ? parsed.filter((s): s is string => typeof s === "string" && s.trim().length > 0)
+        : [];
+    } catch {
+      return [];
+    }
+  }, [settings?.skills]);
+  const providedCount = [
+    profileSkillsParsed.length > 0,
+    (settings?.weeklyFreeHours ?? 0) > 0,
+    (settings?.budgetCap ?? 0) > 0,
+    (settings?.devices ?? "").trim().length > 0,
+    (settings?.experienceLevel ?? "UNKNOWN") !== "UNKNOWN",
+    (settings?.projectPreferences ?? "").trim().length > 0,
+    (settings?.automationLevel ?? "UNKNOWN") !== "UNKNOWN",
+    (settings?.constraints ?? "").trim().length > 0,
+    (settings?.shortTermGoals ?? "").trim().length > 0,
+    (settings?.longTermGoals ?? "").trim().length > 0,
+  ].filter(Boolean).length;
 
   const loadBackups = React.useCallback(async () => {
     setBackupsLoading(true);
@@ -964,19 +999,51 @@ export default function SettingsPage() {
         </div>
       </div>
 
-      {/* Profile */}
+      {/* ── Wave #85 — «بخش پروفایل کاربر … حرفه‌ای‌تر باشد و ذخیره گردد» ──
+          ONE unified profile section: identity (avatar + name + email +
+          real completion chip), the decision-#39 picture card, and the
+          operating profile regrouped into three labelled fieldsets with the
+          completion bar and the explicit last-saved stamp. Every save path
+          is the same real PATCH /api/settings that was always there — what
+          changed is that persistence is now VISIBLE, never implied. */}
       <Card>
         <CardHeader className="pb-3">
           <CardTitle className="flex items-center gap-2 text-base">
             <UserRound className="size-4" aria-hidden="true" />
-            پروفایل
+            پروفایل کاربر
           </CardTitle>
-          <CardDescription>{user?.email ?? ""}</CardDescription>
+          <CardDescription>
+            هویت حساب؛ هر ذخیره واقعی و بلافاصله در دیتابیس ثبت می‌شود.
+          </CardDescription>
         </CardHeader>
-        <CardContent>
+        <CardContent className="space-y-5">
+          <div className="flex flex-col gap-4 sm:flex-row sm:items-center">
+            <UserAvatar
+              name={user?.name}
+              avatar={user?.avatar}
+              className="size-14 shrink-0 border shadow-sm"
+              fallbackClassName="text-xl font-bold"
+            />
+            <div className="min-w-0 flex-1 space-y-1">
+              <p className="truncate text-base font-semibold leading-tight">
+                {user?.name ?? "—"}
+              </p>
+              <p className="truncate text-sm text-muted-foreground" dir="ltr">
+                {user?.email ?? "—"}
+              </p>
+            </div>
+            <Badge
+              variant={providedCount === 10 ? "secondary" : "outline"}
+              className="justify-self-start sm:justify-self-end"
+            >
+              {providedCount === 10
+                ? "پروفایل عملیاتی کامل"
+                : `${formatFa(providedCount)} از ${formatFa(10)} فیلد مشخص‌شده`}
+            </Badge>
+          </div>
           <form onSubmit={saveName} className="flex flex-col gap-3 sm:flex-row sm:items-end">
             <div className="flex-1 space-y-2">
-              <Label htmlFor="settings-name">نام</Label>
+              <Label htmlFor="settings-name">نام نمایشی</Label>
               <Input
                 id="settings-name"
                 value={name}
@@ -985,11 +1052,13 @@ export default function SettingsPage() {
             </div>
             <Button type="submit" disabled={nameBusy} className="h-11">
               {nameBusy ? <Loader2 className="size-4 animate-spin" aria-hidden="true" /> : <Save className="size-4" aria-hidden="true" />}
-              ذخیره
+              ذخیره نام
             </Button>
           </form>
         </CardContent>
       </Card>
+
+      <AvatarCard />
 
       {/* Personal Operating Profile — feeds idea intelligence */}
       <Card>
@@ -1004,113 +1073,159 @@ export default function SettingsPage() {
         </CardHeader>
         <CardContent>
           <form onSubmit={saveProfile} className="space-y-4">
-            <div className="grid gap-4 sm:grid-cols-2">
-              <div className="space-y-2">
-                <Label htmlFor="profile-skills">مهارت‌ها (با ، جدا کنید)</Label>
-                <Input
-                  id="profile-skills"
-                  value={skillsInput}
-                  onChange={(e) => setSkillsInput(e.target.value)}
-                  placeholder="مثلاً: برنامه‌نویسی، طراحی، فروش تلفنی"
-                />
+            <div className="space-y-4 rounded-lg border p-4">
+              <div className="flex items-center gap-2">
+                <GraduationCap className="size-4 text-primary" aria-hidden="true" />
+                <p className="text-sm font-semibold">توان و تجربه</p>
               </div>
-              <div className="space-y-2">
-                <Label htmlFor="profile-hours">ساعات آزاد در هفته (عدد)</Label>
-                <Input
-                  id="profile-hours"
-                  value={weeklyFreeHours}
-                  onChange={(e) => setWeeklyFreeHours(e.target.value)}
-                  inputMode="numeric"
-                  placeholder="مثلاً: ۱۲"
-                />
-              </div>
-              <div className="space-y-2">
-                <Label htmlFor="profile-budget">سقف سرمایه (واحد خرد ارز، مثل ریال)</Label>
-                <Input
-                  id="profile-budget"
-                  value={budgetCap}
-                  onChange={(e) => setBudgetCap(e.target.value)}
-                  inputMode="numeric"
-                  placeholder="مثلاً: ۵۰۰۰۰۰۰"
-                />
-              </div>
-              <div className="space-y-2">
-                <Label htmlFor="profile-experience">سطح تجربه</Label>
-                <Select value={experienceLevel} onValueChange={setExperienceLevel}>
-                  <SelectTrigger id="profile-experience">
-                    <SelectValue />
-                  </SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value="UNKNOWN">نامشخص</SelectItem>
-                    <SelectItem value="BEGINNER">مبتدی</SelectItem>
-                    <SelectItem value="INTERMEDIATE">متوسط</SelectItem>
-                    <SelectItem value="EXPERIENCED">باتجربه</SelectItem>
-                    <SelectItem value="EXPERT">متخصص</SelectItem>
-                  </SelectContent>
-                </Select>
-              </div>
-              <div className="space-y-2">
-                <Label htmlFor="profile-automation">سطح خودکارسازی مطلوب</Label>
-                <Select value={automationLevel} onValueChange={setAutomationLevel}>
-                  <SelectTrigger id="profile-automation">
-                    <SelectValue />
-                  </SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value="UNKNOWN">نامشخص</SelectItem>
-                    <SelectItem value="LOW">کم</SelectItem>
-                    <SelectItem value="MEDIUM">متوسط</SelectItem>
-                    <SelectItem value="HIGH">زیاد</SelectItem>
-                  </SelectContent>
-                </Select>
-              </div>
-              <div className="space-y-2">
-                <Label htmlFor="profile-devices">دستگاه‌ها و ابزارها</Label>
-                <Input
-                  id="profile-devices"
-                  value={devices}
-                  onChange={(e) => setDevices(e.target.value)}
-                  placeholder="مثلاً: لپ‌تاپ، دوربین، کارگاه کوچک"
-                />
-              </div>
-              <div className="space-y-2">
-                <Label htmlFor="profile-prefs">ترجیح نوع پروژه</Label>
-                <Input
-                  id="profile-prefs"
-                  value={projectPreferences}
-                  onChange={(e) => setProjectPreferences(e.target.value)}
-                  placeholder="مثلاً: آنلاین، کم‌رفت‌وآمد، قابل خودکارسازی"
-                />
-              </div>
-              <div className="space-y-2">
-                <Label htmlFor="profile-constraints">محدودیت‌های زمانی و فنی</Label>
-                <Input
-                  id="profile-constraints"
-                  value={constraints}
-                  onChange={(e) => setConstraints(e.target.value)}
-                  placeholder="مثلاً: شاغل تمام‌وقت، اینترنت محدود"
-                />
-              </div>
-              <div className="space-y-2">
-                <Label htmlFor="profile-short">اهداف کوتاه‌مدت (۳ ماه)</Label>
-                <Input
-                  id="profile-short"
-                  value={shortTermGoals}
-                  onChange={(e) => setShortTermGoals(e.target.value)}
-                />
-              </div>
-              <div className="space-y-2">
-                <Label htmlFor="profile-long">اهداف بلندمدت (۱ سال+)</Label>
-                <Input
-                  id="profile-long"
-                  value={longTermGoals}
-                  onChange={(e) => setLongTermGoals(e.target.value)}
-                />
+              <div className="grid gap-4 sm:grid-cols-2">
+                <div className="space-y-2">
+                  <Label htmlFor="profile-skills">مهارت‌ها (با ، جدا کنید)</Label>
+                  <Input
+                    id="profile-skills"
+                    value={skillsInput}
+                    onChange={(e) => setSkillsInput(e.target.value)}
+                    placeholder="مثلاً: برنامه‌نویسی، طراحی، فروش تلفنی"
+                  />
+                </div>
+                <div className="space-y-2">
+                  <Label htmlFor="profile-experience">سطح تجربه</Label>
+                  <Select value={experienceLevel} onValueChange={setExperienceLevel}>
+                    <SelectTrigger id="profile-experience">
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="UNKNOWN">نامشخص</SelectItem>
+                      <SelectItem value="BEGINNER">مبتدی</SelectItem>
+                      <SelectItem value="INTERMEDIATE">متوسط</SelectItem>
+                      <SelectItem value="EXPERIENCED">باتجربه</SelectItem>
+                      <SelectItem value="EXPERT">متخصص</SelectItem>
+                    </SelectContent>
+                  </Select>
+                </div>
+                <div className="space-y-2">
+                  <Label htmlFor="profile-automation">سطح خودکارسازی مطلوب</Label>
+                  <Select value={automationLevel} onValueChange={setAutomationLevel}>
+                    <SelectTrigger id="profile-automation">
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="UNKNOWN">نامشخص</SelectItem>
+                      <SelectItem value="LOW">کم</SelectItem>
+                      <SelectItem value="MEDIUM">متوسط</SelectItem>
+                      <SelectItem value="HIGH">زیاد</SelectItem>
+                    </SelectContent>
+                  </Select>
+                </div>
               </div>
             </div>
-            <Button type="submit" disabled={profileBusy} className="h-11">
-              {profileBusy ? <Loader2 className="size-4 animate-spin" aria-hidden="true" /> : <Save className="size-4" aria-hidden="true" />}
-              ذخیره پروفایل عملیاتی
-            </Button>
+
+            <div className="space-y-4 rounded-lg border p-4">
+              <div className="flex items-center gap-2">
+                <Wallet className="size-4 text-primary" aria-hidden="true" />
+                <p className="text-sm font-semibold">منابع و ابزار</p>
+              </div>
+              <div className="grid gap-4 sm:grid-cols-2">
+                <div className="space-y-2">
+                  <Label htmlFor="profile-hours">ساعات آزاد در هفته (عدد)</Label>
+                  <Input
+                    id="profile-hours"
+                    value={weeklyFreeHours}
+                    onChange={(e) => setWeeklyFreeHours(e.target.value)}
+                    inputMode="numeric"
+                    placeholder="مثلاً: ۱۲"
+                  />
+                </div>
+                <div className="space-y-2">
+                  {/* Wave #85 — the unit is the SELECTED currency, shown
+                      honestly (تومان / دلار / یورو) — never a hardcoded one. */}
+                  <Label htmlFor="profile-budget">سقف سرمایه ({currencyLabel(currency)})</Label>
+                  <Input
+                    id="profile-budget"
+                    value={budgetCap}
+                    onChange={(e) => setBudgetCap(e.target.value)}
+                    inputMode="numeric"
+                    placeholder="مثلاً: ۵۰۰۰۰۰۰"
+                  />
+                </div>
+                <div className="space-y-2">
+                  <Label htmlFor="profile-devices">دستگاه‌ها و ابزارها</Label>
+                  <Input
+                    id="profile-devices"
+                    value={devices}
+                    onChange={(e) => setDevices(e.target.value)}
+                    placeholder="مثلاً: لپ‌تاپ، دوربین، کارگاه کوچک"
+                  />
+                </div>
+              </div>
+            </div>
+
+            <div className="space-y-4 rounded-lg border p-4">
+              <div className="flex items-center gap-2">
+                <Target className="size-4 text-primary" aria-hidden="true" />
+                <p className="text-sm font-semibold">اهداف و محدودیت‌ها</p>
+              </div>
+              <div className="grid gap-4 sm:grid-cols-2">
+                <div className="space-y-2">
+                  <Label htmlFor="profile-prefs">ترجیح نوع پروژه</Label>
+                  <Input
+                    id="profile-prefs"
+                    value={projectPreferences}
+                    onChange={(e) => setProjectPreferences(e.target.value)}
+                    placeholder="مثلاً: آنلاین، کم‌رفت‌وآمد، قابل خودکارسازی"
+                  />
+                </div>
+                <div className="space-y-2">
+                  <Label htmlFor="profile-constraints">محدودیت‌های زمانی و فنی</Label>
+                  <Input
+                    id="profile-constraints"
+                    value={constraints}
+                    onChange={(e) => setConstraints(e.target.value)}
+                    placeholder="مثلاً: شاغل تمام‌وقت، اینترنت محدود"
+                  />
+                </div>
+                <div className="space-y-2">
+                  <Label htmlFor="profile-short">اهداف کوتاه‌مدت (۳ ماه)</Label>
+                  <Input
+                    id="profile-short"
+                    value={shortTermGoals}
+                    onChange={(e) => setShortTermGoals(e.target.value)}
+                  />
+                </div>
+                <div className="space-y-2">
+                  <Label htmlFor="profile-long">اهداف بلندمدت (۱ سال+)</Label>
+                  <Input
+                    id="profile-long"
+                    value={longTermGoals}
+                    onChange={(e) => setLongTermGoals(e.target.value)}
+                  />
+                </div>
+              </div>
+            </div>
+
+            <div className="space-y-3 rounded-lg border bg-muted/30 p-4">
+              <div className="flex items-center justify-between text-sm">
+                <span className="text-muted-foreground">وضعیت تکمیل — شمارش واقعی فیلدهای پرشده</span>
+                <span className="font-medium">
+                  {formatFa(providedCount)} از {formatFa(10)}
+                </span>
+              </div>
+              <Progress
+                value={(providedCount / 10) * 100}
+                aria-label={`تکمیل پروفایل: ${providedCount} از ۱۰`}
+              />
+              <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+                <p className="text-xs text-muted-foreground">
+                  {settings?.profileCompletedAt
+                    ? `آخرین ذخیرهٔ صریح پروفایل: ${formatDateTimeFa(settings.profileCompletedAt, settings?.timezone ?? "Asia/Tehran")}`
+                    : "هنوز ذخیرهٔ صریحی ثبت نشده — با دکمهٔ ذخیره، ذخیره‌شدن را اینجا می‌بینید."}
+                </p>
+                <Button type="submit" disabled={profileBusy} className="h-11">
+                  {profileBusy ? <Loader2 className="size-4 animate-spin" aria-hidden="true" /> : <Save className="size-4" aria-hidden="true" />}
+                  ذخیره پروفایل عملیاتی
+                </Button>
+              </div>
+            </div>
           </form>
         </CardContent>
       </Card>

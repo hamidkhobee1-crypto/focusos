@@ -196,7 +196,7 @@ export default function ReportsPage() {
     );
   }
 
-  const currency = settings?.currency ?? "IRR";
+  const currency = settings?.currency ?? "TOMAN"; // wave #85 — Toman, never Rial
   const money = (n: number) => `${formatFa(n)} ${currencyLabel(currency)}`;
   const est = report.time.estimatedMinutes;
   const act = report.time.actualMinutes;

@@ -506,7 +506,7 @@ export default function ProjectDetailPage({ params }: { params: Promise<{ id: st
 
   const { project, goals, milestones, phases, deliverables, tasks, evidence, launchItems } = bundle;
   const openMilestones = milestones.filter((m) => m.status === "OPEN");
-  const currency = settings?.currency ?? "IRR";
+  const currency = settings?.currency ?? "TOMAN"; // wave #85 — Toman, never Rial
   const deleteLaunch = (itemId: string, title: string) => setDeleteTarget({ kind: "launch", id: itemId, title });
   const dialogActionLabel =
     launchDialogKind === "CRITIQUE"

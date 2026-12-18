@@ -619,7 +619,8 @@ export const decisionCreateSchema = z.object({
 });
 
 // ---------- finance ----------
-// Amounts are integer minor currency units (IRR rial). Never negative, never
+// Amounts are integer minor currency units — TOMAN since the 2026-12-18 wave-#85
+// conversion (legacy IRR rows were rewritten ÷10 by the migration). Never negative, never
 // fractional — the finance engine (modules/finance/calc.ts) is integer-only so
 // potential / received / pending / expenses / net never drift.
 export const financeTxType = z.enum(["INCOME", "EXPENSE"]);

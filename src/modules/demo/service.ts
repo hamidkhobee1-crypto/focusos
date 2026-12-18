@@ -216,7 +216,7 @@ export async function seedDemoWorkspace(userId: string): Promise<DemoSeedCounts>
       finalScore,
       strengths: "هزینهٔ صفر زیرساخت، آزمون سریع فرضیه‌ها، درد واقعی بنیان‌گذاران فارسی‌زبان",
       weaknesses: "ماندگاری ۹۰ روزهٔ کاربر و صحت بلندمدت خروجی AI هنوز کاملاً آزموده نشده",
-      costEstimate: "زیر ۳۰۰ میلیون ریال تا عرضهٔ عمومی (فقط دامنه و بازاریابی)",
+      costEstimate: "زیر ۳۰ میلیون تومان تا عرضهٔ عمومی (فقط دامنه و بازاریابی)",
       timeEstimate: "۹۰ روز از MVP تا عرضهٔ عمومی",
       assumptions: "فرض تقاضای بنیان‌گذاران فارسی‌زبان برای اعتبارسنجی ساختاریافته هنوز در مقیاس آزموده نشده",
       missingInfo: "نرخ ماندگاری ۹۰ روزه و کشش قیمت پلن حرفه‌ای",
@@ -241,7 +241,7 @@ export async function seedDemoWorkspace(userId: string): Promise<DemoSeedCounts>
       continueCondition: "اگر ماهانه ۱۰۰ کاربر فعال واقعی بمانند، ادامه و رشد",
       reviseCondition: "اگر نرخ تبدیل ثبت‌نام به فعال زیر ۵٪ ماند، پیام ارزش را بازنویسی کن",
       stopCondition: "اگر ۹۰ روز پس از عرضه هیچ ماندگاری‌ای نبود، توقف صادقانه و مستندسازی",
-      costCap: "حداکثر ۳۰۰ میلیون ریال (زیرساخت روی پلن رایگان)",
+      costCap: "حداکثر ۳۰ میلیون تومان (زیرساخت روی پلن رایگان)",
       targetMetric: "۱۰۰ کاربر فعال و ۱۰ پروژهٔ اعتبارسنجی‌شده در ۹۰ روز",
       reviewDeadline: fromNow(14 * DAY_MS),
       activatedAt: ago(90 * DAY_MS),
@@ -440,16 +440,16 @@ export async function seedDemoWorkspace(userId: string): Promise<DemoSeedCounts>
     description: string;
     occurredAt: Date;
   }> = [
-    { type: "EXPENSE", kind: "ACTUAL", amount: 8_000_000, category: "زیرساخت", description: `${DEMO_PREFIX}ثبت دامنهٔ اختصاصی`, occurredAt: ago(85 * DAY_MS) },
-    { type: "EXPENSE", kind: "ACTUAL", amount: 15_000_000, category: "بازاریابی", description: `${DEMO_PREFIX}کمپین معرفی مرحلهٔ اول`, occurredAt: ago(40 * DAY_MS) },
-    { type: "INCOME", kind: "ACTUAL", amount: 30_000_000, category: "فروش", description: `${DEMO_PREFIX}اولین اشتراک‌های حرفه‌ای`, occurredAt: ago(20 * DAY_MS) },
-    { type: "EXPENSE", kind: "ESTIMATED", amount: 20_000_000, category: "بازاریابی", description: `${DEMO_PREFIX}کمپین مرحلهٔ دوم (برآورد)`, occurredAt: fromNow(10 * DAY_MS) },
-    { type: "INCOME", kind: "ESTIMATED", amount: 60_000_000, category: "فروش", description: `${DEMO_PREFIX}اشتراک ماهانهٔ کاربران فعال (برآورد)`, occurredAt: fromNow(30 * DAY_MS) },
-    { type: "INCOME", kind: "POTENTIAL", amount: 150_000_000, category: "فروش", description: `${DEMO_PREFIX}قرارداد تیمی سازمانی (بالقوه)`, occurredAt: fromNow(60 * DAY_MS) },
+    { type: "EXPENSE", kind: "ACTUAL", amount: 800_000, category: "زیرساخت", description: `${DEMO_PREFIX}ثبت دامنهٔ اختصاصی`, occurredAt: ago(85 * DAY_MS) },
+    { type: "EXPENSE", kind: "ACTUAL", amount: 1_500_000, category: "بازاریابی", description: `${DEMO_PREFIX}کمپین معرفی مرحلهٔ اول`, occurredAt: ago(40 * DAY_MS) },
+    { type: "INCOME", kind: "ACTUAL", amount: 3_000_000, category: "فروش", description: `${DEMO_PREFIX}اولین اشتراک‌های حرفه‌ای`, occurredAt: ago(20 * DAY_MS) },
+    { type: "EXPENSE", kind: "ESTIMATED", amount: 2_000_000, category: "بازاریابی", description: `${DEMO_PREFIX}کمپین مرحلهٔ دوم (برآورد)`, occurredAt: fromNow(10 * DAY_MS) },
+    { type: "INCOME", kind: "ESTIMATED", amount: 6_000_000, category: "فروش", description: `${DEMO_PREFIX}اشتراک ماهانهٔ کاربران فعال (برآورد)`, occurredAt: fromNow(30 * DAY_MS) },
+    { type: "INCOME", kind: "POTENTIAL", amount: 15_000_000, category: "فروش", description: `${DEMO_PREFIX}قرارداد تیمی سازمانی (بالقوه)`, occurredAt: fromNow(60 * DAY_MS) },
   ];
   for (const f of financeRows) {
     await db.financialTransaction.create({
-      data: { userId, projectId: project.id, type: f.type, kind: f.kind, amount: f.amount, currency: "IRR", category: f.category, description: f.description, occurredAt: f.occurredAt, status: "COMPLETED", source: "" },
+      data: { userId, projectId: project.id, type: f.type, kind: f.kind, amount: f.amount, currency: "TOMAN", category: f.category, description: f.description, occurredAt: f.occurredAt, status: "COMPLETED", source: "" },
     });
   }
 

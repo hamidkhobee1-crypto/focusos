@@ -106,7 +106,7 @@ export const POST = withApi(
         lines = formatFinanceInsightData(rows, {
           income,
           expense,
-          currency: rows[0]?.currency ?? "IRR",
+          currency: rows[0]?.currency ?? "TOMAN", // wave #85
         });
         break;
       }
@@ -243,7 +243,7 @@ export const POST = withApi(
           theme: settings?.theme ?? "DARK",
           timezone: settings?.timezone ?? "Asia/Tehran",
           dailyCapacityMinutes: settings?.dailyCapacityMinutes ?? 180,
-          currency: settings?.currency ?? "IRR",
+          currency: settings?.currency ?? "TOMAN", // wave #85
           weeklyFreeHours: settings?.weeklyFreeHours ?? 0,
           recentAuditActions: audits.map((a) => a.action),
           backupCount: backups,

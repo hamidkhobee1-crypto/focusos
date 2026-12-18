@@ -79,6 +79,12 @@ describe("seedDemoWorkspace", () => {
     expect(scored[0]!.finalScore).toBeGreaterThan(0);
     expect(scored[0]!.finalScore).toBeLessThanOrEqual(100);
 
+    // Wave #85 — «ارز را ریال نگذار تومان باشد»: the sample ledger is TOMAN,
+    // never Rial — every seeded transaction carries the Toman unit.
+    const demoTx = await db.financialTransaction.findMany({ where: { userId } });
+    expect(demoTx.length).toBe(6);
+    for (const tx of demoTx) expect(tx.currency).toBe("TOMAN");
+
     const tasks = await db.task.findMany({ where: { userId } });
     expect(tasks.length).toBe(8);
     // One task due within hours, one overdue — both still open.

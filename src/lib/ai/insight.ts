@@ -324,7 +324,7 @@ export function formatProfileInsightData(data: InsightProfileData): string[] {
   })();
   return [
     `سطح تجربه: ${label(PROFILE_LEVEL, data.experienceLevel)} — سطح خودکارسازی مطلوب: ${label(PROFILE_LEVEL, data.automationLevel)}`,
-    `ساعات آزاد هفتگی: ${data.weeklyFreeHours > 0 ? `${data.weeklyFreeHours} ساعت` : "ثبت‌نشده"} — سقف بودجه: ${data.budgetCap > 0 ? `${data.budgetCap} (واحد جزئی ارقام)` : "ثبت‌نشده"}`,
+    `ساعات آزاد هفتگی: ${data.weeklyFreeHours > 0 ? `${data.weeklyFreeHours} ساعت` : "ثبت‌نشده"} — سقف بودجه: ${data.budgetCap > 0 ? `${data.budgetCap} (تومان)` : "ثبت‌نشده"}`,
     `مهارت‌ها: ${orUnknown(skills)} — دستگاه‌ها: ${orUnknown(data.devices)}`,
     `محدودیت‌ها: ${orUnknown(data.constraints)} — هدف کوتاه‌مدت: ${orUnknown(data.shortTermGoals)} — هدف بلندمدت: ${orUnknown(data.longTermGoals)}`,
     `پروفایل عملیاتی ${data.profileCompleted ? "تکمیل شده است" : "هنوز کامل نشده است"}.`,

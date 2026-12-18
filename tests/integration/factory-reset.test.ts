@@ -128,7 +128,7 @@ describe("wave #84 — factory reset through the REAL route", () => {
     expect(row.theme).toBe("LIGHT");
     expect(row.timezone).toBe("Asia/Tehran");
     expect(row.dailyCapacityMinutes).toBe(180);
-    expect(row.currency).toBe("IRR");
+    expect(row.currency).toBe("TOMAN"); // wave #85 — factory currency is Toman, never Rial
     expect(row.skills).toBe("[]");
     expect(row.weeklyFreeHours).toBe(0);
     expect(row.experienceLevel).toBe("UNKNOWN");

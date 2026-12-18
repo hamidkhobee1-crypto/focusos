@@ -308,7 +308,7 @@ export default function DashboardPage() {
   }
 
   const { report, plan, focus } = data;
-  const currency = settings?.currency ?? "IRR";
+  const currency = settings?.currency ?? "TOMAN"; // wave #85 — Toman, never Rial
   const topItems = plan
     ? plan.items
         .filter((it) => !it.done)

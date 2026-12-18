@@ -58,7 +58,10 @@ import type {
 } from "@/components/shared/api-types";
 
 export default function FinancePage() {
-  const currency = "IRR";
+  // Wave #85 — the ledger unit is TOMAN (the 2026-12-18 migration converted
+  // every legacy IRR row ÷10); amounts are labeled with the LEDGER unit, not
+  // a display preference — a label must never lie about what was counted.
+  const currency = "TOMAN";
   const [data, setData] = React.useState<FinanceListResponse | null>(null);
   const [projects, setProjects] = React.useState<{ id: string; title: string }[]>([]);
   const [loading, setLoading] = React.useState(true);
@@ -451,7 +454,7 @@ export default function FinancePage() {
               <VoiceGuide clip="finance-form" compact />
             </DialogTitle>
             <DialogDescription>
-              مبلغ به ریال و به‌صورت عدد صحیح ثبت می‌شود. تراکنش «در انتظار» فقط پس از تسویه واقعی وارد سود می‌شود.
+              مبلغ به تومان و به‌صورت عدد صحیح ثبت می‌شود. تراکنش «در انتظار» فقط پس از تسویه واقعی وارد سود می‌شود.
             </DialogDescription>
           </DialogHeader>
           {/* Wave 72 — «دریافت هوشمند» for the ledger too, with the honest
@@ -520,7 +523,7 @@ export default function FinancePage() {
             </div>
             <div className="grid grid-cols-2 gap-3">
               <div className="space-y-2">
-                <Label htmlFor="tx-amount">مبلغ (ریال)</Label>
+                <Label htmlFor="tx-amount">مبلغ (تومان)</Label>
                 <Input
                   id="tx-amount"
                   inputMode="numeric"

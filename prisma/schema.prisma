@@ -68,7 +68,12 @@ model UserSettings {
   theme                String    @default("LIGHT") // LIGHT default per audit §8 (2026-12-11; supersedes dark-first 2026-12-04) — existing rows keep their stored value; SYSTEM | LIGHT | DARK | OCEAN | FOREST | SUNSET | SEPIA | MIDNIGHT | AURORA | OF_LIGHT..OF_NEON (OfficeFlow pack, decision #42)
   timezone             String    @default("Asia/Tehran")
   dailyCapacityMinutes Int       @default(180)
-  currency             String    @default("IRR")
+  // Wave #85 — «ارز را ریال نگذار تومان باشد»: the Iranian currency unit is
+  // TOMAN (تومان), never Rial. The 2026-12-18 migration converts every legacy
+  // IRR preference row (and its minor-unit amounts) to TOMAN exactly; IRR is
+  // no longer offered anywhere — kept only as an honest display fallback for
+  // rows that predate the conversion and were somehow left unconverted.
+  currency             String    @default("TOMAN")
   aiProvider           String? // e.g. "openai" | "anthropic" | null = disabled (V5)
   aiMonthlyRequestCap  Int       @default(0) // 0 = AI disabled
   // ── Personal Operating Profile (feeds idea analysis & recommendations) ──
@@ -560,8 +565,8 @@ model FinancialTransaction {
   type        String // INCOME | EXPENSE
   status      String   @default("COMPLETED") // PENDING | COMPLETED
   kind        String   @default("ACTUAL") // ACTUAL | ESTIMATED | POTENTIAL — strict six-way separation
-  amount      Int // minor currency units (integer)
-  currency    String   @default("IRR")
+  amount      Int // minor currency units (integer) — TOMAN since the 2026-12-18 migration (legacy IRR rows converted ÷10)
+  currency    String   @default("TOMAN")
   category    String   @default("")
   description String   @default("")
   source      String   @default("")
