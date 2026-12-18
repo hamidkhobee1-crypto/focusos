@@ -74,10 +74,14 @@ for BASE in "${DOMAINS[@]}"; do
   C=$(curl -sS --max-time 20 -o /dev/null -w '%{http_code}' "$BASE/api/attempts")
   check "[$LABEL] wave-#82 /api/attempts unauth" "$C" "401"
 
-  # 3. sw.js handlers (both pinned handlers survive the release)
-  SW=$(curl -sS --max-time 20 "$BASE/sw.js" || true)
-  [[ "$SW" == *"handleBackgroundSync"* ]] && ok "[$LABEL] sw.js backgroundSync handler" || bad "[$LABEL] sw.js missing backgroundSync"
-  [[ "$SW" == *"handlePush"* ]] && ok "[$LABEL] sw.js push handler" || bad "[$LABEL] sw.js missing push"
+  # 3. sw.js handlers — the shipped public/sw.js pins addEventListener("push")
+  #    (line 19) + addEventListener("notificationclick") (line 47); the first
+  #    smoke run recorded 2×2 verbatim reds because THIS script probed
+  #    invented handler names (handlePush/handleBackgroundSync) the shipped
+  #    file never had — corrected to smoke-#83's proven markers.
+  SW=$(curl -sS --max-time 20 -o "$TMP.sw.js" -w '%{http_code}' "$BASE/sw.js")
+  check "[$LABEL] sw.js served" "$SW" "200"
+  if grep -q '"push"' "$TMP.sw.js" && grep -q "notificationclick" "$TMP.sw.js"; then ok "[$LABEL] sw.js keeps BOTH handlers"; else bad "[$LABEL] sw.js handlers missing"; fi
 
   # 4. UNAUTHENTICATED page protection — merged pages + old routes leak nothing
   unset AUTH
