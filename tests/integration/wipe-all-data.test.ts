@@ -357,4 +357,20 @@ describe("wave #90 — wipe ALL created data through the REAL route", () => {
     expect(service).not.toContain("aiRequest.deleteMany");
     expect(service).not.toContain("pushSubscription.deleteMany");
   });
+
+  it("the heavy transaction carries an explicit remote-honest budget (wave-#91 source pin)", async () => {
+    // Production RCA (Workers Observability, verbatim): prisma:error —
+    // "Transaction API error: Transaction not found. Transaction ID is
+    // invalid, refers to an old closed transaction". Prisma's SILENT 5s
+    // default expired the 27+-statement wipe on the remote engine while the
+    // same code passed all local real-DB scenarios. The budget is now
+    // explicit, exported, and generous-but-bounded — a source pin, because
+    // no local database is slow enough to exercise this regression again.
+    const { readFileSync } = await import("node:fs");
+    const service = readFileSync("src/modules/wipe/service.ts", "utf8");
+    expect(service).toContain("WIPE_TRANSACTION_TIMEOUT_MS = 120_000");
+    expect(service).toContain("WIPE_TRANSACTION_MAX_WAIT_MS = 10_000");
+    expect(service).toContain("timeout: WIPE_TRANSACTION_TIMEOUT_MS");
+    expect(service).toContain("maxWait: WIPE_TRANSACTION_MAX_WAIT_MS");
+  });
 });

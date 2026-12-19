@@ -9,12 +9,14 @@
 # here as an inline credential helper / header, never written to disk, never
 # printed. Every red is printed verbatim and stops the chain — nothing is
 # retried away.
-# Usage: GITHUB_TOKEN=<PAT> bash scripts/release-v0.24.0.sh
+# Usage: GITHUB_TOKEN=<PAT> bash scripts/release-run.sh vX.Y.Z
+# The live verifier for the wipe path is scripts/smoke-decision-90.sh —
+# wave #91 reruns it unchanged (its wipe criteria ARE the live proof).
 set -euo pipefail
 
 REPO="hamidkhobee1-crypto/focusos"
 API="https://api.github.com/repos/${REPO}"
-TAG="v0.24.0"
+TAG="${1:?usage: bash scripts/release-run.sh vX.Y.Z}"
 SHA="$(git rev-parse HEAD)"
 PKG_VERSION="$(node -p "require('./package.json').version")"
 

@@ -29,6 +29,28 @@
 import { db } from "@/lib/db";
 import { writeAudit } from "@/lib/audit";
 
+/**
+ * Wave #91 — explicit interactive-transaction budget for the heavy wipe.
+ *
+ * Production RCA (Workers Observability, 2026-12-19, verbatim):
+ *   prisma:error — Transaction API error: Transaction not found.
+ *   Transaction ID is invalid, refers to an old closed transaction ...
+ * Prisma's interactive transaction DEFAULT timeout is 5s for the WHOLE
+ * transaction. This body issues 27+ sequential deleteMany round-trips plus
+ * the audit write — on LOCAL SQLite the whole sequence finishes in well
+ * under a second (every one of the 7 real-DB scenarios passed), but on the
+ * remote Turso each statement is a real network round-trip, so the body
+ * outlives the default budget: the engine closes the expired transaction
+ * and the NEXT statement in the body hits "Transaction not found" → 500,
+ * or a single slow statement trips the per-query DB_TIMEOUT cap → 503.
+ * The fix is the budget Prisma always accepted as options — bounded (never
+ * hangs: the engine still enforces it), generous enough for degraded RTT
+ * (27 statements × up to ~1-3s under degradation ≈ 30-80s, ceiling 120s),
+ * and maxWait 10s so obtaining the transaction slot never stalls silently.
+ */
+export const WIPE_TRANSACTION_TIMEOUT_MS = 120_000;
+export const WIPE_TRANSACTION_MAX_WAIT_MS = 10_000;
+
 // A type ALIAS (not an interface) on purpose: aliases carry the implicit
 // index signature that makes them assignable to writeAudit's
 // `meta: Record<string, unknown>` — the counts ride the audit row verbatim.
@@ -63,7 +85,8 @@ export type WipeCounts = {
 }
 
 export async function wipeAllUserData(userId: string): Promise<WipeCounts> {
-  return db.$transaction(async (tx) => {
+  return db.$transaction(
+    async (tx) => {
     const counts: WipeCounts = {
       // ── اجرا و یادگیری (attempts → pauses → focus/time) ──
       adaptiveReviewDecisions: (
@@ -123,5 +146,14 @@ export async function wipeAllUserData(userId: string): Promise<WipeCounts> {
       tx
     );
     return counts;
-  });
+    },
+    {
+      // The remote-honest budget — see the wave-#91 RCA comment above. Never
+      // the silent 5s default: on the remote engine this body is a long
+      // sequence of real round-trips, and an expired transaction turns the
+      // next statement into "Transaction not found" (500) on production.
+      timeout: WIPE_TRANSACTION_TIMEOUT_MS,
+      maxWait: WIPE_TRANSACTION_MAX_WAIT_MS,
+    },
+  );
 }
