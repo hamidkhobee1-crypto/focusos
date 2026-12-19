@@ -317,4 +317,4 @@ done
 
 echo "=== wave #90 smoke: TOTAL PASS=$PASS FAIL=$FAIL ==="
 [ "$FAIL" = "0" ] && echo "ALL GREEN" || echo "REDS RECORDED VERBATIM (never retried away)"
-exit 0
+[ "$FAIL" = "0" ] && exit 0 || exit 1
