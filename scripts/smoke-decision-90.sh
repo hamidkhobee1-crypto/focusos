@@ -44,14 +44,18 @@ else
     "https://foco.xxx2.qzz.io"
   )
 fi
-STAMP=$(date +%s)
-EMAIL="probe90-smoke-${STAMP}@probe.focusos.local"
-PASSW="probe90-smoke-${STAMP}k7"
-MARKER="پاک-دود-۹۰-${STAMP}"
+STAMP_BASE=$(date +%s)
+DIX=0
 SHORTQ="آ"
-COOKIE_JAR=/tmp/smoke90.cookies
 TMP=/tmp/smoke90
 mkdir -p "$TMP"
+# Wave-#91 fixture repair: the probe identity is PER-DOMAIN. The two domains
+# share ONE backend database, so a single shared user made domain 2's wipe
+# steps hit the SAME user's per-user ceiling that domain 1 had legitimately
+# consumed minutes earlier (run 2: domain 2's wipe 429'd with «سقف این
+# عملیات ۲ بار در ساعت» while the ceiling itself behaved perfectly). Each
+# domain now registers its own probe (distinct stamp + suffix) and exercises
+# its own honest ceiling; the per-domain cookie jar prevents session bleed.
 
 # page_get: url -> (code, body-file); honest retry budget, never retried-away
 page_get() { # outfile url
@@ -71,6 +75,12 @@ echo "=== v0.24.0 live smoke (wave 90 — menu merge + wipe-all + mobile fixes) 
 
 for BASE in "${DOMAINS[@]}"; do
   LABEL="${BASE#http://}"; LABEL="${LABEL#https://}"
+  DIX=$((DIX+1))
+  STAMP="${STAMP_BASE}${DIX}"
+  EMAIL="probe90-smoke-${STAMP}@probe.focusos.local"
+  PASSW="probe90-smoke-${STAMP}k7"
+  MARKER="پاک-دود-۹۰-${STAMP}"
+  COOKIE_JAR="/tmp/smoke90-d${DIX}.cookies"
   echo "--- $BASE"
 
   # 1. health
