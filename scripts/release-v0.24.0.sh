@@ -49,14 +49,7 @@ wait_run() { # workflow_name_filter event expected_sha -> prints run id; polls u
   local filter="$1" event="$2" expect="$3" run_id="" i
   for i in $(seq 1 30); do
     sleep 10
-    run_id=$(ghapi "${API}/actions/runs?per_page=15" | BUN_RUN_FILTER_NAME="$filter" BUN_RUN_EVENT="$event" BUN_RUN_SHA="$expect" /tmp/bun-linux-x64/bun -e '
-      const d = await Bun.stdin.text(); const j = JSON.parse(d);
-      for (const r of j.workflow_runs || []) {
-        if (r.name.includes(process.env.BUN_RUN_FILTER_NAME)
-            && r.head_sha === process.env.BUN_RUN_SHA
-            && r.event === process.env.BUN_RUN_EVENT) { console.log(r.id); break; }
-      }
-    ')
+    run_id=$(ghapi "${API}/actions/runs?per_page=15" | jq -r --arg n "$filter" --arg e "$event" --arg s "$expect" '[.workflow_runs[] | select((.name|contains($n)) and .head_sha==$s and .event==$e)][0].id // empty')
     [ -n "$run_id" ] && break
   done
   [ -n "$run_id" ] || { echo "FATAL: no ${filter} run appeared for sha ${expect}"; exit 1; }
@@ -67,23 +60,13 @@ poll_run() { # run_id label -> waits completed; exits nonzero on failure
   local run_id="$1" label="$2" i st cc
   for i in $(seq 1 90); do
     sleep 20
-    read -r st cc <<<"$(ghapi "${API}/actions/runs/${run_id}" | /tmp/bun-linux-x64/bun -e '
-      const d = await Bun.stdin.text(); const j = JSON.parse(d);
-      console.log(j.status, j.conclusion || "-");
-    ')"
+    read -r st cc <<<"$(ghapi "${API}/actions/runs/${run_id}" | jq -r '.status + " " + (.conclusion // "-")')"
     echo "  [${label}] poll $i: status=$st conclusion=$cc"
     [ "$st" = "completed" ] && break
   done
   if [ "$cc" != "success" ]; then
     echo "FATAL: ${label} finished with conclusion=${cc} — recording verbatim, not hiding:"
-    ghapi "${API}/actions/runs/${run_id}/jobs" | /tmp/bun-linux-x64/bun -e '
-      const d = await Bun.stdin.text(); const j = JSON.parse(d);
-      for (const job of j.jobs || []) {
-        console.log("job:", job.name, "→", job.conclusion);
-        for (const s of job.steps || []) if (s.conclusion !== "success" && s.conclusion !== "skipped")
-          console.log("  step:", s.name, "→", s.conclusion);
-      }
-    '
+    ghapi "${API}/actions/runs/${run_id}/jobs" | jq -r '.jobs[] | "job: \(.name) → \(.conclusion)", (.steps[] | select((.conclusion != "success") and (.conclusion != "skipped")) | "  step: \(.name) → \(.conclusion)")'
     exit 1
   fi
   echo "  ${label}: SUCCESS"
