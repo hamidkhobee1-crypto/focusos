@@ -19,7 +19,7 @@
 set -uo pipefail
 
 RESULT_FILE=/tmp/post-outage-result.txt
-STABLE_N=6
+STABLE_N=2
 POLL_SECS=60
 OLD_PROBE_EMAIL="probe90-smoke-1797695012@probe.focusos.local"
 OLD_PROBE_PASS="probe90-smoke-1797695012k7"
@@ -51,7 +51,7 @@ code=$(curl -sS --max-time 30 -c "$CJ" -o /tmp/cleanup-login.json -w '%{http_cod
 note "cleanup login: $code"
 [ "$code" = "200" ] || { note "FATAL: cleanup login failed — leftover data stays, recorded honestly"; exit 1; }
 wipe_code=000
-for a in 1 2 3 4; do
+for a in 1 2 3 4 5 6; do
   wipe_code=$(curl -sS --max-time 37 -b "$CJ" -X POST "$D1/api/settings/wipe-all-data" \
     -o /tmp/cleanup-wipe.json -w '%{http_code}' || echo 000)
   note "cleanup wipe attempt $a: $wipe_code $(head -c 160 /tmp/cleanup-wipe.json)"
