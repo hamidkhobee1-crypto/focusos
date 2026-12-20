@@ -1,0 +1,90 @@
+name: Daily Verified Backup
+
+# ops(94) — «پشتیبان‌گیری روزانهٔ راستی‌آزموده» (verified daily backup).
+#
+# The gap this closes: until today the ONLY independent copy of production
+# data was the deploy-time backup (deploy.yml's pre-migration step) — but
+# deploys are manual and infrequent, so a Turso incident between deploys
+# would put every real user's data at risk with no owner-held copy. Turso
+# keeps its own replicas, yet an independent, owner-controlled dump on a
+# schedule is the disaster-recovery baseline a production system owes its
+# users.
+#
+# What this workflow does — ONE verified dump per day on GitHub's free cron:
+#   1. the SAME db-backup.ts the deploy pipeline uses (integration-tested
+#      core in src/lib/db-backup.ts) — one real read-only dump of the
+#      production database;
+#   2. --verify replays the dump into a disposable local database and
+#      compares table counts — a broken backup FAILS the run instead of
+#      shipping a worthless one (exit 1, red run, nothing masked);
+#   3. the dump + its manifest (timestamp, target host, sha256, real
+#      per-table counts, restore verdict) upload as a PRIVATE,
+#      access-controlled artifact. NEVER committed (backups/ is gitignored)
+#      and the credentials never printed.
+#
+# Honest boundaries: a red run IS the alert (GitHub notifies on scheduled
+# workflow failures) — this workflow never creates a fake-success Issue and
+# never retries a failed verification. Required repository secrets are the
+# SAME pair deploy.yml already uses:
+#   DATABASE_URL          -> libsql://<db>-<org>.aws-region.turso.io
+#   DATABASE_AUTH_TOKEN   -> Turso token (Turso-managed secret, NOT committed)
+#
+# Retention: 14 days of daily artifacts — the owner can raise it if the
+# dump size allows the storage quota; deploy-time backups stay at 7 days.
+
+on:
+  schedule:
+    # Daily 04:10 UTC (08:40 Tehran) — off-peak, deliberately clear of the
+    # stability sentinel (cron 0 */6 * * *) and the watchdog (45 3,15 * * *).
+    - cron: "10 4 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  backup:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: "1.4.5" # pinned — bun.lock is saved under 1.4.5 (nested overrides)
+
+      - name: Install dependencies
+        run: bun install --frozen-lockfile
+
+      - name: Generate Prisma client
+        run: bunx prisma generate
+
+      - name: Take verified production backup (read-only dump + disposable-restore check)
+        run: bun scripts/db-backup.ts --out backups/daily --verify
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+          DATABASE_AUTH_TOKEN: ${{ secrets.DATABASE_AUTH_TOKEN }}
+
+      - name: Honest job summary — real counts straight from the manifest
+        run: |
+          M=$(ls backups/daily/*.manifest.json | head -1)
+          SQL=$(ls backups/daily/*.sql | head -1)
+          {
+            echo "## Daily verified backup — $(date -u '+%Y-%m-%d %H:%M UTC')"
+            echo
+            echo "- target host: \`$(python3 -c "import json;print(json.load(open('$M'))['target'])")\`"
+            echo "- dump: \`$(basename "$SQL")\` — $(stat -c%s "$SQL") bytes, sha256 \`$(python3 -c "import json;print(json.load(open('$M'))['sha256'][:16])")…\`"
+            echo "- restore verification: \`$(python3 -c "import json;v=json.load(open('$M'))['restoreVerification'];print('OK — all table counts match' if v.get('ok') else 'FAILED: '+json.dumps(v.get('mismatches')))")\`"
+            echo "- per-table real counts:"
+            echo
+            echo '```json'
+            python3 -c "import json;print(json.dumps(json.load(open('$M'))['tableCounts'], indent=2))"
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload backup artifact (private, access-controlled — never committed)
+        uses: actions/upload-artifact@v7
+        with:
+          name: db-backup-daily-${{ github.run_id }}
+          path: backups/daily/
+          retention-days: 14
+          if-no-files-found: error
