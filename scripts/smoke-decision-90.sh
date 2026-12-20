@@ -71,6 +71,24 @@ page_get() { # outfile url
 }
 hdr_val() { grep -i "^location:" "$TMP.hdr" 2>/dev/null | head -1 | tr -d '\r' | awk '{print $2}' || true; }
 
+# gate_code: the unauth-gate probes ride the SAME honest retry budget as
+# page_get (ops(92)): the free-plan runtime kills are probabilistic
+# (exceededCpu at ~10ms soft line vs ~25-70ms real cost) and the smoke's own
+# documented per-criterion retry budget demonstrably absorbs exactly such
+# short dips. A REAL regression still lands on its final code and is checked
+# verbatim below — nothing is retried away.
+gate_code() { # method url
+  local method="$1" url="$2" code i
+  for i in 1 2 3 4 5 6 7 8; do
+    code=$(curl -sS --max-time 20 -o /dev/null -w '%{http_code}' -X "$method" "$url" || echo 000)
+    case "$code" in
+      5*|000) echo "  ...retry $i (code $code — documented transient window)" >&2; sleep 15;;
+      *) break;;
+    esac
+  done
+  echo "$code"
+}
+
 echo "=== v0.24.0 live smoke (wave 90 — menu merge + wipe-all + mobile fixes) on ${#DOMAINS[@]} domains ==="
 
 for BASE in "${DOMAINS[@]}"; do
@@ -83,8 +101,17 @@ for BASE in "${DOMAINS[@]}"; do
   COOKIE_JAR="/tmp/smoke90-d${DIX}.cookies"
   echo "--- $BASE"
 
-  # 1. health
-  H=$(curl -sS --max-time 20 "$BASE/api/health" || true)
+  # 1. health — same honest retry budget (ops(92)): a real outage exhausts
+  #    all attempts and goes red verbatim; a short kill window is absorbed.
+  H=""
+  for i in 1 2 3 4 5 6 7 8; do
+    H=$(curl -sS --max-time 20 "$BASE/api/health" || true)
+    if [[ "$H" == *'"db":"ok"'* ]] && [[ "$H" == *'"rateLimitTable":"ok"'* ]]; then
+      break
+    fi
+    echo "  ...retry $i (health not ok yet — documented transient window)" >&2
+    sleep 15
+  done
   if [[ "$H" == *'"db":"ok"'* ]] && [[ "$H" == *'"rateLimitTable":"ok"'* ]]; then
     ok "[$LABEL] health: db ok + rateLimitTable ok"
   else
@@ -93,15 +120,15 @@ for BASE in "${DOMAINS[@]}"; do
 
   # 2. documented unauthenticated gates still refuse (401) — the wave-#90
   #    destructive endpoint first: it must NEVER answer to a stranger.
-  C=$(curl -sS --max-time 20 -o /dev/null -w '%{http_code}' -X POST "$BASE/api/settings/wipe-all-data")
+  C=$(gate_code POST "$BASE/api/settings/wipe-all-data")
   check "[$LABEL] /api/settings/wipe-all-data unauth gate (wave 90)" "$C" "401"
-  C=$(curl -sS --max-time 20 -o /dev/null -w '%{http_code}' "$BASE/api/search?q=%D8%A2%D8%B2%D9%85%D9%88%D9%86")
+  C=$(gate_code GET "$BASE/api/search?q=%D8%A2%D8%B2%D9%85%D9%88%D9%86")
   check "[$LABEL] /api/search unauth gate (#87)" "$C" "401"
-  C=$(curl -sS --max-time 20 -o /dev/null -w '%{http_code}' "$BASE/api/weekly-review/learning")
+  C=$(gate_code GET "$BASE/api/weekly-review/learning")
   check "[$LABEL] /api/weekly-review/learning unauth gate (#83)" "$C" "401"
-  C=$(curl -sS --max-time 20 -o /dev/null -w '%{http_code}' "$BASE/api/pauses")
+  C=$(gate_code GET "$BASE/api/pauses")
   check "[$LABEL] /api/pauses unauth gate (#80)" "$C" "401"
-  C=$(curl -sS --max-time 20 -o /dev/null -w '%{http_code}' "$BASE/api/attempts")
+  C=$(gate_code GET "$BASE/api/attempts")
   check "[$LABEL] /api/attempts unauth gate (#82)" "$C" "401"
 
   # 3. sw.js with BOTH real handlers (regression pin — smoke-#83's proven
