@@ -83,18 +83,44 @@ export const SEARCH_PAGE_PATH = "/search";
 export const SEARCH_PAGE_IN_PARAM = "in";
 export const SEARCH_IN_BODY_PARAM_VALUE = "body";
 
+/**
+ * Wave #89 push — the family param: a deep-linkable narrowed view on the
+ * dedicated results page (/search?q=…&family=task). The URL is the single
+ * source of truth for the page's whole view state (q + in + family), so a
+ * filtered results view is refresh-safe, shareable and back/forward-correct.
+ * An unknown family value is an honest null — never a guess.
+ */
+export const SEARCH_PAGE_FAMILY_PARAM = "family";
+
 /** Wave #89 — badge on a hit whose match lives ONLY in body text. */
 export const SEARCH_BODY_HIT_BADGE = "یافته در متن";
 
 /**
  * Wave #89 — the ONE URL builder for the dedicated results page:
- * /search?q=<encoded> and, when the body scope is requested, &in=body.
- * The query is always encodeURIComponent-ed — a Persian or special-char
- * query must survive the URL round-trip byte-identical.
+ * /search?q=<encoded>, &in=body when the body scope is requested and
+ * &family=<type> when a family filter is requested. The family param is
+ * appended ONLY in the all-scope — the «در متن» view crosses families by
+ * design, so a builder output that carries both would promise what the
+ * page honestly ignores. The query is always encodeURIComponent-ed — a
+ * Persian or special-char query must survive the URL round-trip
+ * byte-identical.
  */
-export function searchPageHref(q: string, inBody: boolean): string {
-  const base = `${SEARCH_PAGE_PATH}?q=${encodeURIComponent(q)}`;
-  return inBody ? `${base}&${SEARCH_PAGE_IN_PARAM}=${SEARCH_IN_BODY_PARAM_VALUE}` : base;
+export function searchPageHref(q: string, inBody: boolean, family: SearchType | null = null): string {
+  let href = `${SEARCH_PAGE_PATH}?q=${encodeURIComponent(q)}`;
+  if (inBody) href += `&${SEARCH_PAGE_IN_PARAM}=${SEARCH_IN_BODY_PARAM_VALUE}`;
+  else if (family) href += `&${SEARCH_PAGE_FAMILY_PARAM}=${family}`;
+  return href;
+}
+
+/**
+ * Wave #89 push — the ONE parser for the family URL param: a value is a
+ * real family filter only when it is an exact member of SEARCH_TYPE_ORDER;
+ * anything else (absent, stale, hand-edited) is an honest null — the page
+ * then renders the unfiltered view, never a guessed family.
+ */
+export function parseSearchFamilyParam(value: string | undefined): SearchType | null {
+  if (!value) return null;
+  return (SEARCH_TYPE_ORDER as readonly string[]).includes(value) ? (value as SearchType) : null;
 }
 
 /** Wave #88 — where the query actually matched within a hit. */

@@ -2,6 +2,7 @@
 
 import * as React from "react";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { ArrowLeft, RefreshCcw, SearchX } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -16,6 +17,7 @@ import {
   SEARCH_BODY_CHIP_LABEL,
   SEARCH_BODY_HIT_BADGE,
   SEARCH_MIN_QUERY,
+  searchPageHref,
   type SearchResponse,
   type SearchType,
 } from "@/lib/search-contract";
@@ -29,6 +31,15 @@ import {
  * from the shared Highlighted, the «یافته در متن» badge on body-only hits
  * and the SAME smart chips as view filters over the authoritative results.
  *
+ * Wave #89 push — the view state is URL-NATIVE: the server shell parses q,
+ * in and family and hands them down; there is NO local filter state left.
+ * Every chip click is a router.replace through the ONE shared builder
+ * (searchPageHref) with scroll:false, so a filtered view is refresh-safe,
+ * shareable, back/forward-correct and can never drift from what the URL
+ * promises. The «در متن» scope crosses families by design — in the body
+ * view the family chips step aside and any family value in the URL is
+ * honestly ignored.
+ *
  * Honesty rules carried over unchanged: a query below the 2-char floor
  * never fires a request; an unknown term is an honest empty set; every
  * count on every chip is a real returned count — nothing estimated, no AI
@@ -39,8 +50,10 @@ import {
 interface SearchResultsSectionProps {
   /** The real searched term from the URL (?q=) — already trimmed. */
   q: string;
-  /** True when the URL carried ?in=body — the «در متن» scope opens active. */
+  /** True when the URL carried ?in=body — the «در متن» scope is active. */
   inBody: boolean;
+  /** The URL-parsed family filter (?family=<type>) — null when absent or unknown. */
+  family: SearchType | null;
 }
 
 type SearchState =
@@ -48,23 +61,32 @@ type SearchState =
   | { status: "error" }
   | { status: "done"; data: SearchResponse };
 
-export default function SearchResultsSection({ q, inBody }: SearchResultsSectionProps) {
+export default function SearchResultsSection({ q, inBody, family }: SearchResultsSectionProps) {
+  const router = useRouter();
   const [state, setState] = React.useState<SearchState>({ status: "loading" });
   const [reloadSeq, setReloadSeq] = React.useState(0);
-  // The scope/family view state is seeded from the URL (?in=body) and resets
-  // whenever the page's inputs change — a new query or a new deep link is a
-  // fresh view over fresh results, never a leftover choice.
-  const [scope, setScope] = React.useState<"all" | "body">(inBody ? "body" : "all");
-  const [family, setFamily] = React.useState<SearchType | null>(null);
+  // URL-native view state: scope and family are derived from the URL
+  // (parsed by the server shell), never kept locally — chip clicks write
+  // the URL through the ONE shared builder, so the view and the address
+  // bar always agree.
+  const scope: "all" | "body" = inBody ? "body" : "all";
+  // The «در متن» scope crosses families by design — a family value in the
+  // URL is honestly ignored while the body view is active.
+  const activeFamily: SearchType | null = scope === "all" ? family : null;
+
+  /** One writer for the whole view state — always through the ONE builder. */
+  const setView = React.useCallback(
+    (nextInBody: boolean, nextFamily: SearchType | null) => {
+      router.replace(searchPageHref(q, nextInBody, nextFamily), { scroll: false });
+    },
+    [router, q],
+  );
 
   const belowFloor = q.length < SEARCH_MIN_QUERY;
 
-  React.useEffect(() => {
-    setScope(inBody ? "body" : "all");
-    setFamily(null);
-  }, [inBody, q]);
-
   // ONE real fetch per query — the same /api/search the palette uses.
+  // Filter changes do NOT refetch: the server results stay authoritative,
+  // only the view over them moves.
   React.useEffect(() => {
     if (belowFloor) {
       setState({
@@ -107,13 +129,13 @@ export default function SearchResultsSection({ q, inBody }: SearchResultsSection
 
   // The view filter over the ALREADY-authoritative server results — the
   // «در متن» scope keeps only hits a title scan would miss; a family chip
-  // narrows to that family. Both are explicit user choices.
+  // narrows to that family. Both are explicit user choices written to the URL.
   const visibleHits = React.useMemo(() => {
     if (state.status !== "done") return [];
     if (scope === "body") return state.data.results.filter((h) => h.matchField === "body");
-    if (family) return state.data.results.filter((h) => h.type === family);
+    if (activeFamily) return state.data.results.filter((h) => h.type === activeFamily);
     return state.data.results;
-  }, [state, scope, family]);
+  }, [state, scope, activeFamily]);
 
   const searchGroups = React.useMemo(() => groupSearchHits(visibleHits), [visibleHits]);
 
@@ -166,11 +188,12 @@ export default function SearchResultsSection({ q, inBody }: SearchResultsSection
         />
       ) : (
         <>
-          {/* Wave #88/#89 — the SAME smart chips as the palette, as local view
-              filters: «همه» + one chip per family with real hits + «در متن»
+          {/* Wave #88/#89 — the SAME smart chips as the palette, as URL-native
+              view filters: «همه» + one chip per family with real hits + «در متن»
               when body-only matches exist. Every count is a real returned
               count; in the body scope the family chips step aside (the body
-              view crosses families by design). */}
+              view crosses families by design). Each click writes the URL
+              through the ONE shared builder — refresh-safe and shareable. */}
           <div
             className="flex flex-wrap items-center gap-1.5"
             role="group"
@@ -179,11 +202,8 @@ export default function SearchResultsSection({ q, inBody }: SearchResultsSection
             <FilterChip
               label="همه"
               count={state.data.results.length}
-              active={scope === "all" && family === null}
-              onClick={() => {
-                setScope("all");
-                setFamily(null);
-              }}
+              active={scope === "all" && activeFamily === null}
+              onClick={() => setView(false, null)}
             />
             {scope === "all"
               ? state.data.suggestions
@@ -193,8 +213,8 @@ export default function SearchResultsSection({ q, inBody }: SearchResultsSection
                       key={`family-${s.type}`}
                       label={s.label}
                       count={s.count}
-                      active={family === s.type}
-                      onClick={() => setFamily(s.type as SearchType)}
+                      active={activeFamily === s.type}
+                      onClick={() => setView(false, s.type as SearchType)}
                     />
                   ))
               : null}
@@ -203,10 +223,7 @@ export default function SearchResultsSection({ q, inBody }: SearchResultsSection
                 label={SEARCH_BODY_CHIP_LABEL}
                 count={state.data.bodyMatchCount}
                 active={scope === "body"}
-                onClick={() => {
-                  setScope("body");
-                  setFamily(null);
-                }}
+                onClick={() => setView(true, null)}
               />
             ) : null}
           </div>

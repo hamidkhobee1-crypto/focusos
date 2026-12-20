@@ -20,9 +20,11 @@ import { describe, expect, it } from "vitest";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import {
+  parseSearchFamilyParam,
   SEARCH_BODY_CHIP_LABEL,
   SEARCH_BODY_HIT_BADGE,
   SEARCH_IN_BODY_PARAM_VALUE,
+  SEARCH_PAGE_FAMILY_PARAM,
   SEARCH_PAGE_IN_PARAM,
   SEARCH_PAGE_PATH,
   SEARCH_TYPE_ORDER,
@@ -54,6 +56,65 @@ describe("wave #89 — searchPageHref (the ONE URL builder)", () => {
       expect(params.get("q")).toBe(q);
       expect(params.get(SEARCH_PAGE_IN_PARAM)).toBe(SEARCH_IN_BODY_PARAM_VALUE);
     }
+  });
+});
+
+describe("wave #89 push — the family param joins the ONE URL builder", () => {
+  it("appends &family=<type> only in the all-scope — never together with in=body", () => {
+    expect(SEARCH_PAGE_FAMILY_PARAM).toBe("family");
+    const filtered = searchPageHref("کپسول‌نگار", false, "task");
+    expect(filtered).toContain("&family=task");
+    // The body view crosses families by design — the builder must not
+    // promise a family the page honestly ignores.
+    const bodyScoped = searchPageHref("کپسول‌نگار", true, "task");
+    expect(bodyScoped).toContain("in=body");
+    expect(bodyScoped).not.toContain("family=");
+    // The two-arg calls of the palette keep their exact previous shape.
+    expect(searchPageHref("کپسول‌نگار", false)).not.toContain("family=");
+    expect(searchPageHref("کپسول‌نگار", true)).toBe(
+      `${searchPageHref("کپسول‌نگار", false)}&in=body`,
+    );
+  });
+
+  it("the family value survives the URL round-trip and reads back exactly", () => {
+    const href = searchPageHref("فروش", false, "opportunity");
+    const params = new URLSearchParams(href.split("?")[1]);
+    expect(params.get(SEARCH_PAGE_FAMILY_PARAM)).toBe("opportunity");
+    expect(parseSearchFamilyParam(params.get(SEARCH_PAGE_FAMILY_PARAM) ?? undefined)).toBe(
+      "opportunity",
+    );
+  });
+
+  it("parseSearchFamilyParam is honest: only real families pass, everything else is null", () => {
+    for (const t of SEARCH_TYPE_ORDER) {
+      expect(parseSearchFamilyParam(t)).toBe(t);
+    }
+    expect(parseSearchFamilyParam(undefined)).toBe(null);
+    expect(parseSearchFamilyParam("")).toBe(null);
+    // Stale, hand-edited or case-swapped values are never a guessed family.
+    expect(parseSearchFamilyParam("familia")).toBe(null);
+    expect(parseSearchFamilyParam("Task")).toBe(null);
+    expect(parseSearchFamilyParam("user")).toBe(null);
+  });
+
+  it("the page parses the family param through the ONE parser and hands it to the section", () => {
+    const page = source("src/app/(dashboard)/search/page.tsx");
+    expect(page).toContain("parseSearchFamilyParam");
+    expect(page).toContain("family={family}");
+  });
+
+  it("the section's view state is URL-native — chip clicks write the URL, no local filter state", () => {
+    const section = source("src/app/(dashboard)/search/sections/search-results-section.tsx");
+    // Every chip click goes through the ONE builder with a scroll-safe replace.
+    expect(section).toContain("router.replace(searchPageHref(q");
+    expect(section).toContain("useRouter");
+    expect(section).toContain("{ scroll: false }");
+    // NO local filter state left to drift from the address bar.
+    expect(section).not.toContain('useState<"all" | "body">');
+    expect(section).not.toContain("useState<SearchType | null>");
+    // The body scope still filters by matchField and hides the family chips.
+    expect(section).toContain('h.matchField === "body"');
+    expect(section).toContain('scope === "all"');
   });
 });
 
