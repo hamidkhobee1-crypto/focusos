@@ -1,0 +1,109 @@
+name: Search Usage Probe (daily)
+
+# ops(97) — «سنجش شبانهٔ استفادهٔ واقعی از /api/search».
+#
+# The gap this closes: the /api/search roadmap gate ("further search
+# investment waits until real-user usage meets the roadmap's own condition")
+# was measured ONCE by ops(96) with scripts/search-usage-probe.py — the
+# verdict was ZERO real-user invocations in the probe-free era, and the
+# ops(94) deferral became a measured fact instead of an estimate. But a
+# one-time measurement cannot see the future: the day real users start
+# searching (or fail to, month after month) must also be measured, or the
+# gate stays open to drift and opinion. This workflow runs the SAME honest
+# probe on a schedule so the evidence trail keeps growing without anyone
+# remembering to run it.
+#
+# What this workflow does — ONE read-only telemetry pass per day:
+#   1. scripts/search-usage-probe.py slices the last 24h into 1-hour
+#      buckets, each queried SEPARATELY with the server-side /api/search
+#      URL filter so the 50-event return cap can never hide totals (a
+#      bucket at the cap prints as a >= LOWER BOUND, never a guess);
+#   2. every matched event is classified by what it IS — invocations
+#      carrying $workers.outcome vs the app's OWN log lines that merely
+#      MENTION the path, which never count as usage;
+#   3. the full verbatim table (including the era verdict inputs) is
+#      written to the job summary so the owner reads the real numbers
+#      without opening run logs; the raw output also uploads as a private
+#      artifact for trend keeping (the output is a few KB, so retention
+#      can be generous — 30 days).
+#
+# Honest boundaries:
+#   - Read-only: telemetry queries only; nothing on the Worker or the repo
+#     is changed; no Issue is ever created here (direction stays the
+#     owner's decision — the red/green signal and the summary ARE the
+#     alert); the token is read from the CLOUDFLARE_API_TOKEN secret and
+#     never printed (the probe masks everything).
+#   - Probe-era honesty: the era boundary is the LAST documented production
+#     probe end (built-in: ops(93) run 5 end 2026-12-20T19:35Z). When a
+#     FUTURE documented smoke hits production again, its end instant must
+#     become the new boundary — pass it via the probe_end_utc dispatch
+#     input (or update the script's default in an ops commit) so the new
+#     smoke is never counted as user traffic.
+#   - A hard failure (missing secret, script crash) is a RED run — GitHub's
+#     scheduled-failure notification is the honest alert; transient QUERY
+#     ERROR buckets are printed verbatim inside the table but do not fail
+#     the run, same absorb-transients philosophy as the sentinel.
+#
+# Secrets: CLOUDFLARE_API_TOKEN — the SAME secret deploy.yml / monitor.yml /
+# worker-logs.yml already use. No new configuration is required.
+
+on:
+  schedule:
+    # Daily 05:47 UTC (09:17 Tehran) — off-peak, deliberately clear of the
+    # stability sentinel (cron 0 */6 * * *), the watchdog (45 3,15 * * *)
+    # and the daily backup (10 4 * * *).
+    - cron: "47 5 * * *"
+  workflow_dispatch:
+    inputs:
+      hours:
+        description: "پنجرهٔ اندازه‌گیری بر حسب ساعت (پیش‌فرض ۲۴)"
+        required: false
+        default: "24"
+      probe_end_utc:
+        description: "مرز دورهٔ پروب به‌صورت UTC ISO (مثل 2026-12-20T19:35:00Z) — پس از اسموک مستند بعدی، همان لحظهٔ پایانش"
+        required: false
+        default: ""
+
+permissions:
+  contents: read
+
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Run /api/search usage probe (read-only, honest)
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+        run: |
+          HOURS="${{ github.event.inputs.hours }}"
+          END="${{ github.event.inputs.probe_end_utc }}"
+          ARGS="${HOURS:-24}"
+          if [ -n "$END" ]; then
+            ARGS="$ARGS $END"
+          fi
+          echo "probe args: $ARGS"
+          python3 scripts/search-usage-probe.py $ARGS | tee probe-output.txt
+
+      - name: Honest job summary — the verbatim probe table
+        if: always()
+        run: |
+          {
+            echo "## /api/search usage probe — $(date -u '+%Y-%m-%d %H:%M UTC')"
+            echo
+            echo "Invocations only — the app's own log lines never count as usage."
+            echo
+            echo '```'
+            cat probe-output.txt
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload raw probe output (private, access-controlled — never committed)
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: search-usage-probe-${{ github.run_id }}
+          path: probe-output.txt
+          retention-days: 30
+          if-no-files-found: error

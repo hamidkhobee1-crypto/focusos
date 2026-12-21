@@ -25,7 +25,15 @@ Read-only (telemetry queries only), no credentials printed — the token is
 read from CLOUDFLARE_API_TOKEN and never echoed.
 
 Usage:
-  CLOUDFLARE_API_TOKEN=<token> python3 scripts/search-usage-probe.py [hours=24]
+  CLOUDFLARE_API_TOKEN=<token> python3 scripts/search-usage-probe.py [hours=24] [probe_end_iso]
+
+  probe_end_iso (optional): the instant the LAST documented production probe
+  finished, as "YYYY-MM-DDTHH:MM:SSZ". The built-in default is ops(93) run 5's
+  end (2026-12-20T19:35:00Z). When a FUTURE documented smoke hits production
+  again, that run's end instant becomes the new boundary — pass it here (the
+  nightly workflow exposes it as a dispatch input) so the REAL-era verdict
+  stays honest instead of counting the new smoke as user traffic. The used
+  boundary is always printed verbatim in the header.
 """
 import collections
 import datetime
@@ -86,11 +94,22 @@ def classify(events):
     return invocations, log_lines
 
 
+def z(dt):
+    """A datetime -> clean 'YYYY-MM-DDTHH:MM:SSZ' string (aware or naive, always UTC)."""
+    return dt.strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
 def main():
     token = os.environ.get("CLOUDFLARE_API_TOKEN")
     if not token:
         raise SystemExit("CLOUDFLARE_API_TOKEN env required (never printed)")
     hours = int(sys.argv[1]) if len(sys.argv) > 1 else 24
+    probe_end = PROBE_END_UTC
+    if len(sys.argv) > 2:
+        raw = sys.argv[2].strip()
+        probe_end = datetime.datetime.strptime(raw, "%Y-%m-%dT%H:%M:%SZ").replace(
+            tzinfo=datetime.timezone.utc
+        )
     acc = api("/accounts?per_page=5", token)["result"][0]["id"]
 
     now = datetime.datetime.now(datetime.timezone.utc).replace(second=0, microsecond=0)
@@ -109,12 +128,12 @@ def main():
     capped_buckets = 0
     errors = 0
 
-    print(f"window: {start.isoformat()}Z -> {now.isoformat()}Z ({hours}h, 1h buckets)")
-    print(f"probe-era boundary: {PROBE_END_UTC.isoformat()}Z (ops(93) run 5 end)")
+    print(f"window: {z(start)} -> {z(now)} ({hours}h, 1h buckets)")
+    print(f"probe-era boundary: {z(probe_end)} (last documented production probe end)")
     print(f"{'bucket (UTC)':17s} {'era':9s} {'matched':>8s} {'inv':>4s} {'ok':>4s} {'kill':>4s} {'logs':>4s} note")
     for b_from, b_to in buckets:
         res = bucket_query(acc, token, int(b_from.timestamp() * 1000), int(b_to.timestamp() * 1000))
-        era = "REAL" if b_from >= PROBE_END_UTC else "PROBE"
+        era = "REAL" if b_from >= probe_end else "PROBE"
         if not res.get("success"):
             errors += 1
             print(f"{b_from.strftime('%m-%d %H:%M'):17s} {era:9s} {'QUERY-ERR':>8s} — recorded honestly, never guessed")
