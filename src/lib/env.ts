@@ -3,12 +3,6 @@
  * via environment variables (locally via .env, on Cloudflare via `wrangler secret put`).
  */
 
-function bool(name: string, fallback = false): boolean {
-  const v = process.env[name];
-  if (v === undefined) return fallback;
-  return v === "1" || v.toLowerCase() === "true";
-}
-
 export const env = {
   isProd: process.env.NODE_ENV === "production",
   appUrl: process.env.APP_URL ?? "http://localhost:3000",
@@ -20,9 +14,6 @@ export const env = {
   focus: {
     sessionMaxAgeSeconds: 60 * 60 * 24 * 7, // 7 days
     cookieName: "fos_session",
-  },
-  dev: {
-    seedDemoUser: bool("FOCUSOS_SEED_DEMO", false),
   },
 } as const;
 

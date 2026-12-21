@@ -173,6 +173,7 @@ workflow ‏`Stability Sentinel (Monitor)` هر ۶ ساعت (cron `0 */6 * * *` 
 | `AI_PROVIDER`, `AI_API_KEY` | خیر (V5) | خالی = دستیار غیرفعال؛ هسته بدون AI کامل کار می‌کند |
 | `SEARCH_API_BASE`, `SEARCH_API_KEY` | خیر | فعال‌سازی جست‌وجوی وب واقعی رادار فرصت‌ها (سازگار با Brave Search API؛ مثلاً `https://api.search.brave.com/res/v1`)؛ خالی = صادقانه غیرفعال |
 | `SEARCH_API_COUNT` | خیر | تعداد نتیجهٔ جست‌وجو (۱–۲۰، پیش‌فرض ۱۰) |
+| `TRUSTED_ORIGINS` | خیر | فقط برای دیپلوی غیر-Cloudflare پشت پروکسی/دامنهٔ سفارشی: فهرست جدا با کاما از مبدأهای مجاز اضافه در بررسی same-origin جهش‌ها (کنار `APP_URL` و Host خود درخواست)؛ روی Workers لازم نیست |
 
 ## پشتیبان‌گیری
 
