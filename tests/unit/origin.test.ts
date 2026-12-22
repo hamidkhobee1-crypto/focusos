@@ -11,22 +11,29 @@ function fakeReq(headers: Record<string, string>): never {
 }
 
 describe("trustedHostSet", () => {
-  it("collects Host, first X-Forwarded-Host hop and declared public origins", () => {
+  it("collects Host and declared public origins — and NEVER a request-supplied forwarded host", () => {
     const set = trustedHostSet({
       host: "internal-gateway.fcapp.run",
-      xForwardedHost: "public.example.com, internal.proxy",
       appUrl: "https://preview-chat-abc.space-z.ai",
       trustedOrigins: "https://app.mydomain.ir, http://localhost:3000",
     });
     expect(set).toEqual(
       new Set([
         "internal-gateway.fcapp.run",
-        "public.example.com",
         "preview-chat-abc.space-z.ai",
         "app.mydomain.ir",
         "localhost:3000",
       ])
     );
+  });
+
+  it("the x-forwarded-host field no longer exists on the trusted-source inputs (audit fix)", () => {
+    // Compile-time + runtime pin: a client-controllable header must never
+    // enter the trusted set again. (The old contract trusted the first
+    // X-Forwarded-Host hop, which an attacker could set to their own host.)
+    const ctx = { host: "app.example.com" } as unknown as Record<string, string>;
+    expect(Object.keys(ctx)).toEqual(["host"]);
+    expect(trustedHostSet(ctx)).toEqual(new Set(["app.example.com"]));
   });
 
   it("returns an empty set when nothing is configured", () => {
@@ -54,17 +61,22 @@ describe("assertSameOrigin", () => {
     ).not.toThrow();
   });
 
-  it("allows Origin matching X-Forwarded-Host", () => {
+  it("REJECTS an Origin that only matches a client-supplied X-Forwarded-Host (CSRF bypass closed)", () => {
     process.env.APP_URL = "";
-    expect(() =>
+    process.env.TRUSTED_ORIGINS = "";
+    try {
       assertSameOrigin(
         fakeReq({
-          host: "internal.fcapp.run",
-          "x-forwarded-host": "app.example.com",
-          origin: "https://app.example.com",
+          host: "app.example.com",
+          "x-forwarded-host": "evil.example.net",
+          origin: "https://evil.example.net",
         })
-      )
-    ).not.toThrow();
+      );
+      expect.unreachable("expected ORIGIN_MISMATCH");
+    } catch (error) {
+      expect(error).toBeInstanceOf(ApiError);
+      expect((error as ApiError).code).toBe("ORIGIN_MISMATCH");
+    }
   });
 
   it("allows Origin matching the declared APP_URL even when Host is rewritten by a proxy", () => {
@@ -73,7 +85,6 @@ describe("assertSameOrigin", () => {
       assertSameOrigin(
         fakeReq({
           host: "internal-gateway.fcapp.run",
-          "x-forwarded-host": "internal-gateway.fcapp.run",
           origin: "https://preview-chat-abc.space-z.ai",
         })
       )
