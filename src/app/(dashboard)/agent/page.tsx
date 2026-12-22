@@ -163,7 +163,6 @@ export default function AgentPage() {
   // Additive: a failure here never breaks the agent console load.
   const [sweepLast, setSweepLast] = React.useState<ReminderSweepLastView | null>(null);
   const [tz, setTz] = React.useState<string>("Asia/Tehran");
-
   const load = React.useCallback(async () => {
     try {
       const payload = await api<{ agent: AgentState; timezone: string }>("/api/agent");
@@ -187,7 +186,18 @@ export default function AgentPage() {
     }
   }, []);
 
+  // Security-audit fix (engine-loop regression): a UI state change must never
+  // spawn a new concurrent tick. The old effect depended on the WHOLE `state`
+  // object, and runTick rebuilds that object on every response — tick →
+  // setState → effect re-run → immediate tick again → an unbounded cascade
+  // throttled only by the server's 429s (error-toast storm on the console).
+  // The heartbeat now depends ONLY on the two primitives that decide whether
+  // a heartbeat should run (mode ≠ OFF, fuse not blown), and an in-flight
+  // guard makes overlapping ticks structurally impossible.
+  const tickInFlight = React.useRef(false);
   const runTick = React.useCallback(async () => {
+    if (tickInFlight.current) return;
+    tickInFlight.current = true;
     try {
       const payload = await api<TickPayload>("/api/agent/tick", { method: "POST" });
       setTick(payload.result);
@@ -207,6 +217,8 @@ export default function AgentPage() {
       }
     } catch (error) {
       toast.error(error instanceof ApiClientError ? error.message : "ضربان ایجنت ناموفق بود");
+    } finally {
+      tickInFlight.current = false;
     }
   }, []);
 
@@ -214,12 +226,13 @@ export default function AgentPage() {
     load();
   }, [load]);
 
+  const heartbeatActive = state != null && !state.killed && state.mode !== "OFF";
   React.useEffect(() => {
-    if (!state || state.killed || state.mode === "OFF") return;
+    if (!heartbeatActive) return;
     runTick();
     const t = setInterval(runTick, 60_000);
     return () => clearInterval(t);
-  }, [state, runTick]);
+  }, [heartbeatActive, runTick]);
 
   const changeMode = async (next: AgentMode) => {
     if (!state || state.killed) return;
