@@ -267,14 +267,23 @@ describe("wave #83 — the closed execution-learning loop (real DB)", () => {
     expect(report.openEscalations).toHaveLength(0);
   });
 
-  it("S8: topology pins — one settings upsert on the tick path, one parallel sweep block, no plan writes", async () => {
+  it("S8: topology pins — one settings upsert on the tick path, atomic plan writes, one parallel sweep block, no plan memory writes", async () => {
     const tickRoute = readFileSync(resolve(ROOT, "src/app/api/agent/tick/route.ts"), "utf8");
     expect(tickRoute.match(/userSettings\.upsert/g)?.length).toBe(1); // exactly ONE upsert
     expect(tickRoute).toContain("settings,"); // the row travels to the engine
 
     const engine = readFileSync(resolve(ROOT, "src/modules/agent/engine.ts"), "utf8");
     expect(engine).toContain("opts.settings ?? (await db.userSettings.upsert"); // passthrough
-    expect(engine).toContain("await Promise.all(\n      suggest.suggestions.map"); // items in parallel
+    // Security-audit update (was: wave-#83 parallel item creates): the plan
+    // row and its items are now ONE interactive transaction — all-or-nothing.
+    // The parallel micro-optimization was superseded DELIBERATELY by the
+    // atomicity contract (a crash can no longer leave a plan with no/partial
+    // items); the creates are sequential inside the tx, bounded at maxItems.
+    expect(engine).toContain("db.$transaction(async (tx) => {");
+    expect(engine).toContain("tx.dailyPlanItem.create");
+    expect(engine).not.toContain("await Promise.all(\n      suggest.suggestions.map");
+    // The per-user tick lease is part of the same corrected topology.
+    expect(engine).toContain("agentTickLeaseAt");
 
     const sweep = readFileSync(resolve(ROOT, "src/modules/notifications/sweep.ts"), "utf8");
     expect(sweep).toContain("await Promise.all([\n        runSync");
@@ -284,6 +293,9 @@ describe("wave #83 — the closed execution-learning loop (real DB)", () => {
     const planner = readFileSync(resolve(ROOT, "src/modules/execution/planner.ts"), "utf8");
     expect(planner).not.toMatch(/dailyPlanItem\.create[\s\S]{0,120}memory/); // no memory write
     expect(planner).toContain("memoryAdviceForTasks(userId, taskIds)"); // one bounded read
+    // The replace-pending generation swap is atomic for the same reason.
+    expect(planner).toContain("db.$transaction(async (tx) => {");
+    expect(planner).toContain("P2002"); // ensurePlan race resolves through the unique index
   });
 
   it("S9: regression — UNRESOLVED never counts as failure in the weekly counters", async () => {
