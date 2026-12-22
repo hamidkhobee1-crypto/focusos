@@ -80,6 +80,8 @@ export type WipeCounts = {
   tasks: number;
   projects: number;
   ideas: number;
+  keyResults: number;
+  objectives: number;
   weeklyReviews: number;
   notifications: number;
 }
@@ -131,6 +133,11 @@ export async function wipeAllUserData(userId: string): Promise<WipeCounts> {
       // Ideas last among content — IdeaScore cascades, radar/research run
       // history keeps its honest SetNull provenance.
       ideas: (await tx.idea.deleteMany({ where: { userId } })).count,
+      // ── اهداف و نتایج (wave 0.27.0-B — business data like everything else;
+      // deleted AFTER tasks/evidence so the SetNull links have nothing left
+      // to touch, KRs cascade under their objective) ──
+      keyResults: (await tx.keyResult.deleteMany({ where: { userId } })).count,
+      objectives: (await tx.objective.deleteMany({ where: { userId } })).count,
       // ── رویدادهای مشتق‌شده ──
       weeklyReviews: (await tx.weeklyReview.deleteMany({ where: { userId } })).count,
       notifications: (await tx.notification.deleteMany({ where: { userId } })).count,
