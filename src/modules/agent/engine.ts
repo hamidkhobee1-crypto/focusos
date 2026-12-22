@@ -360,17 +360,24 @@ export async function agentTick(
           prefs,
         };
       }
-      const planRow = await db.dailyPlan.upsert({
-        where: { userId_date: { userId, date: today } },
-        create: { userId, date: today, capacityMinutes: settings.dailyCapacityMinutes },
-        update: {},
-      });
-      // Wave #83 — the item creates are INDEPENDENT rows (distinct order values
-      // computed inline), so they run in PARALLEL: identical rows, identical
-      // order fields, fewer sequential roundtrips on the agent path.
-      await Promise.all(
-        suggest.suggestions.map((s, idx) =>
-          db.dailyPlanItem.create({
+      // Atomicity fix (security audit): the plan row and its items are ONE
+      // unit — the old shape (upsert, then independent parallel creates)
+      // could leave a plan with NO items if the process died between the two
+      // steps, and a crash mid-creates left a partial set. One interactive
+      // transaction: all-or-nothing, every operation still bounded by its
+      // own 5s DB deadline. The creates are sequential by necessity (a
+      // Prisma interactive tx client must be used sequentially) — bounded
+      // at maxItems suggestions, so the roundtrip cost stays tiny; the
+      // wave-#83 parallelism note is superseded by the atomicity contract.
+      const planRowId = await db.$transaction(async (tx) => {
+        const planRow = await tx.dailyPlan.upsert({
+          where: { userId_date: { userId, date: today } },
+          create: { userId, date: today, capacityMinutes: settings.dailyCapacityMinutes },
+          update: {},
+        });
+        for (let idx = 0; idx < suggest.suggestions.length; idx++) {
+          const s = suggest.suggestions[idx]!;
+          await tx.dailyPlanItem.create({
             data: {
               planId: planRow.id,
               taskId: s.taskId,
@@ -381,9 +388,10 @@ export async function agentTick(
               reasonsJson: JSON.stringify(s.reasons ?? []),
               source: "SYSTEM",
             },
-          })
-        )
-      );
+          });
+        }
+        return planRow.id;
+      });
       autoActions.push({
         type: "PLAN_ENSURED",
         detail: `${suggest.suggestions.length} اقدام برای امروز در برنامه ثبت شد`,
@@ -394,7 +402,7 @@ export async function agentTick(
         userId,
         action: "agent.plan_ensured",
         entity: "DailyPlan",
-        entityId: planRow.id,
+        entityId: planRowId,
         meta: { date: today, items: suggest.suggestions.length, mode },
         ip: opts.ip,
       });

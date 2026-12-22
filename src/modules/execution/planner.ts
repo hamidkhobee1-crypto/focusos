@@ -8,6 +8,7 @@
 import { db } from "@/lib/db";
 import { ApiError } from "@/lib/api/api-error";
 import { dayStringInTz, startOfDayInTz, addDays } from "@/lib/time";
+import { Prisma } from "@prisma/client";
 import {
   suggestDailyTasks,
   type Suggestion,
@@ -105,10 +106,26 @@ async function ensurePlan(userId: string, tz: string, capacity: number, day: str
     include: { items: { orderBy: { order: "asc" } } },
   });
   if (existing) return existing;
-  return db.dailyPlan.create({
-    data: { userId, date: day, capacityMinutes: capacity },
-    include: { items: { orderBy: { order: "asc" } } },
-  });
+  try {
+    return await db.dailyPlan.create({
+      data: { userId, date: day, capacityMinutes: capacity },
+      include: { items: { orderBy: { order: "asc" } } },
+    });
+  } catch (error) {
+    // Atomicity fix (security audit): check-then-create had a race — two
+    // concurrent callers (page + agent engine) both saw no plan and both
+    // created one; the loser surfaced an unhandled P2002 as a 500. The
+    // @@unique([userId, date]) index is the real authority: the race loser
+    // re-reads the winner's row — same plan, zero duplicates, zero 500s,
+    // and the retry is SAFE because the read is idempotent by key.
+    if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2002") {
+      return db.dailyPlan.findUniqueOrThrow({
+        where: { userId_date: { userId, date: day } },
+        include: { items: { orderBy: { order: "asc" } } },
+      });
+    }
+    throw error;
+  }
 }
 
 async function openTaskSuggestions(userId: string, tz: string, capacity: number) {
@@ -162,27 +179,34 @@ export async function generatePlan(
     return { plan: await attachMemoryAdvice(userId, enrichPlan(plan)), restDay: true as const, suggestions: [] as Suggestion[] };
   }
   const { result } = await openTaskSuggestions(userId, tz, capacity);
-  if (opts.replacePending) {
-    await db.dailyPlanItem.deleteMany({
-      where: { planId: plan.id, done: false, source: "SYSTEM" },
-    });
-  }
-  let order = 10;
-  for (const s of result.suggestions) {
-    await db.dailyPlanItem.create({
-      data: {
-        planId: plan.id,
-        taskId: s.taskId,
-        title: s.title,
-        plannedMinutes: s.plannedMinutes,
-        order: order++,
-        suggestionScore: s.score,
-        // Decision #64 — the engine's honest reasons travel WITH the item.
-        reasonsJson: JSON.stringify(s.reasons ?? []),
-        source: "SYSTEM",
-      },
-    });
-  }
+  // Atomicity fix (security audit): the replace-pending path used to delete
+  // the old SYSTEM items and then create the new ones in SEPARATE statements
+  // — a failure in between left a half-replaced plan (some old items gone,
+  // some new items present, nothing to retry safely). One transaction: the
+  // plan items move from the old set to the new set as a unit, or not at all.
+  await db.$transaction(async (tx) => {
+    if (opts.replacePending) {
+      await tx.dailyPlanItem.deleteMany({
+        where: { planId: plan.id, done: false, source: "SYSTEM" },
+      });
+    }
+    let order = 10;
+    for (const s of result.suggestions) {
+      await tx.dailyPlanItem.create({
+        data: {
+          planId: plan.id,
+          taskId: s.taskId,
+          title: s.title,
+          plannedMinutes: s.plannedMinutes,
+          order: order++,
+          suggestionScore: s.score,
+          // Decision #64 — the engine's honest reasons travel WITH the item.
+          reasonsJson: JSON.stringify(s.reasons ?? []),
+          source: "SYSTEM",
+        },
+      });
+    }
+  });
   await writeAudit({
     userId,
     action: "planner.generated",
