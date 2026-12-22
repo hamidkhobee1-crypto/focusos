@@ -108,6 +108,12 @@ model UserSettings {
   agentLastTickAt   DateTime? // last agent heartbeat the server executed
   agentActionsDate  String    @default("") // YYYY-MM-DD (user tz) of the auto-action counter
   agentActionsCount Int       @default(0) // auto-actions performed on agentActionsDate (bounded by prefs)
+  // Security-audit fix — per-user tick lease: acquired by one atomic
+  // conditional UPDATE inside agentTick; while a fresh lease is held, a second
+  // concurrent heartbeat for the SAME user returns leaseBusy instead of
+  // duplicating auto-actions (the old check-then-write had no serialization).
+  // Null = free; a lease older than the engine TTL counts as abandoned.
+  agentTickLeaseAt  DateTime?
   // ── Adaptive persistence caps (wave #82 — «موتور پایداری و حافظهٔ راهبرد») ──
   // Backend-enforced attempt caps. The per-STRATEGY cap is the core contract
   // (3 failed attempts with ONE strategy stop that strategy — never the

@@ -28,7 +28,7 @@ function fakeTickResult(overrides: Partial<AgentTickResult> = {}): AgentTickResu
     killed: false,
     killReason: "",
     killPreviousMode: "",
-    skipped: { quietHours: false, capReached: false, noTasks: false },
+    skipped: { quietHours: false, capReached: false, noTasks: false, leaseBusy: false },
     briefing: {
       today: "2026-12-15",
       capacityMinutes: 180,
@@ -92,7 +92,7 @@ describe("runAgentSweep with injected fakes", () => {
 
   it("counts ticks, quiet-hour skips and auto actions honestly", async () => {
     const { tick } = makeTick({
-      "u-night": { skipped: { quietHours: true, capReached: false, noTasks: false } },
+      "u-night": { skipped: { quietHours: true, capReached: false, noTasks: false, leaseBusy: false } },
       "u-pilot": { autoActions: [{ type: "PLAN_ENSURED", detail: "d", reason: "r" }] },
     });
     const summary = await runAgentSweep({

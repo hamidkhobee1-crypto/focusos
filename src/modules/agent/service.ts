@@ -72,6 +72,12 @@ export async function setAgentMode(userId: string, mode: AgentMode, ip?: string)
  * Blow the fuse: mode goes OFF immediately, the interrupted mode is frozen,
  * the reason is recorded (owner-supplied or the honest default). The fuse
  * survives reloads because it is plain DB state.
+ *
+ * Security-audit fix: the kill also releases any in-flight tick lease — the
+ * emergency stop must not leave the heartbeat slot occupied by a tick it just
+ * cancelled (that tick aborts via the engine's fresh fuse re-checks; the
+ * lease row is cleared here so the next heartbeat after re-arm starts
+ * immediately instead of waiting out the TTL).
  */
 export async function killAgent(userId: string, reason: string | undefined, ip?: string) {
   const settings = await db.userSettings.upsert({ where: { userId }, create: { userId }, update: {} });
@@ -84,6 +90,7 @@ export async function killAgent(userId: string, reason: string | undefined, ip?:
       agentKilledAt: new Date(),
       agentKillReason: storedReason,
       agentPreviousMode: previous,
+      agentTickLeaseAt: null,
     },
   });
   await writeAudit({
@@ -97,13 +104,13 @@ export async function killAgent(userId: string, reason: string | undefined, ip?:
   return { killed: true as const, reason: storedReason, previous };
 }
 
-/** Explicit re-arm: clears the fuse and sets the requested mode in one atomic write. */
+/** Explicit re-arm: clears the fuse (and any stale tick lease) in one atomic write. */
 export async function rearmAgent(userId: string, mode: AgentMode, ip?: string) {
   const settings = await db.userSettings.upsert({ where: { userId }, create: { userId }, update: {} });
   const frozen = settings.agentKillReason || KILL_DEFAULT_REASON;
   const updated = await db.userSettings.update({
     where: { userId },
-    data: { agentMode: mode, agentKilledAt: null, agentKillReason: "", agentPreviousMode: "" },
+    data: { agentMode: mode, agentKilledAt: null, agentKillReason: "", agentPreviousMode: "", agentTickLeaseAt: null },
   });
   await writeAudit({
     userId,
