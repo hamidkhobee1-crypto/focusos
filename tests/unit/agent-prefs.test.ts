@@ -6,8 +6,14 @@
  */
 import { describe, expect, it } from "vitest";
 import {
+  AGENT_LEGACY_MODE_ALIASES,
   AGENT_MODES,
   AGENT_PREFS_DEFAULT,
+  canAssess,
+  canAutoAction,
+  canQuickAction,
+  canRecommend,
+  canSupervise,
   hourInTz,
   isQuietHour,
   parseAgentMode,
@@ -111,5 +117,71 @@ describe("resolveActionsCount", () => {
   it("never trusts a corrupted counter", () => {
     expect(resolveActionsCount("2026-12-15", -3, "2026-12-15")).toBe(0);
     expect(resolveActionsCount("2026-12-15", 2.5, "2026-12-15")).toBe(0);
+  });
+});
+
+// ── Wave 0.26.2 — the five-tier permission ladder ─────────────────────────
+// The ladder is OFF < OBSERVER < ADVISOR < COPILOT < OPERATOR < SUPERVISOR.
+// The legacy stored value "PILOT" reads canonically as OPERATOR through the
+// alias map — an old row is never invalid, it is canonically interpreted.
+
+describe("five-tier ladder (wave 0.26.2)", () => {
+  it("keeps the canonical six values in order", () => {
+    expect(AGENT_MODES).toEqual(["OFF", "OBSERVER", "ADVISOR", "COPILOT", "OPERATOR", "SUPERVISOR"]);
+  });
+
+  it("maps the legacy PILOT value to OPERATOR — and only the exact uppercase value", () => {
+    expect(parseAgentMode("PILOT")).toBe("OPERATOR");
+    expect(parseAgentMode("pilot")).toBe("OFF"); // strict — no silent activation
+    expect(parseAgentMode(" PILOT")).toBe("OFF"); // no trim-guessing
+    expect(parseAgentMode("SUPERVISOR")).toBe("SUPERVISOR");
+  });
+
+  it("assesses on every tier above OFF", () => {
+    expect(canAssess("OFF")).toBe(false);
+    expect(canAssess("OBSERVER")).toBe(true);
+    expect(canAssess("ADVISOR")).toBe(true);
+    expect(canAssess("COPILOT")).toBe(true);
+    expect(canAssess("OPERATOR")).toBe(true);
+    expect(canAssess("SUPERVISOR")).toBe(true);
+  });
+
+  it("recommends only above the silent OBSERVER rung", () => {
+    expect(canRecommend("OFF")).toBe(false);
+    expect(canRecommend("OBSERVER")).toBe(false);
+    expect(canRecommend("ADVISOR")).toBe(true);
+    expect(canRecommend("COPILOT")).toBe(true);
+    expect(canRecommend("OPERATOR")).toBe(true);
+    expect(canRecommend("SUPERVISOR")).toBe(true);
+  });
+
+  it("quick actions need COPILOT or above", () => {
+    expect(canQuickAction("OFF")).toBe(false);
+    expect(canQuickAction("OBSERVER")).toBe(false);
+    expect(canQuickAction("ADVISOR")).toBe(false);
+    expect(canQuickAction("COPILOT")).toBe(true);
+    expect(canQuickAction("OPERATOR")).toBe(true);
+    expect(canQuickAction("SUPERVISOR")).toBe(true);
+  });
+
+  it("auto actions need OPERATOR or above", () => {
+    expect(canAutoAction("OFF")).toBe(false);
+    expect(canAutoAction("OBSERVER")).toBe(false);
+    expect(canAutoAction("ADVISOR")).toBe(false);
+    expect(canAutoAction("COPILOT")).toBe(false);
+    expect(canAutoAction("OPERATOR")).toBe(true);
+    expect(canAutoAction("SUPERVISOR")).toBe(true);
+  });
+
+  it("only SUPERVISOR supervises", () => {
+    for (const m of ["OFF", "OBSERVER", "ADVISOR", "COPILOT", "OPERATOR"] as const) {
+      expect(canSupervise(m)).toBe(false);
+    }
+    expect(canSupervise("SUPERVISOR")).toBe(true);
+  });
+
+  it("the legacy alias map carries only documented legacy values", () => {
+    expect(Object.keys(AGENT_LEGACY_MODE_ALIASES)).toEqual(["PILOT"]);
+    expect(AGENT_LEGACY_MODE_ALIASES.PILOT).toBe("OPERATOR");
   });
 });

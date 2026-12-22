@@ -11,8 +11,67 @@
  * other than OFF is an explicit, validated, audited request.
  */
 
-export const AGENT_MODES = ["OFF", "ADVISOR", "COPILOT", "PILOT"] as const;
+/**
+ * Five-tier permission ladder (audit wave 0.26.2 — «پنج سطح مجوز ایجنت»).
+ * The old ladder (OFF/ADVISOR/COPILOT/PILOT) is UPGRADED, not replaced —
+ * every existing behavior survives at its rung and the stored legacy value
+ * "PILOT" keeps working through the alias below (no row is rewritten behind
+ * the user's back; old data is never invalid, it is canonically interpreted).
+ *
+ *   OFF        — nothing happens, ever.
+ *   OBSERVER   — the heartbeat runs and the agent REPORTS what it sees
+ *                (the briefing), but stays silent otherwise: zero
+ *                recommendations, zero writes, zero notifications. The
+ *                strictest active tier.
+ *   ADVISOR    — OBSERVER + recommendations with reasons (still read-only).
+ *   COPILOT    — ADVISOR + one-tap quick actions the user confirms.
+ *   OPERATOR   — COPILOT + bounded AUTO actions (ensure the day's plan,
+ *                deadline warnings), each logged, capped by prefs. This is
+ *                the canonical name of the old PILOT tier — same exact
+ *                capability set, clearer name.
+ *   SUPERVISOR — OPERATOR + ONE consolidated supervision report per day
+ *                (plan progress, overdue work, open risks, strategies
+ *                awaiting the user's decision), built ONLY from real rows,
+ *                deduped per day and counted against the same daily cap.
+ */
+export const AGENT_MODES = ["OFF", "OBSERVER", "ADVISOR", "COPILOT", "OPERATOR", "SUPERVISOR"] as const;
 export type AgentMode = (typeof AGENT_MODES)[number];
+
+/**
+ * Stored values written before the five-tier upgrade. They are read through
+ * this alias map and NORMALIZED on the next explicit mode change — an old
+ * row never breaks, and the canonical set is what the UI and the engine see.
+ */
+export const AGENT_LEGACY_MODE_ALIASES: Record<string, AgentMode> = {
+  PILOT: "OPERATOR",
+};
+
+/** ── Capability matrix — the ONLY authority on what each tier may do. ── */
+
+/** Every tier above OFF runs the heartbeat and receives the assessment. */
+export function canAssess(mode: AgentMode): boolean {
+  return mode !== "OFF";
+}
+
+/** Recommendations with reasons: everything above the silent OBSERVER rung. */
+export function canRecommend(mode: AgentMode): boolean {
+  return mode === "ADVISOR" || mode === "COPILOT" || mode === "OPERATOR" || mode === "SUPERVISOR";
+}
+
+/** One-tap user-confirmed quick actions: COPILOT and above. */
+export function canQuickAction(mode: AgentMode): boolean {
+  return mode === "COPILOT" || mode === "OPERATOR" || mode === "SUPERVISOR";
+}
+
+/** Bounded AUTO actions (PLAN_ENSURED, DEADLINE_WARNING): OPERATOR and above. */
+export function canAutoAction(mode: AgentMode): boolean {
+  return mode === "OPERATOR" || mode === "SUPERVISOR";
+}
+
+/** The consolidated daily supervision report: SUPERVISOR only. */
+export function canSupervise(mode: AgentMode): boolean {
+  return mode === "SUPERVISOR";
+}
 
 /** Hard upper bound on agent auto-actions per day — the user may set 1..50. */
 export const AGENT_MAX_ACTIONS_LIMIT = 50;
@@ -34,8 +93,10 @@ export const AGENT_PREFS_DEFAULT: AgentPrefs = {
 };
 
 export function parseAgentMode(raw: string | null | undefined): AgentMode {
-  if (typeof raw === "string" && (AGENT_MODES as readonly string[]).includes(raw)) {
-    return raw as AgentMode;
+  if (typeof raw === "string") {
+    if ((AGENT_MODES as readonly string[]).includes(raw)) return raw as AgentMode;
+    const alias = AGENT_LEGACY_MODE_ALIASES[raw];
+    if (alias) return alias;
   }
   return "OFF";
 }

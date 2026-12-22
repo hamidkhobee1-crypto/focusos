@@ -34,8 +34,13 @@ import { cn } from "@/lib/utils";
 
 const MODE_LABEL: Record<string, string> = {
   OFF: "خاموش",
+  OBSERVER: "مشاهده‌گر",
   ADVISOR: "مشاور",
   COPILOT: "همکار",
+  OPERATOR: "اپراتور",
+  SUPERVISOR: "سرپرست",
+  // Legacy stored value — kept readable so an old frozen
+  // killPreviousMode never renders as "خاموش".
   PILOT: "خلبان",
 };
 

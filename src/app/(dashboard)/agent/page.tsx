@@ -28,10 +28,12 @@ import {
   Clock,
   Eye,
   Gauge,
+  Glasses,
   Hourglass,
   ListTodo,
   Loader2,
   Play,
+  Radar,
   RefreshCw,
   ShieldBan,
   ShieldCheck,
@@ -65,11 +67,9 @@ import { formatDateTimeFa, formatFa } from "@/components/shared/format";
 import { api, ApiClientError } from "@/components/shared/api-client";
 import { agentModeLabel } from "@/components/shared/agent-indicator";
 import { broadcastAgentSnapshot, type AgentSnapshot } from "@/lib/agent-state-store";
-import { parseAgentPrefs } from "@/lib/agent-prefs";
+import { parseAgentPrefs, canAutoAction, canQuickAction, type AgentMode } from "@/lib/agent-prefs";
 import type { ReminderSweepLastView } from "@/modules/notifications/sweep-last";
 import { cn } from "@/lib/utils";
-
-type AgentMode = "OFF" | "ADVISOR" | "COPILOT" | "PILOT";
 
 type AgentState = AgentSnapshot;
 
@@ -82,7 +82,7 @@ interface Recommendation {
 }
 
 interface AutoAction {
-  type: "PLAN_ENSURED" | "DEADLINE_WARNING";
+  type: "PLAN_ENSURED" | "DEADLINE_WARNING" | "SUPERVISION_REPORT";
   detail: string;
   reason: string;
 }
@@ -124,6 +124,13 @@ const MODES: { value: AgentMode; label: string; title: string; description: stri
     icon: ShieldBan,
   },
   {
+    value: "OBSERVER",
+    label: "مشاهده‌گر",
+    title: "فقط می‌بیند و گزارش می‌دهد",
+    description: "وضعیت واقعی امروز را برای تو می‌خواند — بدون هیچ پیشنهاد، بدون هیچ نوشتن، بدون هیچ اعلان. سخت‌گیرانه‌ترین سطح فعال.",
+    icon: Glasses,
+  },
+  {
     value: "ADVISOR",
     label: "مشاور",
     title: "فقط ارزیابی و پیشنهاد",
@@ -138,11 +145,18 @@ const MODES: { value: AgentMode; label: string; title: string; description: stri
     icon: Bot,
   },
   {
-    value: "PILOT",
-    label: "خلبان",
+    value: "OPERATOR",
+    label: "اپراتور",
     title: "اقدام خودکار محدود و ثبت‌شده",
-    description: "برنامهٔ روز را خودش می‌سازد و هشدار موعد می‌دهد — هر اقدام لاگ می‌شود، سقف روزانه دارد و با کلید قطع فوراً متوقف می‌شود.",
+    description: "برنامهٔ روز را خودش می‌سازد و هشدار موعد می‌دهد — هر اقدام لاگ می‌شود، سقف روزانه دارد و با کلید قطع فوراً متوقف می‌شود. (نام کانونی «خلبان» پیشین — ردیف‌های قدیمی همین رفتار را می‌بینند.)",
     icon: Sparkles,
+  },
+  {
+    value: "SUPERVISOR",
+    label: "سرپرست",
+    title: "اقدام خودکار + گزارش روزانهٔ وضعیت",
+    description: "همهٔ کارهای اپراتور، به‌اضافهٔ یک گزارش یک‌باردرروز از پیشرفت برنامه، عقب‌افتاده‌ها، ریسک‌های باز و راهبردهای نیازمند تصمیم تو — فقط از دادهٔ واقعی، با همان سقف روزانه.",
+    icon: Radar,
   },
 ];
 
@@ -337,7 +351,7 @@ export default function AgentPage() {
   const briefing = tick?.briefing;
   const recommendations = tick?.recommendations ?? [];
   const autoActions = tick?.autoActions ?? [];
-  const quickActionEnabled = (mode === "COPILOT" || mode === "PILOT") && !killed;
+  const quickActionEnabled = canQuickAction(mode) && !killed;
   const budgetValue = Math.max(1, Math.min(50, Number(budget) || 6));
   const lastTickFa = state?.lastTickAt
     ? new Date(state.lastTickAt).toLocaleString("fa-IR-u-ca-persian", {
@@ -568,8 +582,8 @@ export default function AgentPage() {
         </CardContent>
       </Card>
 
-      {/* PILOT auto-action ledger */}
-      {mode === "PILOT" && !killed ? (
+      {/* Auto-action ledger (OPERATOR and SUPERVISOR tiers) */}
+      {canAutoAction(mode) && !killed ? (
         <Card>
           <CardHeader className="pb-3">
             <CardTitle className="flex items-center gap-2">

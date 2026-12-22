@@ -595,8 +595,19 @@ export const settingsUpdateSchema = z.object({
   markProfileComplete: z.boolean().optional(),
 });
 
-// ---------- agent (wave #69 — «ایجنت هوشمند») ----------
-export const AGENT_MODE_VALUES = ["OFF", "ADVISOR", "COPILOT", "PILOT"] as const;
+// ---------- agent (wave #69 — «ایجنت هوشمند» + wave 0.26.2 — «پنج سطح مجوز») ----------
+// The API accepts the six canonical tiers PLUS the legacy "PILOT" input so
+// an older client never breaks; the service normalizes PILOT → OPERATOR
+// before it touches a row (agent-prefs.ts is the single alias authority).
+export const AGENT_MODE_VALUES = [
+  "OFF",
+  "OBSERVER",
+  "ADVISOR",
+  "COPILOT",
+  "OPERATOR",
+  "SUPERVISOR",
+  "PILOT", // legacy input alias — normalized to OPERATOR on write
+] as const;
 export const agentModeSchema = z.object({
   mode: z.enum(AGENT_MODE_VALUES),
 });

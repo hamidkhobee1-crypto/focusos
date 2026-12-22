@@ -7,12 +7,22 @@
  * never invents work), and (3) depending on the mode, performs a bounded
  * allowlist of AUTO actions.
  *
- * Mode contract (three laws):
- *   OFF      — nothing happens, ever.
- *   ADVISOR  — assessment + recommendations only (read-only).
- *   COPILOT  — ADVISOR + one-tap quick actions the user confirms (client side).
- *   PILOT    — COPILOT + bounded AUTO actions (ensure the day's plan,
- *              deadline warnings), each logged, capped by prefs.
+ * Mode contract — five permission tiers (wave 0.26.2, audit Part B):
+ *   OFF        — nothing happens, ever.
+ *   OBSERVER   — the strictest active tier: the heartbeat runs and the
+ *                agent reports what it sees (the briefing), but stays
+ *                silent otherwise — zero recommendations, zero writes,
+ *                zero notifications, no lease, no telemetry write.
+ *   ADVISOR    — assessment + recommendations only (read-only).
+ *   COPILOT    — ADVISOR + one-tap quick actions the user confirms (client side).
+ *   OPERATOR   — COPILOT + bounded AUTO actions (ensure the day's plan,
+ *                deadline warnings), each logged, capped by prefs. The old
+ *                PILOT tier under its canonical name — stored legacy rows
+ *                read through the alias, behavior byte-identical.
+ *   SUPERVISOR — OPERATOR + ONE consolidated supervision report per day
+ *                (plan progress, overdue work, open risks, strategies
+ *                awaiting the user's decision), built ONLY from real rows,
+ *                deduped per day and counted against the same daily cap.
  *
  * Kill switch (کلید قطع اضطراری): a persistent DB fuse. Once blown
  * (agentKilledAt set) EVERY agent entry point refuses until the user
@@ -28,6 +38,7 @@ import { db } from "@/lib/db";
 import { writeAudit } from "@/lib/audit";
 import { notifyUser } from "@/lib/notifications";
 import { suggestDailyTasks, type Suggestion, type SuggestionTask } from "@/modules/execution/daily-suggest";
+import { adaptiveSummary } from "@/modules/execution/attempts";
 import { startOfDayInTz, dayStringInTz } from "@/lib/time";
 import {
   parseAgentMode,
@@ -35,6 +46,8 @@ import {
   hourInTz,
   isQuietHour,
   resolveActionsCount,
+  canAutoAction,
+  canSupervise,
   type AgentMode,
   type AgentPrefs,
 } from "@/lib/agent-prefs";
@@ -53,7 +66,7 @@ export interface AgentBriefing {
   nextDue: { title: string; dueDate: string; overdue: boolean } | null;
 }
 
-export type AgentAutoActionType = "PLAN_ENSURED" | "DEADLINE_WARNING";
+export type AgentAutoActionType = "PLAN_ENSURED" | "DEADLINE_WARNING" | "SUPERVISION_REPORT";
 
 export interface AgentAutoAction {
   type: AgentAutoActionType;
@@ -247,6 +260,27 @@ export async function agentTick(
     };
   }
 
+  // ── OBSERVER (five-tier upgrade): the strictest active tier. The agent
+  // LOOKS and reports — the briefing above is the entire product — and
+  // nothing else happens: no recommendations, no lease (there is nothing to
+  // serialize — the tier performs zero writes), no agentLastTickAt update,
+  // no notification, no plan write. Read-only means read-only byte-for-byte.
+  if (mode === "OBSERVER") {
+    return {
+      mode,
+      killed: false,
+      killReason,
+      killPreviousMode,
+      skipped: { quietHours: false, capReached: false, noTasks: false, leaseBusy: false },
+      briefing,
+      recommendations: [],
+      autoActions: [],
+      actionsUsedToday,
+      actionsCapToday: prefs.maxActionsPerDay,
+      prefs,
+    };
+  }
+
   // ── Per-user tick lease (security-audit fix): exactly ONE heartbeat per ──
   // user at a time. The acquisition is ONE atomic conditional UPDATE — the
   // lease is taken only when it is free or older than the TTL — so under any
@@ -342,8 +376,10 @@ export async function agentTick(
       );
     }
 
-    // ── PILOT auto-action 1: ensure today's plan exists (once per day, capped). ──
-    if (mode === "PILOT" && !capReached && !briefing.restDay && briefing.planItems === 0 && suggest.suggestions.length > 0) {
+    // ── OPERATOR auto-action 1 (canonical name of the old PILOT tier;
+    // legacy rows arrive here through the alias): ensure today's plan
+    // exists (once per day, capped). ──
+    if (canAutoAction(mode) && !capReached && !briefing.restDay && briefing.planItems === 0 && suggest.suggestions.length > 0) {
       const fuse = await freshFuse();
       if (fuse.agentKilledAt != null) {
         return {
@@ -395,7 +431,7 @@ export async function agentTick(
       autoActions.push({
         type: "PLAN_ENSURED",
         detail: `${suggest.suggestions.length} اقدام برای امروز در برنامه ثبت شد`,
-        reason: "خلبان: برنامهٔ روز خالی بود و وظیفهٔ واقعی برای شروع وجود دارد",
+        reason: "اپراتور: برنامهٔ روز خالی بود و وظیفهٔ واقعی برای شروع وجود دارد",
       });
       used += 1;
       await writeAudit({
@@ -408,13 +444,13 @@ export async function agentTick(
       });
     }
 
-    // ── PILOT auto-action 2: deadline warnings — ONE per day per user. ──
+    // ── OPERATOR auto-action 2: deadline warnings — ONE per day per user. ──
     // Wave #71: the scheduled heartbeat runs the tick up to 12×/day, so a
     // repeated "overdue" push for the same task set would become noise. The
     // dedupe key already carries the date (agent-deadline-<today>); the engine
     // now checks it before writing, making the warning genuinely once-per-day
     // instead of "until the cap absorbs it" (honest: LESS push, never more).
-    if (mode === "PILOT" && !briefing.restDay && briefing.overdueTasks > 0 && used < prefs.maxActionsPerDay) {
+    if (canAutoAction(mode) && !briefing.restDay && briefing.overdueTasks > 0 && used < prefs.maxActionsPerDay) {
       const fuse = await freshFuse();
       if (fuse.agentKilledAt != null) {
         return {
@@ -447,7 +483,7 @@ export async function agentTick(
         autoActions.push({
           type: "DEADLINE_WARNING",
           detail: `هشدار برای ${briefing.overdueTasks} وظیفهٔ عقب‌افتاده ارسال شد`,
-          reason: "خلبان: موعد گذشته بدون اقدام، ریسک اجرا را بالا می‌برد",
+          reason: "اپراتور: موعد گذشته بدون اقدام، ریسک اجرا را بالا می‌برد",
         });
         used += 1;
         await writeAudit({
@@ -455,6 +491,74 @@ export async function agentTick(
           action: "agent.deadline_warning",
           entity: "Task",
           meta: { date: today, overdue: briefing.overdueTasks, mode },
+          ip: opts.ip,
+        });
+      }
+    }
+
+    // ── SUPERVISOR delta: ONE consolidated supervision report per day. ──
+    // Everything it says comes from real rows (no invented content): the
+    // plan's progress against capacity, the overdue count, the open risks
+    // and the strategies that escalated to a human decision. Same
+    // guardrails as every auto action: the daily cap, the fresh fuse
+    // re-check, the per-day dedupe and the audit row.
+    if (canSupervise(mode) && !capReached && !briefing.restDay && used < prefs.maxActionsPerDay) {
+      const fuse = await freshFuse();
+      if (fuse.agentKilledAt != null) {
+        return {
+          mode: "OFF",
+          killed: true,
+          killReason: fuse.agentKillReason,
+          killPreviousMode,
+          skipped: { quietHours: false, capReached: false, noTasks: false, leaseBusy: false },
+          briefing,
+          recommendations: [],
+          autoActions: [],
+          actionsUsedToday: used,
+          actionsCapToday: prefs.maxActionsPerDay,
+          prefs,
+        };
+      }
+      const supervisionDedupeId = `agent-supervision-${today}`;
+      const alreadySupervised = await db.notification.findFirst({
+        where: { userId, type: "SYSTEM", relatedId: supervisionDedupeId },
+        select: { id: true },
+      });
+      if (!alreadySupervised) {
+        // Real sources only: the adaptive summary's escalated tasks are the
+        // SAME rows the /adaptive page shows as «نیازمند تصمیم شما»; open
+        // risks follow the product's OPEN|MONITORING convention.
+        const [adaptive, openRisks] = await Promise.all([
+          adaptiveSummary(userId),
+          db.risk.count({ where: { userId, status: { in: ["OPEN", "MONITORING"] } } }),
+        ]);
+        const escalated = adaptive.escalatedTasks.length;
+        const body = [
+          `برنامهٔ امروز: ${briefing.planDone} از ${briefing.planItems} اقدام انجام شد`,
+          `${briefing.overdueTasks} وظیفهٔ عقب‌افتاده`,
+          `${openRisks} ریسک باز`,
+          escalated > 0 ? `${escalated} راهبرد نیازمند تصمیم شما` : null,
+        ]
+          .filter(Boolean)
+          .join(" · ");
+        await notifyUser(userId, {
+          type: "SYSTEM",
+          title: "گزارش ناظر ایجنت",
+          body,
+          linkUrl: escalated > 0 ? "/adaptive" : "/tasks",
+          relatedId: supervisionDedupeId,
+        });
+        autoActions.push({
+          type: "SUPERVISION_REPORT",
+          detail: "گزارش یک‌باردرروز ناظر ارسال شد",
+          reason: "ناظر: تصویر کامل وضعیت، فقط از دادهٔ واقعی دفترچه",
+        });
+        used += 1;
+        await writeAudit({
+          userId,
+          action: "agent.supervision_report",
+          entity: "Notification",
+          meta: { date: today, overdue: briefing.overdueTasks, openRisks, escalatedTasks: escalated, mode },
           ip: opts.ip,
         });
       }

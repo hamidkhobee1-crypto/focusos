@@ -13,6 +13,19 @@ import { writeAudit } from "@/lib/audit";
 import { ApiError } from "@/lib/api/response";
 import { parseAgentMode, type AgentMode } from "@/lib/agent-prefs";
 
+/**
+ * What the mode API may receive: any canonical tier, or the legacy "PILOT"
+ * input alias. The service normalizes BEFORE any write — the canonical
+ * five-tier set is the only thing a row ever stores from now on (legacy rows
+ * are READ through the alias, never silently rewritten).
+ */
+export type AgentModeInput = AgentMode | "PILOT";
+
+/** Single normalization point: canonical passes through, PILOT → OPERATOR. */
+function canonicalMode(mode: AgentModeInput): AgentMode {
+  return parseAgentMode(mode);
+}
+
 const KILL_DEFAULT_REASON = "قطع اضطراری توسط کاربر";
 
 export interface AgentStateDTO {
@@ -52,20 +65,21 @@ function requireNotKilled(settings: { agentKilledAt: Date | null; agentKillReaso
   }
 }
 
-export async function setAgentMode(userId: string, mode: AgentMode, ip?: string) {
+export async function setAgentMode(userId: string, mode: AgentModeInput, ip?: string) {
   const settings = await db.userSettings.upsert({ where: { userId }, create: { userId }, update: {} });
   requireNotKilled(settings);
   const previous = parseAgentMode(settings.agentMode);
-  const updated = await db.userSettings.update({ where: { userId }, data: { agentMode: mode } });
+  const to = canonicalMode(mode);
+  const updated = await db.userSettings.update({ where: { userId }, data: { agentMode: to } });
   await writeAudit({
     userId,
     action: "agent.mode_changed",
     entity: "UserSettings",
     entityId: updated.id,
-    meta: { from: previous, to: mode },
+    meta: { from: previous, to, requested: mode },
     ip,
   });
-  return { mode, previous };
+  return { mode: to, previous };
 }
 
 /**
@@ -81,6 +95,9 @@ export async function setAgentMode(userId: string, mode: AgentMode, ip?: string)
  */
 export async function killAgent(userId: string, reason: string | undefined, ip?: string) {
   const settings = await db.userSettings.upsert({ where: { userId }, create: { userId }, update: {} });
+  // The interrupted tier is frozen in its CANONICAL form — a legacy "PILOT"
+  // row reads "OPERATOR" so the whole UI speaks one vocabulary. The raw
+  // stored value is never corrupted; it is only canonically interpreted.
   const previous = parseAgentMode(settings.agentMode);
   const storedReason = (reason ?? "").trim().slice(0, 300) || KILL_DEFAULT_REASON;
   const updated = await db.userSettings.update({
@@ -105,20 +122,21 @@ export async function killAgent(userId: string, reason: string | undefined, ip?:
 }
 
 /** Explicit re-arm: clears the fuse (and any stale tick lease) in one atomic write. */
-export async function rearmAgent(userId: string, mode: AgentMode, ip?: string) {
+export async function rearmAgent(userId: string, mode: AgentModeInput, ip?: string) {
   const settings = await db.userSettings.upsert({ where: { userId }, create: { userId }, update: {} });
   const frozen = settings.agentKillReason || KILL_DEFAULT_REASON;
+  const to = canonicalMode(mode);
   const updated = await db.userSettings.update({
     where: { userId },
-    data: { agentMode: mode, agentKilledAt: null, agentKillReason: "", agentPreviousMode: "", agentTickLeaseAt: null },
+    data: { agentMode: to, agentKilledAt: null, agentKillReason: "", agentPreviousMode: "", agentTickLeaseAt: null },
   });
   await writeAudit({
     userId,
     action: "agent.rearmed",
     entity: "UserSettings",
     entityId: updated.id,
-    meta: { mode, clearedReason: frozen },
+    meta: { mode: to, requested: mode, clearedReason: frozen },
     ip,
   });
-  return { mode, clearedReason: frozen };
+  return { mode: to, clearedReason: frozen };
 }

@@ -22,13 +22,22 @@
 
 import { db } from "@/lib/db";
 import { writeAudit } from "@/lib/audit";
+import { AGENT_LEGACY_MODE_ALIASES } from "@/lib/agent-prefs";
 import { agentTick, type AgentTickResult } from "@/modules/agent/engine";
 
 /** Every 2 hours the cron fires; a bounded batch keeps one sweep cheap. */
 export const AGENT_SWEEP_MAX_USERS = 100;
 
-/** Modes the heartbeat may assess — OFF users chose silence and are never touched. */
-export const ACTIVE_AGENT_MODES = ["ADVISOR", "COPILOT", "PILOT"] as const;
+/**
+ * Modes the heartbeat may assess — OFF users chose silence and are never
+ * touched. OBSERVER is deliberately excluded: the tier performs ZERO writes
+ * (no telemetry, no notifications), so a scheduled tick for it would burn a
+ * read batch and leave nothing durable behind — an open page gives the
+ * OBSERVER user its live status via the ordinary poll instead. The legacy
+ * "PILOT" stored value matches through the canonical alias map at parse
+ * time (agent-prefs.ts), so old rows stay candidates for the sweep.
+ */
+export const ACTIVE_AGENT_MODES = ["ADVISOR", "COPILOT", "OPERATOR", "SUPERVISOR"] as const;
 
 /** Header that carries the sweep secret from the cron handler to the route. */
 export const SWEEP_SECRET_HEADER = "x-agent-sweep-secret";
@@ -150,7 +159,13 @@ export async function runAgentSweep(
   const readCursor = opts.readCursor ?? readAgentSweepCursor;
   const writeCursor = opts.writeCursor ?? writeAgentSweepCursor;
 
-  const where = { agentMode: { in: [...ACTIVE_AGENT_MODES] }, agentKilledAt: null };
+  // Stored legacy values ("PILOT"…) must match TOO — the DB WHERE cannot
+  // run the canonical alias map, so the legacy keys are included here
+  // explicitly and the engine normalizes them per tick.
+  const where = {
+    agentMode: { in: [...ACTIVE_AGENT_MODES, ...Object.keys(AGENT_LEGACY_MODE_ALIASES)] },
+    agentKilledAt: null,
+  };
   const cursorFrom = await readCursor();
 
   let wrapped = false;
