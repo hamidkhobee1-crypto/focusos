@@ -36,6 +36,39 @@ export const SWEEP_SECRET_HEADER = "x-agent-sweep-secret";
 /** Minimum honest secret length — a weak/empty secret disables the sweep instead. */
 export const SWEEP_SECRET_MIN_LENGTH = 16;
 
+/**
+ * Security-audit fix — sweep fairness cursor. The old sweep took the FIRST
+ * maxUsers rows ordered by userId, so with more candidates than the batch
+ * the SAME first users were swept every run while the rest were starved
+ * forever ("truncated: true" claimed "the next heartbeat picks them up" —
+ * it never did, the query was identical every time). The rotation stores
+ * the last processed userId in ServerConfig: each sweep resumes AFTER it,
+ * wraps around to the beginning when it reaches the end, and the cursor is
+ * cleared whenever a batch covers every candidate (nothing left behind =
+ * nothing to resume).
+ */
+export const AGENT_SWEEP_CURSOR_KEY = "agent.sweep.lastUserId";
+
+export async function readAgentSweepCursor(): Promise<string | null> {
+  const row = await db.serverConfig.findUnique({
+    where: { key: AGENT_SWEEP_CURSOR_KEY },
+    select: { value: true },
+  });
+  return row?.value || null;
+}
+
+export async function writeAgentSweepCursor(value: string | null): Promise<void> {
+  if (!value) {
+    await db.serverConfig.deleteMany({ where: { key: AGENT_SWEEP_CURSOR_KEY } });
+    return;
+  }
+  await db.serverConfig.upsert({
+    where: { key: AGENT_SWEEP_CURSOR_KEY },
+    create: { key: AGENT_SWEEP_CURSOR_KEY, value },
+    update: { value },
+  });
+}
+
 export interface AgentSweepCandidate {
   userId: string;
   timezone: string;
@@ -55,6 +88,12 @@ export interface AgentSweepSummary {
   autoActions: number;
   failures: AgentSweepFailure[];
   truncated: boolean;
+  /** Rotation: the userId the previous sweep stopped after (null = from the top). */
+  cursorFrom: string | null;
+  /** Rotation: the userId this sweep stopped after — null when nothing was truncated. */
+  cursorTo: string | null;
+  /** Rotation: true when this batch wrapped around to the beginning of the order. */
+  wrapped: boolean;
 }
 
 type SweepTickFn = (userId: string, opts: { tz: string }) => Promise<AgentTickResult>;
@@ -91,7 +130,8 @@ export function sweepSecretMatches(
 /**
  * One heartbeat over every eligible user. `listCandidates`/`countCandidates`
  * and `tick` are injectable so tests can prove truncation and failure
- * isolation without mocking the DB layer; production uses the defaults.
+ * isolation without mocking the DB layer; `readCursor`/`writeCursor` are
+ * injectable for the same reason (rotation). Production uses the defaults.
  */
 export async function runAgentSweep(
   opts: {
@@ -100,22 +140,45 @@ export async function runAgentSweep(
     tick?: SweepTickFn;
     listCandidates?: () => Promise<AgentSweepCandidate[]>;
     countCandidates?: () => Promise<number>;
+    readCursor?: () => Promise<string | null>;
+    writeCursor?: (value: string | null) => Promise<void>;
   } = {}
 ): Promise<AgentSweepSummary> {
   const now = opts.now ?? new Date();
   const maxUsers = opts.maxUsers ?? AGENT_SWEEP_MAX_USERS;
   const tick = opts.tick ?? ((userId, o) => agentTick(userId, { ...o, now }));
+  const readCursor = opts.readCursor ?? readAgentSweepCursor;
+  const writeCursor = opts.writeCursor ?? writeAgentSweepCursor;
 
   const where = { agentMode: { in: [...ACTIVE_AGENT_MODES] }, agentKilledAt: null };
+  const cursorFrom = await readCursor();
+
+  let wrapped = false;
   const listCandidates =
     opts.listCandidates ??
-    (async () =>
-      db.userSettings.findMany({
-        where,
+    (async () => {
+      // Resume AFTER the last processed user — the users the previous batch
+      // had to leave behind are now FIRST in line.
+      const head = await db.userSettings.findMany({
+        where: cursorFrom ? { ...where, userId: { gt: cursorFrom } } : where,
         select: { userId: true, timezone: true },
         orderBy: { userId: "asc" },
         take: maxUsers,
-      }));
+      });
+      // Wrap-around: the rotation reached the end of the userId order and the
+      // batch still has room — fill it from the beginning (the users the
+      // earliest sweeps processed get their NEXT turn only after everyone
+      // else got one). No user is ever permanently last.
+      if (!cursorFrom || head.length >= maxUsers) return head;
+      const rest = await db.userSettings.findMany({
+        where: { ...where, userId: { lte: cursorFrom } },
+        select: { userId: true, timezone: true },
+        orderBy: { userId: "asc" },
+        take: maxUsers - head.length,
+      });
+      wrapped = rest.length > 0;
+      return [...head, ...rest];
+    });
   const countCandidates =
     opts.countCandidates ??
     (async () => db.userSettings.count({ where }));
@@ -131,6 +194,9 @@ export async function runAgentSweep(
     autoActions: 0,
     failures: [],
     truncated: candidates > rows.length,
+    cursorFrom,
+    cursorTo: null,
+    wrapped,
   };
 
   for (const row of rows) {
@@ -145,6 +211,13 @@ export async function runAgentSweep(
     }
   }
 
+  // Rotation bookkeeping: advance the cursor only when this batch had to
+  // leave candidates behind (that is the starvation case the cursor exists
+  // for). A full batch resets the rotation — the next sweep starts from the
+  // top, exactly like the pre-cursor behavior when nothing is truncated.
+  summary.cursorTo = summary.truncated && rows.length > 0 ? rows[rows.length - 1]!.userId : null;
+  await writeCursor(summary.cursorTo);
+
   await writeAudit({
     userId: null,
     action: "agent.sweep",
@@ -158,6 +231,9 @@ export async function runAgentSweep(
       autoActions: summary.autoActions,
       truncated: summary.truncated,
       failures: summary.failures,
+      cursorFrom: summary.cursorFrom,
+      cursorTo: summary.cursorTo,
+      wrapped: summary.wrapped,
     },
   });
 

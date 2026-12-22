@@ -68,6 +68,12 @@ export interface ReminderSweepSummary {
   quietHoursSkipped: number;
   failures: ReminderSweepFailure[];
   truncated: boolean;
+  /** Rotation (security-audit fix): userId the previous sweep stopped after. */
+  cursorFrom: string | null;
+  /** Rotation: userId this sweep stopped after — null when nothing was truncated. */
+  cursorTo: string | null;
+  /** Rotation: true when this batch wrapped around to the beginning. */
+  wrapped: boolean;
 }
 
 /** Per-user quiet-hours inputs — tz string + the raw stored agentPrefs JSON. */
@@ -119,9 +125,31 @@ export function reminderCandidateWhere(now: number): Prisma.TaskWhereInput {
 /**
  * One heartbeat over every candidate user. `listCandidates`/`countCandidates`/
  * `loadProfiles`/`sync` are injectable so tests can prove quiet-hour skips,
- * truncation and failure isolation without mocking the DB layer; production
- * uses the defaults.
+ * truncation and failure isolation without mocking the DB layer;
+ * `readCursor`/`writeCursor` are injectable for the rotation (security-audit
+ * fix — the SAME rotation contract as the agent sweep, sharing the one
+ * fairness problem and its documented cure; the reminder sweep uses its OWN
+ * ServerConfig key so the two heartbeats rotate independently).
  */
+export const REMINDER_SWEEP_CURSOR_KEY = "reminder.sweep.lastUserId";
+
+export async function readReminderSweepCursor(): Promise<string | null> {
+  const row = await db.serverConfig.findUnique({ where: { key: REMINDER_SWEEP_CURSOR_KEY }, select: { value: true } });
+  return row?.value || null;
+}
+
+export async function writeReminderSweepCursor(value: string | null): Promise<void> {
+  if (!value) {
+    await db.serverConfig.deleteMany({ where: { key: REMINDER_SWEEP_CURSOR_KEY } });
+    return;
+  }
+  await db.serverConfig.upsert({
+    where: { key: REMINDER_SWEEP_CURSOR_KEY },
+    create: { key: REMINDER_SWEEP_CURSOR_KEY, value },
+    update: { value },
+  });
+}
+
 export async function runReminderSweep(
   opts: {
     now?: Date;
@@ -132,6 +160,8 @@ export async function runReminderSweep(
     listCandidates?: () => Promise<ReminderSweepCandidate[]>;
     countCandidates?: () => Promise<number>;
     loadProfiles?: (userIds: string[]) => Promise<Map<string, ReminderSweepProfile>>;
+    readCursor?: () => Promise<string | null>;
+    writeCursor?: (value: string | null) => Promise<void>;
   } = {}
 ): Promise<ReminderSweepSummary> {
   const now = opts.now ?? new Date();
@@ -142,18 +172,37 @@ export async function runReminderSweep(
     opts.pauseSync ?? ((userId, at) => syncStalePauseReminders(userId, at));
   const escalationSync: SyncFn =
     opts.escalationSync ?? ((userId, at) => syncStaleEscalationReminders(userId, at));
+  const readCursor = opts.readCursor ?? readReminderSweepCursor;
+  const writeCursor = opts.writeCursor ?? writeReminderSweepCursor;
 
   const where = reminderCandidateWhere(now.getTime());
+  const cursorFrom = await readCursor();
+  let wrapped = false;
   const listCandidates =
     opts.listCandidates ??
-    (async () =>
-      db.task.findMany({
-        where,
+    (async () => {
+      // Resume AFTER the last processed user (rotation — see the agent sweep).
+      const head = await db.task.findMany({
+        where: cursorFrom ? { ...where, userId: { gt: cursorFrom } } : where,
         distinct: ["userId"],
         orderBy: { userId: "asc" },
         take: maxUsers,
         select: { userId: true },
-      }));
+      });
+      if (!cursorFrom || head.length >= maxUsers) return head;
+      // Wrap-around: fill the rest of the batch from the beginning of the
+      // order — the earliest users get their next turn only after everyone
+      // else got one. No user is ever permanently last.
+      const rest = await db.task.findMany({
+        where: { ...where, userId: { lte: cursorFrom } },
+        distinct: ["userId"],
+        orderBy: { userId: "asc" },
+        take: maxUsers - head.length,
+        select: { userId: true },
+      });
+      wrapped = rest.length > 0;
+      return [...head, ...rest];
+    });
   const countCandidates =
     opts.countCandidates ??
     (async () => {
@@ -188,6 +237,9 @@ export async function runReminderSweep(
     quietHoursSkipped: 0,
     failures: [],
     truncated: candidates > rows.length,
+    cursorFrom,
+    cursorTo: null,
+    wrapped,
   };
 
   // Wave #83 — the per-user syncs are INDEPENDENT of each other (each reads
@@ -255,6 +307,12 @@ export async function runReminderSweep(
     }
   }
 
+  // Rotation bookkeeping (same contract as the agent sweep): advance the
+  // cursor only when this batch had to leave candidates behind; a full batch
+  // resets the rotation so the next sweep starts from the top.
+  summary.cursorTo = summary.truncated && rows.length > 0 ? rows[rows.length - 1]!.userId : null;
+  await writeCursor(summary.cursorTo);
+
   // writeAudit is never-throwing by its own contract (best-effort) — a
   // broken audit row can never turn a finished sweep into a fake failure.
   await writeAudit({
@@ -271,6 +329,9 @@ export async function runReminderSweep(
       quietHoursSkipped: summary.quietHoursSkipped,
       truncated: summary.truncated,
       failures: summary.failures,
+      cursorFrom: summary.cursorFrom,
+      cursorTo: summary.cursorTo,
+      wrapped: summary.wrapped,
     },
   });
 
