@@ -28,6 +28,7 @@ import { default as handler } from "./.open-next/worker.js";
 
 const SWEEP_PATH = "/api/agent/sweep";
 const REMINDER_SWEEP_PATH = "/api/notifications/sweep";
+const RETENTION_SWEEP_PATH = "/api/retention/sweep";
 const SWEEP_SECRET_HEADER = "x-agent-sweep-secret";
 
 interface ScheduledEvent {
@@ -81,8 +82,10 @@ const focusosWorker = {
 
   async scheduled(_event: ScheduledEvent, env: WorkerEnv, ctx: WorkerCtx): Promise<void> {
     const secret = env.AGENT_SWEEP_SECRET ?? "";
-    // Phase 1 — the agent sweep. Phase 2 — the reminder sweep. Independent:
-    // one phase's refusal/failure never stops the other's real run.
+    // Phase 1 — the agent sweep. Phase 2 — the reminder sweep. Phase 3 — the
+    // retention sweep (security-audit fix: bounded lifecycle for the three
+    // unbounded-growth tables; AuditLog deliberately untouched). Independent:
+    // one phase's refusal/failure never stops the others' real run.
     await runHeartbeatPhase(
       handler as GeneratedWorker,
       env,
@@ -97,6 +100,14 @@ const focusosWorker = {
       ctx,
       REMINDER_SWEEP_PATH,
       "reminder-sweep",
+      secret,
+    );
+    await runHeartbeatPhase(
+      handler as GeneratedWorker,
+      env,
+      ctx,
+      RETENTION_SWEEP_PATH,
+      "retention-sweep",
       secret,
     );
   },
