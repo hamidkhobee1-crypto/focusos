@@ -19,15 +19,23 @@ export function jsonOk<T>(data: T, init?: ResponseInit): NextResponse {
   return NextResponse.json({ ok: true, data }, init);
 }
 
+/**
+ * `headers` (hardening wave 0.27.0): standard response headers can now travel
+ * with an error — the rate limiter's already-computed `retryAfterSeconds` no
+ * longer dies as dead data; every 429 carries the RFC-standard `Retry-After`
+ * header so honest clients (and the app's own fetch layer) can back off by
+ * the REAL number instead of guessing.
+ */
 export function jsonError(
   status: number,
   code: string,
   message: string,
-  details?: unknown
+  details?: unknown,
+  headers?: Record<string, string>
 ): NextResponse {
   return NextResponse.json(
     { ok: false, error: { code, message, ...(details !== undefined ? { details } : {}) } },
-    { status }
+    { status, ...(headers ? { headers } : {}) }
   );
 }
 
@@ -74,10 +82,16 @@ export function withApi<P = Record<string, string>>(
           opts.rateLimit.windowMs
         );
         if (!res.allowed) {
+          // Hardening wave 0.27.0: the standard Retry-After header travels
+          // with the 429 — both limiter layers already compute the exact
+          // seconds (L1 oldest-timestamp, L2 window end); emitting it costs
+          // nothing and turns a guess-and-retry into an honest back-off.
           return jsonError(
             429,
             "RATE_LIMITED",
-            "تعداد درخواست‌ها بیش از حد مجاز است. کمی بعد تلاش کنید."
+            "تعداد درخواست‌ها بیش از حد مجاز است. کمی بعد تلاش کنید.",
+            { retryAfterSeconds: res.retryAfterSeconds },
+            { "Retry-After": String(res.retryAfterSeconds) }
           );
         }
       }

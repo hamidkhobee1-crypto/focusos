@@ -66,16 +66,41 @@ export async function readAgentSweepCursor(): Promise<string | null> {
   return row?.value || null;
 }
 
-export async function writeAgentSweepCursor(value: string | null): Promise<void> {
+/**
+ * Hardening wave 0.27.0 — the cursor write is a COMPARE-AND-SET on the value
+ * this sweep read at its start. The first cut upserted unconditionally, so
+ * two concurrent sweeps ran last-writer-wins: the slower one could drag the
+ * rotation BACKWARD (a segment got double-swept while another was skipped
+ * until the next round). Now the advance only lands when the stored cursor
+ * is STILL the value we started from; a lost race is logged honestly and
+ * the rotation simply skips this run — the next heartbeat reuses the winner's
+ * cursor and self-heals. Duplicate ticks are harmless by construction (the
+ * per-user tick lease + the daily dedupes guard every write).
+ */
+export async function writeAgentSweepCursorCas(
+  value: string | null,
+  expected: string | null
+): Promise<boolean> {
   if (!value) {
-    await db.serverConfig.deleteMany({ where: { key: AGENT_SWEEP_CURSOR_KEY } });
-    return;
+    if (expected === null) return true;
+    const deleted = await db.serverConfig.deleteMany({
+      where: { key: AGENT_SWEEP_CURSOR_KEY, value: expected },
+    });
+    return deleted.count > 0;
   }
-  await db.serverConfig.upsert({
-    where: { key: AGENT_SWEEP_CURSOR_KEY },
-    create: { key: AGENT_SWEEP_CURSOR_KEY, value },
-    update: { value },
+  if (expected === null) {
+    try {
+      await db.serverConfig.create({ data: { key: AGENT_SWEEP_CURSOR_KEY, value } });
+      return true;
+    } catch {
+      return false; // another sweep created it first — we lost the race
+    }
+  }
+  const updated = await db.serverConfig.updateMany({
+    where: { key: AGENT_SWEEP_CURSOR_KEY, value: expected },
+    data: { value },
   });
+  return updated.count > 0;
 }
 
 export interface AgentSweepCandidate {
@@ -141,6 +166,9 @@ export function sweepSecretMatches(
  * and `tick` are injectable so tests can prove truncation and failure
  * isolation without mocking the DB layer; `readCursor`/`writeCursor` are
  * injectable for the same reason (rotation). Production uses the defaults.
+ * `writeCursor` may return `boolean` (the production CAS: false = lost the
+ * race — logged, rotation skips this run); injected test writers may keep
+ * returning `void`.
  */
 export async function runAgentSweep(
   opts: {
@@ -150,14 +178,17 @@ export async function runAgentSweep(
     listCandidates?: () => Promise<AgentSweepCandidate[]>;
     countCandidates?: () => Promise<number>;
     readCursor?: () => Promise<string | null>;
-    writeCursor?: (value: string | null) => Promise<void>;
+    writeCursor?: (value: string | null) => Promise<void | boolean>;
   } = {}
 ): Promise<AgentSweepSummary> {
   const now = opts.now ?? new Date();
   const maxUsers = opts.maxUsers ?? AGENT_SWEEP_MAX_USERS;
   const tick = opts.tick ?? ((userId, o) => agentTick(userId, { ...o, now }));
   const readCursor = opts.readCursor ?? readAgentSweepCursor;
-  const writeCursor = opts.writeCursor ?? writeAgentSweepCursor;
+  const cursorFrom = await readCursor();
+  // Production default: the CAS write bound to the cursor value THIS sweep
+  // read — the injected test writers keep their 1-arg signature.
+  const writeCursor = opts.writeCursor ?? ((value: string | null) => writeAgentSweepCursorCas(value, cursorFrom));
 
   // Stored legacy values ("PILOT"…) must match TOO — the DB WHERE cannot
   // run the canonical alias map, so the legacy keys are included here
@@ -166,7 +197,6 @@ export async function runAgentSweep(
     agentMode: { in: [...ACTIVE_AGENT_MODES, ...Object.keys(AGENT_LEGACY_MODE_ALIASES)] },
     agentKilledAt: null,
   };
-  const cursorFrom = await readCursor();
 
   let wrapped = false;
   const listCandidates =
@@ -230,8 +260,17 @@ export async function runAgentSweep(
   // leave candidates behind (that is the starvation case the cursor exists
   // for). A full batch resets the rotation — the next sweep starts from the
   // top, exactly like the pre-cursor behavior when nothing is truncated.
+  //
+  // Hardening wave 0.27.0: the advance is the CAS write — when a concurrent
+  // sweep moved the cursor meanwhile, this run's advance is skipped with an
+  // honest log instead of dragging the rotation backward.
   summary.cursorTo = summary.truncated && rows.length > 0 ? rows[rows.length - 1]!.userId : null;
-  await writeCursor(summary.cursorTo);
+  const advanced = await writeCursor(summary.cursorTo);
+  if (advanced === false) {
+    console.error(
+      "[agent-sweep] cursor moved by a concurrent sweep — rotation advance skipped this run (self-heals next heartbeat)"
+    );
+  }
 
   await writeAudit({
     userId: null,

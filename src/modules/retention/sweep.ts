@@ -75,8 +75,13 @@ export interface RetentionSummary {
  * deleted by id — the DELETE never scans more than one batch's worth of
  * rows, and a crash between batches leaves a consistent (if partially
  * swept) table that the next heartbeat finishes.
+ *
+ * Hardening wave 0.27.0: the loop now carries an explicit termination guard
+ * — a batch that deletes NOTHING (every selected row vanished concurrently,
+ * or a degraded delete path stops matching) ends the purge instead of
+ * spinning. Boundedness is now provable, not incidental.
  */
-async function purgeInBatches(
+export async function purgeInBatches(
   batchSize: number,
   selectIds: (take: number) => Promise<string[]>,
   deleteIds: (ids: string[]) => Promise<number>
@@ -86,7 +91,9 @@ async function purgeInBatches(
   for (;;) {
     const ids = await selectIds(batchSize);
     if (ids.length === 0) break;
-    deleted += await deleteIds(ids);
+    const removed = await deleteIds(ids);
+    if (removed <= 0) break; // honest guard: this slice is gone or unwritable — never spin
+    deleted += removed;
     batches += 1;
     if (ids.length < batchSize) break;
   }

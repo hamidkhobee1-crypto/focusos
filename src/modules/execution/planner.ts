@@ -232,16 +232,25 @@ export async function addManualItem(
   if (plan.isRestDay) {
     throw new ApiError(409, "REST_DAY", "روز استراحت است؛ ابتدا حالت استراحت را خاموش کنید.");
   }
-  const count = await db.dailyPlanItem.count({ where: { planId: plan.id } });
-  const item = await db.dailyPlanItem.create({
-    data: {
-      planId: plan.id,
-      title: input.title,
-      plannedMinutes: input.plannedMinutes,
-      taskId: input.taskId ?? null,
-      order: count + 1,
-      source: "USER",
-    },
+  // Hardening wave 0.27.0: the order is computed from max(order) INSIDE the
+  // same transaction that inserts, shrinking the read→write window the old
+  // count()+1 left open — two concurrent adds on the same plan no longer
+  // deterministically collide on the same order value.
+  const item = await db.$transaction(async (tx) => {
+    const agg = await tx.dailyPlanItem.aggregate({
+      where: { planId: plan.id },
+      _max: { order: true },
+    });
+    return tx.dailyPlanItem.create({
+      data: {
+        planId: plan.id,
+        title: input.title,
+        plannedMinutes: input.plannedMinutes,
+        taskId: input.taskId ?? null,
+        order: (agg._max.order ?? 0) + 1,
+        source: "USER",
+      },
+    });
   });
   return enrichItem(item);
 }
@@ -312,12 +321,21 @@ export async function setRestDay(userId: string, isRestDay: boolean, date?: stri
   const { tz, capacity } = await getUserTz(userId);
   const target = date ?? dayStringInTz(new Date(), tz);
   const plan = await ensurePlan(userId, tz, capacity, target);
+  // Hardening wave 0.27.0: turning a day INTO a rest day deletes its pending
+  // items and flips the flag in ONE transaction. The first cut ran two
+  // separate statements — a crash between them left the items deleted while
+  // isRestDay stayed false: an item-less, non-rest day that no UI path
+  // explains. Atomic either way; the read-back stays outside the write tx.
   if (isRestDay) {
-    await db.dailyPlanItem.deleteMany({ where: { planId: plan.id, done: false } });
+    await db.$transaction(async (tx) => {
+      await tx.dailyPlanItem.deleteMany({ where: { planId: plan.id, done: false } });
+      await tx.dailyPlan.update({ where: { id: plan.id }, data: { isRestDay: true } });
+    });
+  } else {
+    await db.dailyPlan.update({ where: { id: plan.id }, data: { isRestDay: false } });
   }
-  const updated = await db.dailyPlan.update({
+  const updated = await db.dailyPlan.findUniqueOrThrow({
     where: { id: plan.id },
-    data: { isRestDay },
     include: { items: { orderBy: { order: "asc" } } },
   });
   return enrichPlan(updated);
