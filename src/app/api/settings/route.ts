@@ -29,6 +29,8 @@ export const PATCH = withApi(
     ...(body.timezone !== undefined ? { timezone: body.timezone } : {}),
     ...(body.dailyCapacityMinutes !== undefined ? { dailyCapacityMinutes: body.dailyCapacityMinutes } : {}),
     ...(body.currency !== undefined ? { currency: body.currency } : {}),
+    // ── AI usage ceiling (wave 0.27.0-C) — enforced by src/lib/ai/quota.ts ──
+    ...(body.aiMonthlyRequestCap !== undefined ? { aiMonthlyRequestCap: body.aiMonthlyRequestCap } : {}),
     // ── Focus timer preferences (wave #68) ──
     ...(body.focusDefaultMinutes !== undefined ? { focusDefaultMinutes: body.focusDefaultMinutes } : {}),
     ...(body.focusDurations !== undefined ? { focusDurations: JSON.stringify(body.focusDurations) } : {}),

@@ -58,7 +58,19 @@ export function canRecommend(mode: AgentMode): boolean {
   return mode === "ADVISOR" || mode === "COPILOT" || mode === "OPERATOR" || mode === "SUPERVISOR";
 }
 
-/** One-tap user-confirmed quick actions: COPILOT and above. */
+/**
+ * One-tap user-confirmed quick actions: COPILOT and above.
+ *
+ * Documented boundary (wave 0.27.0-C): COPILOT's quick actions are
+ * deliberately CLIENT-SIDE confirmations — the tier's value is proposing
+ * WITH a visible one-tap button, and the user's tap IS the authorization.
+ * There is no server-side quick-action endpoint; the server enforces
+ * everything at the tier rungs BELOW (ADVISOR write-nothing) and ABOVE
+ * (OPERATOR's auto actions carry the allowlist, audit and daily cap in the
+ * engine). Adding a server-executed COPILOT surface would require its own
+ * allowlist/audit/cap — a design decision, not a drift, so it is written
+ * down here instead of being discovered in an audit.
+ */
 export function canQuickAction(mode: AgentMode): boolean {
   return mode === "COPILOT" || mode === "OPERATOR" || mode === "SUPERVISOR";
 }

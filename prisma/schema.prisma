@@ -77,7 +77,11 @@ model UserSettings {
   // rows that predate the conversion and were somehow left unconverted.
   currency             String    @default("TOMAN")
   aiProvider           String? // e.g. "openai" | "anthropic" | null = disabled (V5)
-  aiMonthlyRequestCap  Int       @default(0) // 0 = AI disabled
+  // Wave 0.27.0-C — the cap is REAL now: AIUsage accounting (src/lib/ai/quota.ts)
+  // increments per UTC month and the gate refuses before any model call.
+  // 0 (default) = uncapped — the old "0 = AI disabled" comment was never
+  // implemented; a positive number = hard monthly request ceiling.
+  aiMonthlyRequestCap  Int       @default(0)
   // ── Personal Operating Profile (feeds idea analysis & recommendations) ──
   // Empty/0/UNKNOWN = honest "not provided yet", never fabricated.
   skills               String    @default("[]") // JSON string[]
@@ -102,7 +106,7 @@ model UserSettings {
   // honest default; the emergency kill switch (کلید قطع اضطراری) is a
   // persistent DB fuse: once blown, every agent entry point refuses until the
   // user explicitly re-arms. Any halt records a reason (three laws).
-  agentMode         String    @default("OFF") // OFF | ADVISOR | COPILOT | PILOT
+  agentMode         String    @default("OFF") // OFF | OBSERVER | ADVISOR | COPILOT | OPERATOR | SUPERVISOR (five-tier ladder, wave 0.26.2; legacy "PILOT" rows read canonically as OPERATOR via AGENT_LEGACY_MODE_ALIASES — never rewritten)
   agentPrefs        String    @default("{}") // JSON AgentPrefs (maxActionsPerDay, quiet hours) — parsed by src/lib/agent-prefs.ts
   agentKilledAt     DateTime? // emergency kill switch stamp; null = not killed
   agentKillReason   String    @default("") // recorded reason at kill time (default: user action)
@@ -619,7 +623,7 @@ model Decision {
 model AIRequest {
   id        String   @id @default(cuid())
   userId    String
-  role      String // EXECUTOR | ANALYST | CRITIC
+  role      String // EXECUTOR | ANALYST (CRITIC is reserved — nothing writes it today)
   endpoint  String
   status    String // OK | ERROR | TIMEOUT
   // Model id that produced the result (audit §4) — null for legacy rows.

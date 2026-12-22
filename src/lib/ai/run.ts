@@ -13,6 +13,7 @@ import type { ZodType } from "zod";
 import { ASSISTANT_MODELS, buildLlmMessages, sanitizeReply, type AssistantChatMessage } from "@/lib/assistant";
 import { extractModelJson, type LlmMessage } from "@/lib/ai/helpers";
 import { classifyAiStatus, recordAiOutcome, type AiCallContext } from "@/lib/ai/health";
+import { getUserQuotaState, recordAiUsage } from "@/lib/ai/quota";
 import {
   httpProviderChat,
   resolveHttpProvider,
@@ -41,6 +42,40 @@ function numToken(value: unknown): number | null {
 async function record(meta: AiCallContext | undefined, outcome: Parameters<typeof recordAiOutcome>[1]): Promise<void> {
   if (!meta) return;
   await recordAiOutcome(meta, outcome);
+  // Wave 0.27.0-C — the monthly cost ledger finally has its writer: EVERY
+  // recorded outcome (success or failure — failed attempts consume provider
+  // quota too) counts as one request for the user's monthly cap.
+  if (meta.userId) {
+    await recordAiUsage(meta.userId, outcome.tokensIn ?? null, outcome.tokensOut ?? null);
+  }
+}
+
+/* ------------------------- call time bounds (0.27.0-C) ------------------------- */
+
+/** Per-call wall-clock bound for the Workers AI binding (provider leg already
+ * carries its own 30s AbortSignal timeout). Env-overridable. */
+export const AI_CALL_TIMEOUT_MS = readPositiveInt("AI_CALL_TIMEOUT_MS", 30_000);
+/** Total chain deadline: no retry ladder may exceed this wall clock, ever. */
+export const AI_CHAIN_DEADLINE_MS = readPositiveInt("AI_CHAIN_DEADLINE_MS", 60_000);
+
+function readPositiveInt(name: string, fallback: number): number {
+  const n = Number(process.env[name]);
+  return Number.isFinite(n) && n >= 1 ? Math.floor(n) : fallback;
+}
+
+/**
+ * The binding `ai.run()` historically had NO timeout — a stalled model call
+ * hung until the Workers runtime cancelled it. The race bounds the wall
+ * clock honestly: the failure message carries "timed out" so the health
+ * classifier records it as TIMEOUT, and the chain deadline below stops the
+ * retry ladder from stacking five unbounded calls.
+ */
+export function withCallTimeout<T>(promise: Promise<T>, timeoutMs = AI_CALL_TIMEOUT_MS): Promise<T> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const timeout = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => reject(new Error(`ai binding call timed out after ${timeoutMs}ms`)), timeoutMs);
+  });
+  return Promise.race([promise, timeout]).finally(() => clearTimeout(timer));
 }
 
 async function getAi(): Promise<AiBinding | null> {
@@ -98,6 +133,16 @@ export async function runModelText(
   history: AssistantChatMessage[],
   meta?: AiCallContext
 ): Promise<{ reply: string; model: string } | null> {
+  // Wave 0.27.0-C — the monthly cap gate runs BEFORE any model call: a
+  // capped-out user spends zero tokens. The caller's existing null contract
+  // (assistant falls back to the honest offline reply) degrades gracefully.
+  if (meta?.userId) {
+    const quota = await getUserQuotaState(meta.userId);
+    if (!quota.allowed) {
+      console.error(`[ai] user quota exceeded: ${quota.used}/${quota.cap} in ${quota.period} (${meta.endpoint})`);
+      return null;
+    }
+  }
   const startedAt = Date.now();
   const ai = await getAi();
   const input = {
@@ -109,9 +154,13 @@ export async function runModelText(
   let lastTriedModel: string | null = null;
   if (ai) {
     for (const model of ASSISTANT_MODELS) {
+      if (Date.now() - startedAt > AI_CHAIN_DEADLINE_MS) {
+        lastErrorText = `ai chain deadline (${AI_CHAIN_DEADLINE_MS}ms) reached before ${model}`;
+        break;
+      }
       lastTriedModel = model;
       try {
-        const out = (await ai.run(model, input)) as AiChatOutput;
+        const out = (await withCallTimeout(ai.run(model, input))) as AiChatOutput;
         const reply = typeof out.response === "string" ? sanitizeReply(out.response) : "";
         if (reply) {
           await record(meta, {
@@ -186,6 +235,7 @@ export type JsonRunFailureKind =
   | "no_binding"
   | "binding"
   | "quota"
+  | "user_quota"
   | "not_json"
   | "bad_json"
   | "schema";
@@ -213,6 +263,21 @@ export async function runModelJson<T>(
   schema: ZodType<T>,
   meta?: AiCallContext
 ): Promise<JsonRunResult<T>> {
+  // Wave 0.27.0-C — the monthly cap gate runs FIRST: zero tokens spent, an
+  // honest user_quota failure, no model attempted (and therefore nothing
+  // recorded in the ledger — no provider was reached).
+  if (meta?.userId) {
+    const quota = await getUserQuotaState(meta.userId);
+    if (!quota.allowed) {
+      return {
+        failure: {
+          kind: "user_quota",
+          model: "-",
+          detail: `monthly cap ${quota.cap} reached (${quota.used} requests in ${quota.period})`,
+        },
+      };
+    }
+  }
   const startedAt = Date.now();
   const ai = await getAi();
   const provider = await secondaryProvider();
@@ -235,16 +300,22 @@ export async function runModelJson<T>(
     // so the first budget must carry the full profile (~1.3k tokens).
     const budgets = [1500, 2600];
     for (let attempt = 0; attempt < budgets.length; attempt++) {
+      if (Date.now() - startedAt > AI_CHAIN_DEADLINE_MS) {
+        last = { kind: "binding", model, detail: `ai chain deadline (${AI_CHAIN_DEADLINE_MS}ms) reached` };
+        trace.push(`${short}#${attempt + 1}:chain_deadline`);
+        console.error(`[ai] ${model}: chain deadline reached — remaining attempts skipped honestly`);
+        break;
+      }
       const chain =
         attempt === 0
           ? messages
           : [...messages, { role: "assistant" as const, content: JSON_PREFILL }];
       try {
-        const out = (await ai.run(model, {
+        const out = (await withCallTimeout(ai.run(model, {
           messages: chain,
           max_tokens: budgets[attempt],
           temperature: 0.3,
-        })) as AiChatOutput;
+        }))) as AiChatOutput;
         usageIn = numToken(out.usage?.prompt_tokens) ?? usageIn;
         usageOut = numToken(out.usage?.completion_tokens) ?? usageOut;
         const resp: unknown = out.response;

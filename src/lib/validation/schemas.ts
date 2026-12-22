@@ -564,6 +564,10 @@ export const keyResultUpdateSchema = z.object({
 // ---------- settings ----------
 export const settingsUpdateSchema = z.object({
   name: z.string().trim().min(1).max(80).optional(),
+  // Wave 0.27.0-C — the user's own honest monthly AI ceiling (0 = uncapped).
+  // Enforcement lives in src/lib/ai/quota.ts; the usage+cap state is visible
+  // in the AI status panel so the contract stays observable.
+  aiMonthlyRequestCap: z.number().int().min(0).max(10_000).optional(),
   theme: z
     .enum([
       "SYSTEM",
