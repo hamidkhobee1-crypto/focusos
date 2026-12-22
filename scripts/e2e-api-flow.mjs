@@ -177,8 +177,18 @@ async function main() {
   res = await user.req("GET", "/api/tasks");
   const t2 = res.json.data.tasks.find((t) => t.id === task2);
   ok("actualMinutes updated", t2.actualMinutes >= 1, `act=${t2.actualMinutes}`);
+  // wave #80 contract (2026-12-16): abandonment REQUIRES structured pause
+  // fields — missing fields are 400 PAUSE_FIELDS_REQUIRED (validation runs
+  // before the session lookup); with valid fields and no active session the
+  // honest answer is 409 NO_ACTIVE_SESSION. The pre-#80 expectation
+  // («abandon without session 409» with an empty body) went stale the day
+  // the pause ledger shipped and flagged every smoke since as red.
   res = await user.req("POST", "/api/focus/abandon", {});
-  ok("abandon without session 409", res.status === 409);
+  ok("abandon blocked without pause fields", res.status === 400 && res.json.error.code === "PAUSE_FIELDS_REQUIRED");
+  res = await user.req("POST", "/api/focus/abandon", {
+    category: "TECHNICAL", reason: "تست قرارداد توقف", nextAction: "ادامهٔ کار پس از رفع",
+  });
+  ok("abandon without active session 409", res.status === 409 && res.json.error.code === "NO_ACTIVE_SESSION");
 
   // 6) daily plan
   res = await user.req("POST", "/api/planner/generate", { replacePending: true });
