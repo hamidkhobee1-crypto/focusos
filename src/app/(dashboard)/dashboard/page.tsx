@@ -41,6 +41,8 @@ import { StatCard } from "@/components/shared/stat-card";
 import { PageHeader } from "@/components/shared/page-header";
 import { api } from "@/components/shared/api-client";
 import { FocusTrendChart, type TrendsDto } from "@/components/shared/trend-charts";
+import { FailureIntelligenceCard } from "@/components/shared/failure-intelligence-card";
+import type { FailureIntelligenceDto } from "@/modules/execution/failure-intelligence";
 import { extractPlan } from "@/components/shared/plan-utils";
 import { useSettings } from "@/components/shared/settings-context";
 import { formatFa, formatMinutes } from "@/components/shared/format";
@@ -149,6 +151,10 @@ export default function DashboardPage() {
   // Wave #60 — smart idea assistant (real intake, nothing saved here).
   const [intakeSentence, setIntakeSentence] = React.useState("");
   const [intakeLoading, setIntakeLoading] = React.useState(false);
+  // Failure Intelligence — additive cross-source failure report; a failure
+  // shows nothing on the dashboard instead of breaking it (same contract as
+  // the trends/projects fetches above).
+  const [failureIntel, setFailureIntel] = React.useState<FailureIntelligenceDto | null>(null);
   const [intakeProposal, setIntakeProposal] = React.useState<IntakeProposalPreview | null>(null);
 
   const load = React.useCallback(async () => {
@@ -177,6 +183,10 @@ export default function DashboardPage() {
     void api<ProjectsListResponse>("/api/projects")
       .then((res) => setProjects(Array.isArray(res?.projects) ? res.projects : []))
       .catch(() => setProjects(null));
+    // Additive Failure Intelligence — same non-blocking contract.
+    void api<FailureIntelligenceDto>("/api/insights/failures")
+      .then((r) => setFailureIntel(r))
+      .catch(() => setFailureIntel(null));
   }, [load]);
 
   const togglePlanItem = async (itemId: string, done: boolean) => {
@@ -1067,6 +1077,9 @@ export default function DashboardPage() {
             </CardContent>
           </Card>
         ) : null}
+
+        {/* Failure Intelligence — additive, null when its fetch failed */}
+        <FailureIntelligenceCard data={failureIntel} />
 
         {/* Next action suggestion */}
         <Card className="border-primary/40">
