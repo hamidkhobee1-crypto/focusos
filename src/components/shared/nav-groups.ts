@@ -10,6 +10,7 @@ import {
   RefreshCcw,
   Settings,
   ShieldAlert,
+  Target,
   Wallet,
 } from "lucide-react";
 
@@ -53,6 +54,10 @@ export const NAV_GROUPS = [
     key: "execution",
     label: "ایده تا اجرا",
     items: [
+      // Wave 0.27.0-B — «اهداف و نتایج»: the measurable top half of the
+      // Vision→Evidence chain joins the funnel at its head — the objective is
+      // what the idea-to-execution work is ultimately FOR.
+      { href: "/objectives", label: "اهداف و نتایج", icon: Target },
       { href: "/ideas", label: "ایده‌ها", icon: Lightbulb },
       { href: "/projects", label: "پروژه‌ها", icon: FolderKanban },
       { href: "/tasks", label: "وظایف و برنامه", icon: ListChecks },

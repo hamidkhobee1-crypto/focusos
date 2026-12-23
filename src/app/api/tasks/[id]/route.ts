@@ -3,6 +3,7 @@
 import { ApiError, jsonOk, withApi } from "@/lib/api/response";
 import { clientIp } from "@/lib/api/origin";
 import { taskUpdateSchema } from "@/lib/validation/schemas";
+import { requireOwnedKeyResult } from "@/modules/objectives/service";
 import { deleteTask } from "@/modules/execution/tasks";
 import { autoResolveForTask } from "@/modules/execution/pauses";
 import { autoCloseForTask, ensureAutoOpenedAttempt } from "@/modules/execution/attempts";
@@ -82,6 +83,11 @@ export const PATCH = withApi<{ id: string }>(
     });
     if (!phase) throw new ApiError(404, "PHASE_NOT_FOUND", "فاز یافت نشد.");
   }
+  // Wave 0.27.0-B — a KR link (set or cleared) must reference the user's OWN
+  // key result; clearing (null) skips the lookup.
+  if (body.keyResultId) {
+    await requireOwnedKeyResult(user.id, body.keyResultId);
+  }
   let createdPauseId: string | null = null;
   const updated = await db.$transaction(async (tx) => {
     const patched = await tx.task.update({
@@ -97,6 +103,7 @@ export const PATCH = withApi<{ id: string }>(
         ...(body.dueDate !== undefined ? { dueDate: body.dueDate ? new Date(body.dueDate) : null } : {}),
         ...(body.milestoneId !== undefined ? { milestoneId: body.milestoneId } : {}),
         ...(body.phaseId !== undefined ? { phaseId: body.phaseId } : {}),
+        ...(body.keyResultId !== undefined ? { keyResultId: body.keyResultId } : {}),
         ...(body.acceptanceCriteria !== undefined ? { acceptanceCriteria: body.acceptanceCriteria } : {}),
         ...(body.notes !== undefined ? { notes: body.notes } : {}),
         ...(body.status !== undefined ? { status: body.status } : {}),

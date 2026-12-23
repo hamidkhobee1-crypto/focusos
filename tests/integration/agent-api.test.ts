@@ -142,15 +142,20 @@ describe("engine gating", () => {
 });
 
 describe("kill switch — کلید قطع اضطراری", () => {
-  it("kills: mode frozen OFF, reason recorded, previous mode preserved", async () => {
+  it("kills: mode frozen OFF, reason recorded, previous mode preserved (CANONICAL — supersession, wave 0.26.2)", async () => {
+    // The stored row is the LEGACY "PILOT" value on purpose: it doubles as
+    // the legacy-row regression for the five-tier upgrade. The kill switch
+    // freezes the interrupted tier in its CANONICAL form ("OPERATOR") so the
+    // whole UI speaks one vocabulary — the raw stored value is never
+    // rewritten, only canonically interpreted (agent-prefs.ts alias map).
     const result = await killAgent(userA.id, "دستور مستقیم صاحب سیستم");
     expect(result.killed).toBe(true);
-    expect(result.previous).toBe("PILOT");
+    expect(result.previous).toBe("OPERATOR");
     const settings = await db.userSettings.findUniqueOrThrow({ where: { userId: userA.id } });
     expect(settings.agentMode).toBe("OFF");
     expect(settings.agentKilledAt).not.toBeNull();
     expect(settings.agentKillReason).toBe("دستور مستقیم صاحب سیستم");
-    expect(settings.agentPreviousMode).toBe("PILOT");
+    expect(settings.agentPreviousMode).toBe("OPERATOR");
   });
 
   it("uses the honest default reason when none supplied", async () => {

@@ -5,6 +5,7 @@ import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { Loader2 } from "lucide-react";
 import { toast } from "@/lib/toast";
+import { safeInternalNext } from "@/lib/safe-redirect";
 import { Button } from "@/components/ui/button";
 import { VoiceGuide } from "@/components/shared/voice-guide";
 import {
@@ -36,8 +37,11 @@ function LoginForm() {
         method: "POST",
         body: JSON.stringify({ email, password }),
       });
-      const next = searchParams.get("next");
-      router.replace(next && next.startsWith("/") ? next : "/dashboard");
+      // Reconciliation wave 0.27.1-E: the raw one-character prefix check
+      // accepted protocol-relative ("//evil.com") — an open redirect. The
+      // ONE safe resolver answers every hostile shape with the honest
+      // fallback.
+      router.replace(safeInternalNext(searchParams.get("next")));
       router.refresh();
     } catch (err) {
       const message = err instanceof Error ? err.message : "خطای شبکه — دوباره تلاش کنید";

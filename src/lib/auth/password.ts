@@ -127,3 +127,18 @@ export async function verifyPassword(password: string, stored: string): Promise<
 export async function upgradePasswordHash(password: string): Promise<string> {
   return hashPassword(password);
 }
+
+/**
+ * A fixed decoy hash in the SAME self-describing format at the SAME default
+ * cost (hardening wave 0.27.0). The login route verifies every "user not
+ * found" attempt against THIS hash so the two failure paths — unknown email
+ * and wrong password — burn identical PBKDF2 CPU. Without it, "no such user"
+ * short-circuits and the latency difference is an email-enumeration oracle.
+ * It is not a secret: knowing the constant never helps an attacker, because
+ * inverting PBKDF2 is the only thing it is good for. Generated once offline;
+ * verification uses the iteration count recorded INSIDE the string, so the
+ * cost stays matched even if the deployment default ever changes (then the
+ * constant should be regenerated at the new default — tracked in docs).
+ */
+export const DUMMY_VERIFY_HASH =
+  "pbkdf2$sha256$100000$MN3IjrplEvNiznbANJB+8A==$ij1MVVLpx50gaAlTZlQapIVG12FyXEtrEabgRbxkPC0=";

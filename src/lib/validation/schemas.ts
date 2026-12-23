@@ -394,6 +394,7 @@ export const taskCreateSchema = z.object({
   projectId: idString,
   milestoneId: idString.optional().nullable(),
   phaseId: idString.optional().nullable(),
+  keyResultId: idString.optional().nullable(),
   title: z.string().trim().min(2, "عنوان وظیفه الزامی است").max(200),
   description: z.string().max(5000).default(""),
   priority: taskPriority.default("MEDIUM"),
@@ -412,6 +413,7 @@ export const taskUpdateSchema = z.object({
   dueDate: isoDate,
   milestoneId: idString.nullable().optional(),
   phaseId: idString.nullable().optional(),
+  keyResultId: idString.nullable().optional(),
   acceptanceCriteria: z.string().max(2000).optional(),
   notes: z.string().max(5000).optional(),
   status: taskStatus.optional(),
@@ -505,15 +507,67 @@ export const evidenceType = z.enum([
 export const evidenceCreateSchema = z.object({
   projectId: idString.optional().nullable(),
   taskId: idString.optional().nullable(),
+  keyResultId: idString.optional().nullable(),
   type: evidenceType.default("NOTE"),
   title: z.string().trim().min(1).max(200),
   url: z.string().max(2048).optional().nullable(),
   content: z.string().max(8000).default(""),
 });
 
+// ---------- objectives & key results (wave 0.27.0-B) ----------
+// The measurable bridge from the Personal Operating Profile's aspirations to
+// daily execution. Values are the user's REAL numbers; the engine derives
+// progress from them, never the other way around.
+export const objectiveHorizon = z.enum(["QUARTER", "YEAR", "LONG"]);
+export const objectiveStatus = z.enum(["ACTIVE", "ACHIEVED", "DROPPED"]);
+export const keyResultDirection = z.enum(["UP", "DOWN"]);
+export const keyResultStatus = z.enum(["OPEN", "HIT", "MISSED", "DROPPED"]);
+
+const okrNumber = z.number().finite().min(-1e12).max(1e12);
+
+export const objectiveCreateSchema = z.object({
+  title: z.string().trim().min(2, "عنوان هدف الزامی است").max(200),
+  description: z.string().max(2000).default(""),
+  horizon: objectiveHorizon.default("QUARTER"),
+  dueDate: isoDate.optional().nullable(),
+});
+
+export const objectiveUpdateSchema = z.object({
+  title: z.string().trim().min(2).max(200).optional(),
+  description: z.string().max(2000).optional(),
+  horizon: objectiveHorizon.optional(),
+  status: objectiveStatus.optional(),
+  dueDate: isoDate.nullable().optional(),
+});
+
+export const keyResultCreateSchema = z.object({
+  title: z.string().trim().min(2, "عنوان نتیجهٔ کلیدی الزامی است").max(200),
+  unit: z.string().trim().min(1).max(40).default("عدد"),
+  direction: keyResultDirection.default("UP"),
+  startValue: okrNumber.default(0),
+  targetValue: okrNumber,
+  currentValue: okrNumber.default(0),
+  dueDate: isoDate.optional().nullable(),
+});
+
+export const keyResultUpdateSchema = z.object({
+  title: z.string().trim().min(2).max(200).optional(),
+  unit: z.string().trim().min(1).max(40).optional(),
+  direction: keyResultDirection.optional(),
+  startValue: okrNumber.optional(),
+  targetValue: okrNumber.optional(),
+  currentValue: okrNumber.optional(),
+  status: keyResultStatus.optional(),
+  dueDate: isoDate.nullable().optional(),
+});
+
 // ---------- settings ----------
 export const settingsUpdateSchema = z.object({
   name: z.string().trim().min(1).max(80).optional(),
+  // Wave 0.27.0-C — the user's own honest monthly AI ceiling (0 = uncapped).
+  // Enforcement lives in src/lib/ai/quota.ts; the usage+cap state is visible
+  // in the AI status panel so the contract stays observable.
+  aiMonthlyRequestCap: z.number().int().min(0).max(10_000).optional(),
   theme: z
     .enum([
       "SYSTEM",
@@ -595,8 +649,19 @@ export const settingsUpdateSchema = z.object({
   markProfileComplete: z.boolean().optional(),
 });
 
-// ---------- agent (wave #69 — «ایجنت هوشمند») ----------
-export const AGENT_MODE_VALUES = ["OFF", "ADVISOR", "COPILOT", "PILOT"] as const;
+// ---------- agent (wave #69 — «ایجنت هوشمند» + wave 0.26.2 — «پنج سطح مجوز») ----------
+// The API accepts the six canonical tiers PLUS the legacy "PILOT" input so
+// an older client never breaks; the service normalizes PILOT → OPERATOR
+// before it touches a row (agent-prefs.ts is the single alias authority).
+export const AGENT_MODE_VALUES = [
+  "OFF",
+  "OBSERVER",
+  "ADVISOR",
+  "COPILOT",
+  "OPERATOR",
+  "SUPERVISOR",
+  "PILOT", // legacy input alias — normalized to OPERATOR on write
+] as const;
 export const agentModeSchema = z.object({
   mode: z.enum(AGENT_MODE_VALUES),
 });

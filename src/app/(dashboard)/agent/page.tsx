@@ -28,10 +28,12 @@ import {
   Clock,
   Eye,
   Gauge,
+  Glasses,
   Hourglass,
   ListTodo,
   Loader2,
   Play,
+  Radar,
   RefreshCw,
   ShieldBan,
   ShieldCheck,
@@ -65,13 +67,21 @@ import { formatDateTimeFa, formatFa } from "@/components/shared/format";
 import { api, ApiClientError } from "@/components/shared/api-client";
 import { agentModeLabel } from "@/components/shared/agent-indicator";
 import { broadcastAgentSnapshot, type AgentSnapshot } from "@/lib/agent-state-store";
-import { parseAgentPrefs } from "@/lib/agent-prefs";
+import { parseAgentPrefs, canAutoAction, canQuickAction, type AgentMode } from "@/lib/agent-prefs";
 import type { ReminderSweepLastView } from "@/modules/notifications/sweep-last";
 import { cn } from "@/lib/utils";
 
-type AgentMode = "OFF" | "ADVISOR" | "COPILOT" | "PILOT";
-
 type AgentState = AgentSnapshot;
+
+/** One row of the COPILOT approval queue (reconciliation wave 0.27.1-E). */
+interface PendingAction {
+  id: string;
+  type: string;
+  detail: string;
+  status: string;
+  createdAt: string;
+  payload: { taskId?: string; title: string; plannedMinutes: number; score: number; reasons: string[] }[];
+}
 
 interface Recommendation {
   taskId: string;
@@ -82,7 +92,7 @@ interface Recommendation {
 }
 
 interface AutoAction {
-  type: "PLAN_ENSURED" | "DEADLINE_WARNING";
+  type: "PLAN_ENSURED" | "DEADLINE_WARNING" | "SUPERVISION_REPORT" | "COPILOT_PENDING";
   detail: string;
   reason: string;
 }
@@ -124,6 +134,13 @@ const MODES: { value: AgentMode; label: string; title: string; description: stri
     icon: ShieldBan,
   },
   {
+    value: "OBSERVER",
+    label: "مشاهده‌گر",
+    title: "فقط می‌بیند و گزارش می‌دهد",
+    description: "وضعیت واقعی امروز را برای تو می‌خواند — بدون هیچ پیشنهاد، بدون هیچ نوشتن، بدون هیچ اعلان. سخت‌گیرانه‌ترین سطح فعال.",
+    icon: Glasses,
+  },
+  {
     value: "ADVISOR",
     label: "مشاور",
     title: "فقط ارزیابی و پیشنهاد",
@@ -134,15 +151,22 @@ const MODES: { value: AgentMode; label: string; title: string; description: stri
     value: "COPILOT",
     label: "همکار",
     title: "پیشنهاد + اقدام با تأیید تو",
-    description: "همان هدایت مشاور، به‌اضافهٔ دکمهٔ شروع تمرکز آماده — هر اقدام با یک لمس خودت انجام می‌شود.",
+    description: "همان هدایت مشاور، به‌اضافهٔ ثبت روزانهٔ پیشنهادها به‌صورت «در انتظار تأیید» — تأیید تو در همین صفحه اقدام را در برنامهٔ امروز می‌گذارد؛ رد تو هیچ نمی‌نویسد.",
     icon: Bot,
   },
   {
-    value: "PILOT",
-    label: "خلبان",
+    value: "OPERATOR",
+    label: "اپراتور",
     title: "اقدام خودکار محدود و ثبت‌شده",
-    description: "برنامهٔ روز را خودش می‌سازد و هشدار موعد می‌دهد — هر اقدام لاگ می‌شود، سقف روزانه دارد و با کلید قطع فوراً متوقف می‌شود.",
+    description: "برنامهٔ روز را خودش می‌سازد و هشدار موعد می‌دهد — هر اقدام لاگ می‌شود، سقف روزانه دارد و با کلید قطع فوراً متوقف می‌شود. (نام کانونی «خلبان» پیشین — ردیف‌های قدیمی همین رفتار را می‌بینند.)",
     icon: Sparkles,
+  },
+  {
+    value: "SUPERVISOR",
+    label: "سرپرست",
+    title: "اقدام خودکار + گزارش روزانهٔ وضعیت",
+    description: "همهٔ کارهای اپراتور، به‌اضافهٔ یک گزارش یک‌باردرروز از پیشرفت برنامه، عقب‌افتاده‌ها، ریسک‌های باز و راهبردهای نیازمند تصمیم تو — فقط از دادهٔ واقعی، با همان سقف روزانه.",
+    icon: Radar,
   },
 ];
 
@@ -163,6 +187,10 @@ export default function AgentPage() {
   // Additive: a failure here never breaks the agent console load.
   const [sweepLast, setSweepLast] = React.useState<ReminderSweepLastView | null>(null);
   const [tz, setTz] = React.useState<string>("Asia/Tehran");
+  // Reconciliation wave 0.27.1-E — the COPILOT approval queue: the REAL rows
+  // the engine persisted today (PENDING status), loaded additively like
+  // sweepLast so a failure here never breaks the console load.
+  const [pendingActions, setPendingActions] = React.useState<PendingAction[]>([]);
   const load = React.useCallback(async () => {
     try {
       const payload = await api<{ agent: AgentState; timezone: string }>("/api/agent");
@@ -183,6 +211,14 @@ export default function AgentPage() {
       setSweepLast(last);
     } catch {
       setSweepLast(null);
+    }
+    try {
+      const actions = await api<{ items: PendingAction[]; pendingCount: number }>(
+        "/api/agent/actions?status=PENDING"
+      );
+      setPendingActions(actions.items);
+    } catch {
+      setPendingActions([]);
     }
   }, []);
 
@@ -287,6 +323,27 @@ export default function AgentPage() {
     }
   };
 
+  // Reconciliation wave 0.27.1-E — approve/reject ONE pending COPILOT row.
+  // The server's CAS makes a double-decision an honest 409 (shown as-is);
+  // approve lands the items in today's plan, reject writes nothing.
+  const decideAction = async (action: PendingAction, decision: "approve" | "reject") => {
+    setBusy(`${decision}-${action.id}`);
+    try {
+      await api(`/api/agent/actions/${action.id}/${decision}`, { method: "POST" });
+      toast.success(
+        decision === "approve"
+          ? "تأیید شد — اقدام‌ها به برنامهٔ امروز اضافه شدند"
+          : "رد شد — هیچ نوشته‌ای انجام نشد"
+      );
+      setPendingActions((rows) => rows.filter((r) => r.id !== action.id));
+      await load();
+    } catch (error) {
+      toast.error(error instanceof ApiClientError ? error.message : "تصمیم‌گیری ناموفق بود");
+    } finally {
+      setBusy(null);
+    }
+  };
+
   const savePrefs = async () => {
     setBusy("prefs");
     try {
@@ -337,7 +394,7 @@ export default function AgentPage() {
   const briefing = tick?.briefing;
   const recommendations = tick?.recommendations ?? [];
   const autoActions = tick?.autoActions ?? [];
-  const quickActionEnabled = (mode === "COPILOT" || mode === "PILOT") && !killed;
+  const quickActionEnabled = canQuickAction(mode) && !killed;
   const budgetValue = Math.max(1, Math.min(50, Number(budget) || 6));
   const lastTickFa = state?.lastTickAt
     ? new Date(state.lastTickAt).toLocaleString("fa-IR-u-ca-persian", {
@@ -568,8 +625,74 @@ export default function AgentPage() {
         </CardContent>
       </Card>
 
-      {/* PILOT auto-action ledger */}
-      {mode === "PILOT" && !killed ? (
+      {/* Reconciliation wave 0.27.1-E — the COPILOT approval queue. The REAL
+          pending rows the engine persisted; approve executes exactly once
+          (server CAS), reject writes nothing. Rendered whenever the queue is
+          non-empty, regardless of the current tier — a stale row decided
+          after a mode change is still the user's own decision to make. */}
+      {pendingActions.length > 0 ? (
+        <Card>
+          <CardHeader className="pb-3">
+            <CardTitle className="flex items-center gap-2">
+              <ListTodo className="size-5" aria-hidden="true" />
+              پیشنهادهای در انتظار تأیید
+              <span className="rounded-full bg-foreground/10 px-2 py-0.5 text-xs font-medium">
+                {pendingActions.length}
+              </span>
+            </CardTitle>
+            <CardDescription>
+              ایجنت همکار امروز این اقدام‌ها را پیشنهاد کرده — تأیید هرکدام آن را به برنامهٔ امروز می‌گذارد، ردش هیچ نمی‌نویسد.
+            </CardDescription>
+          </CardHeader>
+          <CardContent className="space-y-3">
+            {pendingActions.map((action) => (
+              <div key={action.id} className="rounded-lg border p-3">
+                <p className="text-sm font-medium">{action.detail}</p>
+                <ul className="mt-2 space-y-1.5">
+                  {action.payload.map((s, i) => (
+                    <li key={`${s.taskId ?? i}-${s.title}`} className="flex items-start justify-between gap-2 text-sm">
+                      <span>
+                        {i + 1}. {s.title}
+                      </span>
+                      <span className="text-xs text-muted-foreground">{s.plannedMinutes} دقیقه</span>
+                    </li>
+                  ))}
+                </ul>
+                <div className="mt-3 flex gap-2">
+                  <Button
+                    size="sm"
+                    onClick={() => decideAction(action, "approve")}
+                    disabled={busy !== null}
+                  >
+                    {busy === `approve-${action.id}` ? (
+                      <Loader2 className="size-3.5 animate-spin" aria-hidden="true" />
+                    ) : (
+                      <ShieldCheck className="size-3.5" aria-hidden="true" />
+                    )}
+                    تأیید و افزودن به امروز
+                  </Button>
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    onClick={() => decideAction(action, "reject")}
+                    disabled={busy !== null}
+                  >
+                    {busy === `reject-${action.id}` ? (
+                      <Loader2 className="size-3.5 animate-spin" aria-hidden="true" />
+                    ) : (
+                      <ShieldBan className="size-3.5" aria-hidden="true" />
+                    )}
+                    رد
+                  </Button>
+                </div>
+              </div>
+            ))}
+          </CardContent>
+        </Card>
+      ) : null}
+
+      {/* Auto-action ledger (OPERATOR and SUPERVISOR tiers) */}
+      {canAutoAction(mode) && !killed ? (
         <Card>
           <CardHeader className="pb-3">
             <CardTitle className="flex items-center gap-2">

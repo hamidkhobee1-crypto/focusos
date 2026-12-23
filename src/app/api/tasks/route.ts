@@ -4,6 +4,7 @@ import { z } from "zod";
 import { ApiError, jsonOk, withApi } from "@/lib/api/response";
 import { withHasMore, pageQuery, pagedParams } from "@/lib/api/pagination";
 import { idString, taskCreateSchema, taskPriority, taskStatus } from "@/lib/validation/schemas";
+import { requireOwnedKeyResult } from "@/modules/objectives/service";
 import { db } from "@/lib/db";
 
 const listQuerySchema = z.object({
@@ -88,12 +89,17 @@ export const POST = withApi(
     });
     if (!phase) throw new ApiError(404, "PHASE_NOT_FOUND", "فاز یافت نشد.");
   }
+  // Wave 0.27.0-B — a task may serve a Key Result, but only the user's OWN.
+  if (body.keyResultId) {
+    await requireOwnedKeyResult(user.id, body.keyResultId);
+  }
   const task = await db.task.create({
     data: {
       userId: user.id,
       projectId: body.projectId,
       milestoneId: body.milestoneId ?? null,
       phaseId: body.phaseId ?? null,
+      keyResultId: body.keyResultId ?? null,
       title: body.title,
       description: body.description,
       priority: body.priority,

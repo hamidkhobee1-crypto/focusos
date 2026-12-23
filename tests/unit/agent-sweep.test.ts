@@ -24,7 +24,7 @@ const ROOT = resolve(__dirname, "../..");
 
 function fakeTickResult(overrides: Partial<AgentTickResult> = {}): AgentTickResult {
   return {
-    mode: "PILOT",
+    mode: "OPERATOR",
     killed: false,
     killReason: "",
     killPreviousMode: "",
@@ -140,7 +140,12 @@ describe("runAgentSweep with injected fakes", () => {
 
   it("caps the batch at the documented default of 100 users", () => {
     expect(AGENT_SWEEP_MAX_USERS).toBe(100);
-    expect([...ACTIVE_AGENT_MODES]).toEqual(["ADVISOR", "COPILOT", "PILOT"]);
+    // Supersession, wave 0.26.2: the five-tier ladder renames PILOT →
+    // OPERATOR canonically and adds SUPERVISOR; OBSERVER is deliberately
+    // excluded (zero writes — nothing durable for a scheduled tick to do;
+    // the legacy "PILOT" rows still match through the alias keys the sweep
+    // WHERE adds explicitly).
+    expect([...ACTIVE_AGENT_MODES]).toEqual(["ADVISOR", "COPILOT", "OPERATOR", "SUPERVISOR"]);
   });
 });
 

@@ -36,6 +36,10 @@ import { EmptyState } from "@/components/shared/empty-state";
 import { VoiceGuide } from "@/components/shared/voice-guide";
 import { api } from "@/components/shared/api-client";
 import type { AiStatusPayload } from "@/lib/ai/health";
+import type { UserQuotaState } from "@/lib/ai/quota";
+
+/** The status payload plus the caller's OWN usage+cap (wave 0.27.0-C). */
+type AiStatusWithUsage = AiStatusPayload & { myUsage: UserQuotaState | null };
 
 function faTime(iso: string): string {
   try {
@@ -72,7 +76,7 @@ function Stat({ label, value, hint }: { label: string; value: string; hint?: str
 }
 
 export function AiStatusPanel() {
-  const [status, setStatus] = React.useState<AiStatusPayload | null>(null);
+  const [status, setStatus] = React.useState<AiStatusWithUsage | null>(null);
   const [loading, setLoading] = React.useState(true);
   const [error, setError] = React.useState<string | null>(null);
 
@@ -80,7 +84,7 @@ export function AiStatusPanel() {
     setLoading(true);
     setError(null);
     try {
-      setStatus(await api<AiStatusPayload>("/api/ai/status"));
+      setStatus(await api<AiStatusWithUsage>("/api/ai/status"));
     } catch (e) {
       setError(e instanceof Error ? e.message : "خطای نامشخص در دریافت وضعیت");
     } finally {
@@ -214,6 +218,29 @@ export function AiStatusPanel() {
                 </div>
               </div>
             ) : null}
+
+            <div>
+              <p className="flex items-center gap-2 text-sm font-medium">
+                <Activity className="size-4 text-primary" aria-hidden />
+                مصرف و سقف ماهانهٔ شما
+                <span className="text-xs font-normal text-muted-foreground">
+                  — شمارش واقعی دفتر مصرف؛ سقف صفر یعنی بدون سقف.
+                </span>
+              </p>
+              {status.myUsage ? (
+                <div className="mt-2 grid grid-cols-2 gap-2 sm:grid-cols-3">
+                  <Stat label="درخواست‌های این ماه" value={String(status.myUsage.used)} />
+                  <Stat
+                    label="سقف ماهانه"
+                    value={status.myUsage.uncapped ? "بدون سقف" : String(status.myUsage.cap)}
+                    hint={status.myUsage.uncapped ? undefined : "رسیدن به سقف یعنی پاسخ صادقانهٔ 429 تا ماه بعد"}
+                  />
+                  <Stat label="دورهٔ جاری (UTC)" value={status.myUsage.period} />
+                </div>
+              ) : (
+                <p className="mt-2 text-sm text-muted-foreground">مصرف هوش مصنوعی برای حساب فعلی ثبت نشده است.</p>
+              )}
+            </div>
 
             <div>
               <p className="flex items-center gap-2 text-sm font-medium">

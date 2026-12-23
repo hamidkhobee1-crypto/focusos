@@ -1,4 +1,9 @@
 // PATCH/DELETE /api/opportunities/[id] — update or delete an owned opportunity.
+//
+// Hardening wave 0.27.0: the write itself is user-scoped — updateMany/
+// deleteMany always carry BOTH id and userId, closing the check-then-act
+// window between the ownership read and the write. A lost race answers the
+// same honest 404 a foreign id always did.
 
 import { ApiError, jsonOk, withApi } from "@/lib/api/response";
 import { clientIp } from "@/lib/api/origin";
@@ -12,11 +17,6 @@ export const PATCH = withApi<{ id: string }>(
   if (!user) throw new ApiError(401, "UNAUTHORIZED", "برای این عملیات باید وارد شوید.");
   const { id } = params;
   const body = opportunityUpdateSchema.parse(await req.json());
-  const owned = await db.opportunity.findFirst({
-    where: { id, userId: user.id },
-    select: { id: true },
-  });
-  if (!owned) throw new ApiError(404, "OPPORTUNITY_NOT_FOUND", "فرصت یافت نشد.");
 
   if (body.relatedIdeaId) {
     const idea = await db.idea.findFirst({
@@ -26,8 +26,8 @@ export const PATCH = withApi<{ id: string }>(
     if (!idea) throw new ApiError(404, "IDEA_NOT_FOUND", "ایده یافت نشد.");
   }
 
-  const opportunity = await db.opportunity.update({
-    where: { id },
+  const patched = await db.opportunity.updateMany({
+    where: { id, userId: user.id },
     data: {
       ...(body.title !== undefined ? { title: body.title } : {}),
       ...(body.description !== undefined ? { description: body.description } : {}),
@@ -41,6 +41,12 @@ export const PATCH = withApi<{ id: string }>(
       ...(body.status !== undefined ? { status: body.status } : {}),
       ...(body.notes !== undefined ? { notes: body.notes } : {}),
     },
+  });
+  if (patched.count === 0) {
+    throw new ApiError(404, "OPPORTUNITY_NOT_FOUND", "فرصت یافت نشد.");
+  }
+  const opportunity = await db.opportunity.findFirstOrThrow({
+    where: { id, userId: user.id },
   });
   await writeAudit({
     userId: user.id,
@@ -57,12 +63,10 @@ export const DELETE = withApi<{ id: string }>(
   async ({ req, params, user }) => {
   if (!user) throw new ApiError(401, "UNAUTHORIZED", "برای این عملیات باید وارد شوید.");
   const { id } = params;
-  const owned = await db.opportunity.findFirst({
-    where: { id, userId: user.id },
-    select: { id: true },
-  });
-  if (!owned) throw new ApiError(404, "OPPORTUNITY_NOT_FOUND", "فرصت یافت نشد.");
-  await db.opportunity.delete({ where: { id } });
+  const deleted = await db.opportunity.deleteMany({ where: { id, userId: user.id } });
+  if (deleted.count === 0) {
+    throw new ApiError(404, "OPPORTUNITY_NOT_FOUND", "فرصت یافت نشد.");
+  }
   await writeAudit({
     userId: user.id,
     action: "opportunity.deleted",

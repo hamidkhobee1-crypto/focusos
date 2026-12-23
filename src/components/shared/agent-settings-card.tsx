@@ -36,16 +36,16 @@ import {
   agentModeLabel,
 } from "@/components/shared/agent-indicator";
 import { broadcastAgentSnapshot, type AgentSnapshot } from "@/lib/agent-state-store";
-import { parseAgentPrefs } from "@/lib/agent-prefs";
+import { parseAgentPrefs, type AgentMode } from "@/lib/agent-prefs";
 import { cn } from "@/lib/utils";
-
-type AgentMode = "OFF" | "ADVISOR" | "COPILOT" | "PILOT";
 
 const MODE_OPTIONS: { value: AgentMode; label: string; hint: string }[] = [
   { value: "OFF", label: "خاموش", hint: "هیچ کاری نمی‌کند" },
+  { value: "OBSERVER", label: "مشاهده‌گر", hint: "فقط می‌بیند" },
   { value: "ADVISOR", label: "مشاور", hint: "فقط پیشنهاد" },
   { value: "COPILOT", label: "همکار", hint: "اقدام با تأیید تو" },
-  { value: "PILOT", label: "خلبان", hint: "اقدام خودکار ثبت‌شده" },
+  { value: "OPERATOR", label: "اپراتور", hint: "اقدام خودکار ثبت‌شده" },
+  { value: "SUPERVISOR", label: "سرپرست", hint: "اقدام + گزارش روزانه" },
 ];
 
 export function AgentSettingsCard() {
@@ -187,7 +187,7 @@ export function AgentSettingsCard() {
 
         <div className="space-y-2">
           <Label>سطح اختیار</Label>
-          <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+          <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
             {MODE_OPTIONS.map((m) => (
               <button
                 key={m.value}

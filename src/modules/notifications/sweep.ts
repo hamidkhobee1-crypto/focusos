@@ -138,16 +138,37 @@ export async function readReminderSweepCursor(): Promise<string | null> {
   return row?.value || null;
 }
 
-export async function writeReminderSweepCursor(value: string | null): Promise<void> {
+/**
+ * Hardening wave 0.27.0 — the SAME compare-and-set contract as the agent
+ * sweep's cursor (see writeAgentSweepCursorCas): the advance only lands when
+ * the stored cursor is STILL the value this sweep started from; a concurrent
+ * sweep winning the race makes this write a no-op so the rotation can never
+ * be dragged backward by a slower straggler.
+ */
+export async function writeReminderSweepCursorCas(
+  value: string | null,
+  expected: string | null
+): Promise<boolean> {
   if (!value) {
-    await db.serverConfig.deleteMany({ where: { key: REMINDER_SWEEP_CURSOR_KEY } });
-    return;
+    if (expected === null) return true;
+    const deleted = await db.serverConfig.deleteMany({
+      where: { key: REMINDER_SWEEP_CURSOR_KEY, value: expected },
+    });
+    return deleted.count > 0;
   }
-  await db.serverConfig.upsert({
-    where: { key: REMINDER_SWEEP_CURSOR_KEY },
-    create: { key: REMINDER_SWEEP_CURSOR_KEY, value },
-    update: { value },
+  if (expected === null) {
+    try {
+      await db.serverConfig.create({ data: { key: REMINDER_SWEEP_CURSOR_KEY, value } });
+      return true;
+    } catch {
+      return false; // another sweep created it first — we lost the race
+    }
+  }
+  const updated = await db.serverConfig.updateMany({
+    where: { key: REMINDER_SWEEP_CURSOR_KEY, value: expected },
+    data: { value },
   });
+  return updated.count > 0;
 }
 
 export async function runReminderSweep(
@@ -161,7 +182,7 @@ export async function runReminderSweep(
     countCandidates?: () => Promise<number>;
     loadProfiles?: (userIds: string[]) => Promise<Map<string, ReminderSweepProfile>>;
     readCursor?: () => Promise<string | null>;
-    writeCursor?: (value: string | null) => Promise<void>;
+    writeCursor?: (value: string | null) => Promise<void | boolean>;
   } = {}
 ): Promise<ReminderSweepSummary> {
   const now = opts.now ?? new Date();
@@ -173,10 +194,12 @@ export async function runReminderSweep(
   const escalationSync: SyncFn =
     opts.escalationSync ?? ((userId, at) => syncStaleEscalationReminders(userId, at));
   const readCursor = opts.readCursor ?? readReminderSweepCursor;
-  const writeCursor = opts.writeCursor ?? writeReminderSweepCursor;
+  const cursorFrom = await readCursor();
+  // Production default: the CAS write bound to the cursor value THIS sweep
+  // read — the injected test writers keep their 1-arg signature.
+  const writeCursor = opts.writeCursor ?? ((value: string | null) => writeReminderSweepCursorCas(value, cursorFrom));
 
   const where = reminderCandidateWhere(now.getTime());
-  const cursorFrom = await readCursor();
   let wrapped = false;
   const listCandidates =
     opts.listCandidates ??
@@ -310,8 +333,16 @@ export async function runReminderSweep(
   // Rotation bookkeeping (same contract as the agent sweep): advance the
   // cursor only when this batch had to leave candidates behind; a full batch
   // resets the rotation so the next sweep starts from the top.
+  // Hardening wave 0.27.0: the advance is the CAS write — a lost race against
+  // a concurrent sweep is logged honestly and the rotation self-heals next
+  // heartbeat instead of moving backward.
   summary.cursorTo = summary.truncated && rows.length > 0 ? rows[rows.length - 1]!.userId : null;
-  await writeCursor(summary.cursorTo);
+  const advanced = await writeCursor(summary.cursorTo);
+  if (advanced === false) {
+    console.error(
+      "[reminder-sweep] cursor moved by a concurrent sweep — rotation advance skipped this run (self-heals next heartbeat)"
+    );
+  }
 
   // writeAudit is never-throwing by its own contract (best-effort) — a
   // broken audit row can never turn a finished sweep into a fake failure.

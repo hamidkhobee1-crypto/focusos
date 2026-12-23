@@ -47,6 +47,8 @@ const ROUTES = [
   { path: "/login", guest: true, label: "login" },
   { path: "/register", guest: true, label: "register" },
   "/dashboard",
+  // Wave 0.27.0-B — the objectives surface joins the funnel head.
+  "/objectives",
   "/ideas",
   "/ideas?tab=scoring",
   "/ideas?tab=experiments",

@@ -5,6 +5,7 @@ import { ApiError, jsonOk, withApi } from "@/lib/api/response";
 import { withHasMore, pageQuery, pagedParams, pagedResult } from "@/lib/api/pagination";
 import { clientIp } from "@/lib/api/origin";
 import { evidenceCreateSchema, evidenceType, idString } from "@/lib/validation/schemas";
+import { requireOwnedKeyResult } from "@/modules/objectives/service";
 import { writeAudit } from "@/lib/audit";
 import { db } from "@/lib/db";
 
@@ -63,11 +64,17 @@ export const POST = withApi(
     });
     if (!task) throw new ApiError(404, "TASK_NOT_FOUND", "وظیفه یافت نشد.");
   }
+  // Wave 0.27.0-B — evidence may anchor to a Key Result (the user's OWN);
+  // this is what lets a KR quote real evidence instead of a feeling.
+  if (body.keyResultId) {
+    await requireOwnedKeyResult(user.id, body.keyResultId);
+  }
   const evidence = await db.evidence.create({
     data: {
       userId: user.id,
       projectId: body.projectId ?? null,
       taskId: body.taskId ?? null,
+      keyResultId: body.keyResultId ?? null,
       type: body.type,
       title: body.title,
       url: body.url ?? null,

@@ -1,4 +1,10 @@
 // PATCH/DELETE /api/finance/[id] — update or delete an owned transaction.
+//
+// Hardening wave 0.27.0: the write itself is now user-scoped —
+// updateMany/deleteMany always carry BOTH id and userId, so even a check-
+// then-act window (ownership verified on one read, row deleted or re-owned
+// by a concurrent request before the write) can never touch another user's
+// row. A lost race answers the same honest 404 as a foreign id always did.
 
 import { ApiError, jsonOk, withApi } from "@/lib/api/response";
 import { clientIp } from "@/lib/api/origin";
@@ -6,21 +12,11 @@ import { financeTxUpdateSchema } from "@/lib/validation/schemas";
 import { writeAudit } from "@/lib/audit";
 import { db } from "@/lib/db";
 
-async function requireOwned(userId: string, id: string) {
-  const tx = await db.financialTransaction.findFirst({
-    where: { id, userId },
-    select: { id: true },
-  });
-  if (!tx) throw new ApiError(404, "TRANSACTION_NOT_FOUND", "تراکنش یافت نشد.");
-  return tx;
-}
-
 export const PATCH = withApi<{ id: string }>(
   { auth: true, rateLimit: { max: 60, windowMs: 60_000, key: "finance" } },
   async ({ req, params, user }) => {
   if (!user) throw new ApiError(401, "UNAUTHORIZED", "برای این عملیات باید وارد سیستم شوید.");
   const { id } = params;
-  await requireOwned(user.id, id);
   const body = financeTxUpdateSchema.parse(await req.json());
 
   if (body.projectId) {
@@ -38,8 +34,8 @@ export const PATCH = withApi<{ id: string }>(
     if (!evidence) throw new ApiError(404, "EVIDENCE_NOT_FOUND", "شواهد یافت نشد.");
   }
 
-  const transaction = await db.financialTransaction.update({
-    where: { id },
+  const patched = await db.financialTransaction.updateMany({
+    where: { id, userId: user.id },
     data: {
       ...(body.projectId !== undefined ? { projectId: body.projectId ?? null } : {}),
       ...(body.evidenceId !== undefined ? { evidenceId: body.evidenceId ?? null } : {}),
@@ -51,6 +47,12 @@ export const PATCH = withApi<{ id: string }>(
       ...(body.description !== undefined ? { description: body.description } : {}),
       ...(body.occurredAt !== undefined ? { occurredAt: new Date(body.occurredAt) } : {}),
     },
+  });
+  if (patched.count === 0) {
+    throw new ApiError(404, "TRANSACTION_NOT_FOUND", "تراکنش یافت نشد.");
+  }
+  const transaction = await db.financialTransaction.findFirstOrThrow({
+    where: { id, userId: user.id },
   });
   await writeAudit({
     userId: user.id,
@@ -67,8 +69,10 @@ export const DELETE = withApi<{ id: string }>(
   async ({ req, params, user }) => {
   if (!user) throw new ApiError(401, "UNAUTHORIZED", "برای این عملیات باید وارد سیستم شوید.");
   const { id } = params;
-  await requireOwned(user.id, id);
-  await db.financialTransaction.delete({ where: { id } });
+  const deleted = await db.financialTransaction.deleteMany({ where: { id, userId: user.id } });
+  if (deleted.count === 0) {
+    throw new ApiError(404, "TRANSACTION_NOT_FOUND", "تراکنش یافت نشد.");
+  }
   await writeAudit({
     userId: user.id,
     action: "finance.deleted",

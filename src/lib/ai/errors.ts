@@ -29,6 +29,16 @@ export function aiUnavailableError(failure: JsonRunFailure): ApiError {
         "AI_QUOTA_EXHAUSTED",
         "سهمیهٔ روزانهٔ ارائه‌دهندهٔ مدل در پلن رایگان تمام شده است — این خطا ربطی به داده‌های شما ندارد. سهمیه هر روز بازنشانی می‌شود؛ کمی بعد یا فردا دوباره تلاش کنید، یا فیلدها را دستی پر کنید. برای رفع این محدودیت، ارائه‌دهندهٔ دوم در پیکربندی سیستم قابل فعال‌شدن است."
       );
+    case "user_quota":
+      // Wave 0.27.0-C — the USER's own monthly ceiling (aiMonthlyRequestCap)
+      // refused the call BEFORE any model invocation: zero tokens spent. The
+      // honest why travels in the failure detail; the manual alternative
+      // stays available in every AI surface.
+      return new ApiError(
+        429,
+        "AI_MONTHLY_QUOTA_EXCEEDED",
+        "سقف ماهانهٔ درخواست‌های هوش مصنوعی این حساب تکمیل شده است — با آغاز ماه بعد دوباره باز می‌شود؛ تا آن‌هنگام می‌توانید فرم‌ها و تحلیل‌ها را دستی انجام دهید."
+      );
     case "not_json":
     case "bad_json":
       return new ApiError(

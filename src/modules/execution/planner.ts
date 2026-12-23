@@ -5,10 +5,10 @@
  * and moving an unfinished item to tomorrow with a mandatory reason.
  */
 
+import { Prisma } from "@prisma/client";
 import { db } from "@/lib/db";
 import { ApiError } from "@/lib/api/api-error";
 import { dayStringInTz, startOfDayInTz, addDays } from "@/lib/time";
-import { Prisma } from "@prisma/client";
 import {
   suggestDailyTasks,
   type Suggestion,
@@ -128,6 +128,16 @@ async function ensurePlan(userId: string, tz: string, capacity: number, day: str
   }
 }
 
+/**
+ * The one P2002 classifier (reconciliation wave 0.27.1-E): the (planId,
+ * taskId) unique index is the idempotency authority — a duplicate write is
+ * «already planned», never a 500. Only Prisma's known unique-violation code
+ * answers true; every other error propagates honestly.
+ */
+function isPrismaUniqueViolation(error: unknown): boolean {
+  return error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2002";
+}
+
 async function openTaskSuggestions(userId: string, tz: string, capacity: number) {
   const today = dayStringInTz(new Date(), tz);
   const tasks = await db.task.findMany({
@@ -192,19 +202,28 @@ export async function generatePlan(
     }
     let order = 10;
     for (const s of result.suggestions) {
-      await tx.dailyPlanItem.create({
-        data: {
-          planId: plan.id,
-          taskId: s.taskId,
-          title: s.title,
-          plannedMinutes: s.plannedMinutes,
-          order: order++,
-          suggestionScore: s.score,
-          // Decision #64 — the engine's honest reasons travel WITH the item.
-          reasonsJson: JSON.stringify(s.reasons ?? []),
-          source: "SYSTEM",
-        },
-      });
+      try {
+        await tx.dailyPlanItem.create({
+          data: {
+            planId: plan.id,
+            taskId: s.taskId,
+            title: s.title,
+            plannedMinutes: s.plannedMinutes,
+            order: order++,
+            suggestionScore: s.score,
+            // Decision #64 — the engine's honest reasons travel WITH the item.
+            reasonsJson: JSON.stringify(s.reasons ?? []),
+            source: "SYSTEM",
+          },
+        });
+      } catch (error) {
+        // Reconciliation wave 0.27.1-E: with replacePending=false the plan may
+        // already hold a row for the same task (a manual add or a moved item) —
+        // the (planId, taskId) unique index turns that duplicate into P2002.
+        // The honest answer is «already planned», not a 500: absorb the guard's
+        // signal and keep filling the rest of the day.
+        if (!isPrismaUniqueViolation(error)) throw error;
+      }
     }
   });
   await writeAudit({
@@ -232,17 +251,37 @@ export async function addManualItem(
   if (plan.isRestDay) {
     throw new ApiError(409, "REST_DAY", "روز استراحت است؛ ابتدا حالت استراحت را خاموش کنید.");
   }
-  const count = await db.dailyPlanItem.count({ where: { planId: plan.id } });
-  const item = await db.dailyPlanItem.create({
-    data: {
-      planId: plan.id,
-      title: input.title,
-      plannedMinutes: input.plannedMinutes,
-      taskId: input.taskId ?? null,
-      order: count + 1,
-      source: "USER",
-    },
-  });
+  // Hardening wave 0.27.0: the order is computed from max(order) INSIDE the
+  // same transaction that inserts, shrinking the read→write window the old
+  // count()+1 left open — two concurrent adds on the same plan no longer
+  // deterministically collide on the same order value.
+  // Reconciliation wave 0.27.1-E: with the (planId, taskId) unique index a
+  // manual add of an ALREADY-planned task is an honest 409 ALREADY_PLANNED —
+  // the old behavior silently stacked a second copy of the same work.
+  let item;
+  try {
+    item = await db.$transaction(async (tx) => {
+      const agg = await tx.dailyPlanItem.aggregate({
+        where: { planId: plan.id },
+        _max: { order: true },
+      });
+      return tx.dailyPlanItem.create({
+        data: {
+          planId: plan.id,
+          title: input.title,
+          plannedMinutes: input.plannedMinutes,
+          taskId: input.taskId ?? null,
+          order: (agg._max.order ?? 0) + 1,
+          source: "USER",
+        },
+      });
+    });
+  } catch (error) {
+    if (input.taskId && isPrismaUniqueViolation(error)) {
+      throw new ApiError(409, "ALREADY_PLANNED", "این وظیفه از قبل در برنامهٔ همین روز است.");
+    }
+    throw error;
+  }
   return enrichItem(item);
 }
 
@@ -279,7 +318,37 @@ export async function moveItemToTomorrow(userId: string, itemId: string, reason:
   const nextDay = addDays(item.plan.date, 1);
   const nextPlan = await ensurePlan(userId, tz, capacity, nextDay);
   const src = item;
+  // Reconciliation wave 0.27.1-E: repeated moves used to stack DUPLICATE rows
+  // in the target day; with the (planId, taskId) unique index that duplicate
+  // is now a constraint violation instead of silent double-work. The honest
+  // behavior: when the target plan already holds the PENDING row for the same
+  // task, UPDATE it with the newest reason instead of stacking a copy (the
+  // move deduplicates; nothing is lost, the newest reason wins). A manual
+  // (taskId-less) item has no task anchor, so its dedupe matches on source
+  // lineage — (source, title, plannedMinutes) within the target plan.
+  const targetDuplicate = await db.dailyPlanItem.findFirst({
+    where: {
+      planId: nextPlan.id,
+      done: false,
+      ...(src.taskId
+        ? { taskId: src.taskId }
+        : { taskId: null, source: src.source, title: src.title, plannedMinutes: src.plannedMinutes }),
+    },
+  });
   const created = await db.$transaction(async (tx) => {
+    if (targetDuplicate) {
+      // Dedupe path: the target already holds the pending row — update its
+      // reason and mark the SOURCE row moved. Zero new rows, honest outcome.
+      const updatedTarget = await tx.dailyPlanItem.update({
+        where: { id: targetDuplicate.id },
+        data: { movedReason: reason.trim() },
+      });
+      await tx.dailyPlanItem.update({
+        where: { id: itemId },
+        data: { movedReason: reason.trim() },
+      });
+      return { moved: updatedTarget, deduplicated: true };
+    }
     const movedItem = await tx.dailyPlanItem.create({
       data: {
         planId: nextPlan.id,
@@ -295,7 +364,7 @@ export async function moveItemToTomorrow(userId: string, itemId: string, reason:
       where: { id: itemId },
       data: { movedReason: reason.trim() },
     });
-    return movedItem;
+    return { moved: movedItem, deduplicated: false };
   });
   // Audit AFTER the transaction commits.
   await writeAudit({
@@ -303,21 +372,30 @@ export async function moveItemToTomorrow(userId: string, itemId: string, reason:
     action: "planner.item_moved",
     entity: "DailyPlanItem",
     entityId: itemId,
-    meta: { to: nextDay, reason: reason.trim() },
+    meta: { to: nextDay, reason: reason.trim(), deduplicated: created.deduplicated },
   });
-  return enrichItem(created);
+  return enrichItem(created.moved);
 }
 
 export async function setRestDay(userId: string, isRestDay: boolean, date?: string) {
   const { tz, capacity } = await getUserTz(userId);
   const target = date ?? dayStringInTz(new Date(), tz);
   const plan = await ensurePlan(userId, tz, capacity, target);
+  // Hardening wave 0.27.0: turning a day INTO a rest day deletes its pending
+  // items and flips the flag in ONE transaction. The first cut ran two
+  // separate statements — a crash between them left the items deleted while
+  // isRestDay stayed false: an item-less, non-rest day that no UI path
+  // explains. Atomic either way; the read-back stays outside the write tx.
   if (isRestDay) {
-    await db.dailyPlanItem.deleteMany({ where: { planId: plan.id, done: false } });
+    await db.$transaction(async (tx) => {
+      await tx.dailyPlanItem.deleteMany({ where: { planId: plan.id, done: false } });
+      await tx.dailyPlan.update({ where: { id: plan.id }, data: { isRestDay: true } });
+    });
+  } else {
+    await db.dailyPlan.update({ where: { id: plan.id }, data: { isRestDay: false } });
   }
-  const updated = await db.dailyPlan.update({
+  const updated = await db.dailyPlan.findUniqueOrThrow({
     where: { id: plan.id },
-    data: { isRestDay },
     include: { items: { orderBy: { order: "asc" } } },
   });
   return enrichPlan(updated);

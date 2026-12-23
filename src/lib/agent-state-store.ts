@@ -13,7 +13,9 @@
  */
 
 export interface AgentSnapshot {
-  mode: "OFF" | "ADVISOR" | "COPILOT" | "PILOT";
+  // The canonical five-tier ladder; the server maps any stored legacy value
+  // (PILOT) through the alias at read time — the client never sees "PILOT".
+  mode: "OFF" | "OBSERVER" | "ADVISOR" | "COPILOT" | "OPERATOR" | "SUPERVISOR";
   killed: boolean;
   killReason: string;
   killPreviousMode: string;

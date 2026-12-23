@@ -809,8 +809,22 @@ export default function DashboardPage() {
           </CardHeader>
           <CardContent className="space-y-3">
             <div className="grid grid-cols-2 gap-3">
-              <StatCard label="امروز" value={formatMinutes(report.time.focusMinutesToday)} />
-              <StatCard label="این هفته" value={formatMinutes(report.time.focusMinutesWeek)} />
+              <StatCard
+                label="امروز"
+                value={formatMinutes(report.time.focusMinutesToday)}
+                definition={{
+                  formula: "مجموع دقیقه‌های ثبت‌شده در جلسات تمرکز از آغاز روزِ منطقهٔ زمانی شما — فقط زمان واقعی، نه تخمینی.",
+                  source: "TimeEntry (ثبت خودکار حالت تمرکز)",
+                }}
+              />
+              <StatCard
+                label="این هفته"
+                value={formatMinutes(report.time.focusMinutesWeek)}
+                definition={{
+                  formula: "مجموع دقیقه‌های ثبت‌شده از شنبه (آغاز هفتهٔ کاری شما) تا همین لحظه.",
+                  source: "TimeEntry — هفتهٔ شنبه‌آغاز در منطقهٔ زمانی شما",
+                }}
+              />
             </div>
             {/* Decision #40 — 14-day real focus trend, honest zeros. */}
             {trends ? <FocusTrendChart data={trends.focusDaily} /> : null}
@@ -867,11 +881,23 @@ export default function DashboardPage() {
           </CardHeader>
           <CardContent className="space-y-3">
             <div className="grid grid-cols-2 gap-3">
-              <StatCard label="توقف‌های باز" value={formatFa(report.recovery.openPauses)} icon={PauseCircle} />
+              <StatCard
+                label="توقف‌های باز"
+                value={formatFa(report.recovery.openPauses)}
+                icon={PauseCircle}
+                definition={{
+                  formula: "تعداد توقف‌های بدون تاریخ حل در دفتر توقف‌ها — هر توقف با دلیلِ ثبت‌شده زنده می‌ماند تا خودتان تصمیمش را بگیرید.",
+                  source: "PauseRecord (resolvedAt خالی)",
+                }}
+              />
               <StatCard
                 label="وقفه‌های این هفته"
                 value={formatFa(report.recovery.weekInterruptions)}
                 tone={report.recovery.openPauses > 0 ? "accent" : undefined}
+                definition={{
+                  formula: "تعداد توقف‌ها و قطع‌های ثبت‌شده از شنبه تا امروز در منطقهٔ زمانی شما.",
+                  source: "PauseRecord (هفتهٔ شنبه‌آغاز)",
+                }}
               />
             </div>
             {report.recovery.interruptionRate !== null ? (
@@ -912,12 +938,20 @@ export default function DashboardPage() {
                 value={`${formatFa(report.performance.weeklyConsistency.activeDays)} از ${formatFa(report.performance.weeklyConsistency.daysElapsed)}`}
                 icon={BarChart3}
                 hint="روزهای با تمرکز ثبت‌شدهٔ واقعی"
+                definition={{
+                  formula: "از روزهای سپری‌شدهٔ هفته، روزهایی که حداقل یک ثبت تمرکز واقعی دارند — مخرج یعنی روزهای گذشتهٔ هفته، نه کل ۷ روز.",
+                  source: "TimeEntry + منطقهٔ زمانی تنظیمات",
+                }}
               />
               <StatCard
                 label="وظایف تکمیل‌شده"
                 value={formatFa(report.performance.crossPeriod.tasksDone.thisWeek)}
                 icon={ListChecks}
                 tone={report.performance.crossPeriod.tasksDone.delta > 0 ? "accent" : undefined}
+                definition={{
+                  formula: "وظایف با وضعیت «انجام‌شده» که زمان بستن‌شان داخل هفتهٔ جاری است؛ اختلاف با هفتهٔ قبل مطلق است، نه درصدی.",
+                  source: "Task (status DONE، completedAt)",
+                }}
               />
             </div>
             {report.performance.planCompletionRate !== null ? (
@@ -966,8 +1000,24 @@ export default function DashboardPage() {
           </CardHeader>
           <CardContent className="space-y-3">
             <div className="grid grid-cols-2 gap-3">
-              <StatCard label="در صندوق" value={formatFa(report.ideas.backlog)} icon={Lightbulb} />
-              <StatCard label="تحلیل‌شده" value={formatFa(report.ideas.scored)} tone="accent" />
+              <StatCard
+                label="در صندوق"
+                value={formatFa(report.ideas.backlog)}
+                icon={Lightbulb}
+                definition={{
+                  formula: "ایده‌های ثبت‌شده‌ای که هنوز وضعیت نهایی نگرفته‌اند — صندوق ایده‌ها جای بدون قضاوت است.",
+                  source: "Idea (وضعیت باز)",
+                }}
+              />
+              <StatCard
+                label="تحلیل‌شده"
+                value={formatFa(report.ideas.scored)}
+                tone="accent"
+                definition={{
+                  formula: "ایده‌هایی که امتیاز هشت‌معیاره ثبت کرده‌اند (آستانهٔ تبدیل به پروژه: ۷۰).",
+                  source: "IdeaScore — وزن‌ها ثابت و در صفحهٔ امتیازدهی نمایش داده می‌شود",
+                }}
+              />
             </div>
             <Button asChild variant="outline" className="h-11 w-full">
               <Link href="/ideas">مشاهده ایده‌ها</Link>

@@ -8,6 +8,7 @@
 
 import { jsonOk, withApi } from "@/lib/api/response";
 import { aggregateAiStatus } from "@/lib/ai/health";
+import { getUserQuotaState } from "@/lib/ai/quota";
 import { resolveHttpProvider } from "@/lib/ai/provider";
 import { workersAiAvailable } from "@/lib/ai/run";
 import { db } from "@/lib/db";
@@ -25,7 +26,7 @@ async function rateLimitTableHealth(): Promise<"ok" | "error"> {
   }
 }
 
-export const GET = withApi({ auth: true }, async () => {
+export const GET = withApi({ auth: true }, async ({ user }) => {
   const [workersAi, rateLimitTable] = await Promise.all([
     workersAiAvailable(),
     rateLimitTableHealth(),
@@ -37,5 +38,9 @@ export const GET = withApi({ auth: true }, async () => {
     openaiCompatibleModel: provider?.model ?? null,
     rateLimitTable,
   });
-  return jsonOk(status);
+  // Wave 0.27.0-C — the caller's OWN usage + cap travels with the status so
+  // the cost contract is observable by the person it applies to (the pure
+  // aggregate shape stays untouched for its pinned tests).
+  const myUsage = user ? await getUserQuotaState(user.id) : null;
+  return jsonOk({ ...status, myUsage });
 });

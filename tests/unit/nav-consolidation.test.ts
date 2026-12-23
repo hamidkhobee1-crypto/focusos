@@ -9,8 +9,9 @@ import { describe, expect, it } from "vitest";
  * impossible (same self-guard pattern as sidebar-neutral.test.ts):
  *
  *  1. The sidebar funnel: exactly 4 groups — خانه → ایده تا اجرا →
- *     درآمد و ریسک → پایش و حساب — holding exactly 11 items (was 21/6,
- *     then 13 after wave #86).
+ *     درآمد و ریسک → پایش و حساب — holding exactly 12 items (21/6 at wave
+ *     #86's start, 11 after the consolidation, 12 since the objectives
+ *     surface joined the funnel head in wave 0.27.0-B).
  *  2. No duplicate hrefs; every nav href lands on a REAL rendered surface,
  *     never on a redirect stub.
  *  3. The merged surfaces define their tabs explicitly and import their
@@ -51,7 +52,9 @@ const EXPECTED_GROUPS = [
   {
     key: "execution",
     label: "ایده تا اجرا",
-    items: ["/ideas", "/projects", "/tasks", "/adaptive"],
+    // Wave 0.27.0-B — /objectives joins at the head of the funnel: the
+    // objective is what the idea-to-execution work is ultimately FOR.
+    items: ["/objectives", "/ideas", "/projects", "/tasks", "/adaptive"],
   },
   {
     key: "revenue-risk",
@@ -118,7 +121,7 @@ describe("wave #86 — the consolidated navigation funnel", () => {
     return [...block.matchAll(/href: "([^"]+)"/g)].map((m) => m[1]);
   })();
 
-  it("the sidebar is exactly 4 groups / 11 items in the funnel order", () => {
+  it("the sidebar is exactly 4 groups / 12 items in the funnel order", () => {
     for (const group of EXPECTED_GROUPS) {
       expect(NAV).toContain(`key: "${group.key}"`);
       expect(NAV).toContain(`label: "${group.label}"`);
@@ -126,7 +129,7 @@ describe("wave #86 — the consolidated navigation funnel", () => {
         expect(NAV).toContain(`href: "${href}"`);
       }
     }
-    expect(NAV_GROUP_HREFS.length).toBe(11);
+    expect(NAV_GROUP_HREFS.length).toBe(12);
     // No duplicate entry anywhere — duplication was the confusion the owner
     // reported.
     expect(new Set(NAV_GROUP_HREFS).size).toBe(NAV_GROUP_HREFS.length);

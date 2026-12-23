@@ -373,9 +373,30 @@ export default function ReportsPage() {
             <Progress value={report.execution.progressPercent} aria-label="درصد پیشرفت اجرا" />
             <p className="text-sm text-muted-foreground">پیشرفت: {formatFa(report.execution.progressPercent)}٪</p>
             <div className="grid grid-cols-3 gap-2">
-              <StatCard label="انجام‌شده" value={formatFa(report.execution.doneTasks)} />
-              <StatCard label="باز" value={formatFa(report.execution.openTasks)} />
-              <StatCard label="این هفته" value={formatFa(report.execution.doneThisWeek)} />
+              <StatCard
+                label="انجام‌شده"
+                value={formatFa(report.execution.doneTasks)}
+                definition={{
+                  formula: "وظایف با وضعیت «انجام‌شده» از کل وظایفِ لغو‌نشدهٔ پروژهٔ اصلی — درصد پیشرفت همین نسبت است، گرد‌شده.",
+                  source: "Task (پروژهٔ اصلی، بدون CANCELLED)",
+                }}
+              />
+              <StatCard
+                label="باز"
+                value={formatFa(report.execution.openTasks)}
+                definition={{
+                  formula: "وظایف در وضعیت‌های TODO، در‌حال‌انجام، BLOCKED یا REVIEW — هر چیز که هنوز بسته نشده.",
+                  source: "Task (وضعیت‌های باز)",
+                }}
+              />
+              <StatCard
+                label="این هفته"
+                value={formatFa(report.execution.doneThisWeek)}
+                definition={{
+                  formula: "وظایف بسته‌شدهٔ این هفته (از شنبه) در پروژهٔ اصلی — مبنای مقایسه با هفتهٔ قبل.",
+                  source: "Task (completedAt در هفتهٔ جاری)",
+                }}
+              />
             </div>
           </CardContent>
         </Card>
@@ -391,8 +412,22 @@ export default function ReportsPage() {
           </CardHeader>
           <CardContent className="space-y-4">
             <div className="grid grid-cols-2 gap-2">
-              <StatCard label="تمرکز امروز" value={formatMinutes(report.time.focusMinutesToday)} />
-              <StatCard label="تمرکز هفته" value={formatMinutes(report.time.focusMinutesWeek)} />
+              <StatCard
+                label="تمرکز امروز"
+                value={formatMinutes(report.time.focusMinutesToday)}
+                definition={{
+                  formula: "مجموع دقیقه‌های ثبت‌شدهٔ واقعی از آغاز روزِ منطقهٔ زمانی شما — فقط جلسات تمرکز، نه حدس.",
+                  source: "TimeEntry",
+                }}
+              />
+              <StatCard
+                label="تمرکز هفته"
+                value={formatMinutes(report.time.focusMinutesWeek)}
+                definition={{
+                  formula: "مجموع دقیقه‌های واقعی از شنبه تا امروز — مبنای مقایسه با زمان تخمینی پروژهٔ اصلی.",
+                  source: "TimeEntry (هفتهٔ شنبه‌آغاز)",
+                }}
+              />
             </div>
             <div className="space-y-2">
               <div className="space-y-1">
@@ -425,13 +460,40 @@ export default function ReportsPage() {
           <CardContent>
             {report.finance.hasTransactions ? (
               <div className="grid grid-cols-2 gap-2">
-                <StatCard label="دریافت‌شده" value={money(report.finance.receivedRevenue)} />
-                <StatCard label="در انتظار دریافت" value={money(report.finance.pendingReceivables)} tone="muted" />
-                <StatCard label="هزینه واقعی" value={money(report.finance.actualExpenses)} tone="destructive" />
+                <StatCard
+                  label="دریافت‌شده"
+                  value={money(report.finance.receivedRevenue)}
+                  definition={{
+                    formula: "جمع درآمدهای واقعیِ COMPLETED — پولی که واقعاً به دست شما رسیده؛ تخمینی/بالقوه هرگز اینجا نمی‌آیند.",
+                    source: "FinancialTransaction (INCOME + ACTUAL + COMPLETED)",
+                  }}
+                />
+                <StatCard
+                  label="در انتظار دریافت"
+                  value={money(report.finance.pendingReceivables)}
+                  tone="muted"
+                  definition={{
+                    formula: "درآمدهای واقعی هنوز PENDING — وعده‌های داده‌شده، نه پول.",
+                    source: "FinancialTransaction (INCOME + ACTUAL + PENDING)",
+                  }}
+                />
+                <StatCard
+                  label="هزینه واقعی"
+                  value={money(report.finance.actualExpenses)}
+                  tone="destructive"
+                  definition={{
+                    formula: "جمع هزینه‌های واقعی COMPLETED — فقط هزینه‌هایی که انجام شده‌اند.",
+                    source: "FinancialTransaction (EXPENSE + ACTUAL + COMPLETED)",
+                  }}
+                />
                 <StatCard
                   label="سود خالص"
                   value={money(report.finance.netProfit)}
                   tone={report.finance.netProfit >= 0 ? "primary" : "destructive"}
+                  definition={{
+                    formula: "دریافت‌شده منهای هزینهٔ واقعی — هرگز تخمینی و بالقوه در آن دخالت نمی‌کنند (جدا‌سازی شش‌سویهٔ اکید).",
+                    source: "فرمول حساب‌شده در src/modules/finance/calc.ts",
+                  }}
                 />
               </div>
             ) : (

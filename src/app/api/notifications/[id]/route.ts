@@ -1,7 +1,9 @@
 // PATCH/DELETE /api/notifications/[id] — read-state and removal for ONE of
-// the user's own notifications. Owner-scoped: the where clause always carries
-// BOTH id and userId, so a foreign id is simply not found (404), never
-// modified.
+// the user's own notifications. Owner-scoped: the WRITE itself always carries
+// BOTH id and userId (hardening wave 0.27.0 — updateMany/deleteMany instead
+// of a checked update), so a foreign id is simply not found (404), never
+// modified, and a concurrent ownership change between check and write can
+// never touch another user's row.
 
 import { z } from "zod";
 import { db } from "@/lib/db";
@@ -15,17 +17,14 @@ export const PATCH = withApi(
   async ({ params, user }) => {
     if (!user) throw new ApiError(401, "UNAUTHORIZED", "برای این عملیات باید وارد سیستم شوید.");
     const { id } = paramsSchema.parse(params);
-    const existing = await db.notification.findFirst({
+    const patched = await db.notification.updateMany({
       where: { id, userId: user.id },
-      select: { id: true },
-    });
-    if (!existing) {
-      throw new ApiError(404, "NOTIFICATION_NOT_FOUND", "نوتیفیکیشن یافت نشد.");
-    }
-    const updated = await db.notification.update({
-      where: { id },
       data: { readAt: new Date() },
     });
+    if (patched.count === 0) {
+      throw new ApiError(404, "NOTIFICATION_NOT_FOUND", "نوتیفیکیشن یافت نشد.");
+    }
+    const updated = await db.notification.findFirstOrThrow({ where: { id, userId: user.id } });
     return jsonOk({ notification: updated });
   }
 );
@@ -35,14 +34,10 @@ export const DELETE = withApi(
   async ({ params, user }) => {
     if (!user) throw new ApiError(401, "UNAUTHORIZED", "برای این عملیات باید وارد سیستم شوید.");
     const { id } = paramsSchema.parse(params);
-    const existing = await db.notification.findFirst({
-      where: { id, userId: user.id },
-      select: { id: true },
-    });
-    if (!existing) {
+    const deleted = await db.notification.deleteMany({ where: { id, userId: user.id } });
+    if (deleted.count === 0) {
       throw new ApiError(404, "NOTIFICATION_NOT_FOUND", "نوتیفیکیشن یافت نشد.");
     }
-    await db.notification.delete({ where: { id } });
     return jsonOk({ deleted: true });
   }
 );

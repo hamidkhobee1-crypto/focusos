@@ -60,6 +60,9 @@ model User {
   pauseRecords      PauseRecord[]
   strategyAttempts  StrategyAttempt[]
   adaptiveDecisions AdaptiveReviewDecision[]
+  objectives        Objective[]
+  keyResults        KeyResult[]
+  agentActions      AgentAction[]
 }
 
 model UserSettings {
@@ -75,7 +78,11 @@ model UserSettings {
   // rows that predate the conversion and were somehow left unconverted.
   currency             String    @default("TOMAN")
   aiProvider           String? // e.g. "openai" | "anthropic" | null = disabled (V5)
-  aiMonthlyRequestCap  Int       @default(0) // 0 = AI disabled
+  // Wave 0.27.0-C — the cap is REAL now: AIUsage accounting (src/lib/ai/quota.ts)
+  // increments per UTC month and the gate refuses before any model call.
+  // 0 (default) = uncapped — the old "0 = AI disabled" comment was never
+  // implemented; a positive number = hard monthly request ceiling.
+  aiMonthlyRequestCap  Int       @default(0)
   // ── Personal Operating Profile (feeds idea analysis & recommendations) ──
   // Empty/0/UNKNOWN = honest "not provided yet", never fabricated.
   skills               String    @default("[]") // JSON string[]
@@ -100,7 +107,7 @@ model UserSettings {
   // honest default; the emergency kill switch (کلید قطع اضطراری) is a
   // persistent DB fuse: once blown, every agent entry point refuses until the
   // user explicitly re-arms. Any halt records a reason (three laws).
-  agentMode         String    @default("OFF") // OFF | ADVISOR | COPILOT | PILOT
+  agentMode         String    @default("OFF") // OFF | OBSERVER | ADVISOR | COPILOT | OPERATOR | SUPERVISOR (five-tier ladder, wave 0.26.2; legacy "PILOT" rows read canonically as OPERATOR via AGENT_LEGACY_MODE_ALIASES — never rewritten)
   agentPrefs        String    @default("{}") // JSON AgentPrefs (maxActionsPerDay, quiet hours) — parsed by src/lib/agent-prefs.ts
   agentKilledAt     DateTime? // emergency kill switch stamp; null = not killed
   agentKillReason   String    @default("") // recorded reason at kill time (default: user action)
@@ -364,6 +371,7 @@ model Task {
   milestoneId        String?
   phaseId            String?
   deliverableId      String?
+  keyResultId        String?
   title              String
   description        String    @default("")
   priority           String    @default("MEDIUM") // LOW | MEDIUM | HIGH | CRITICAL
@@ -382,6 +390,7 @@ model Task {
   project       Project           @relation(fields: [projectId], references: [id], onDelete: Cascade)
   milestone     ProjectMilestone? @relation(fields: [milestoneId], references: [id], onDelete: SetNull)
   phase         ProjectPhase?     @relation(fields: [phaseId], references: [id], onDelete: SetNull)
+  keyResult     KeyResult?        @relation(fields: [keyResultId], references: [id], onDelete: SetNull)
   deliverables  Deliverable[]
   checklist     TaskChecklist[]
   timeEntries   TimeEntry[]
@@ -395,6 +404,7 @@ model Task {
   @@index([userId, projectId, status])
   @@index([userId, dueDate])
   @@index([projectId, milestoneId])
+  @@index([keyResultId])
 }
 
 model TaskDependency {
@@ -501,6 +511,13 @@ model DailyPlanItem {
   plan DailyPlan @relation(fields: [planId], references: [id], onDelete: Cascade)
 
   @@index([planId, order])
+  // Reconciliation wave 0.27.1-E — idempotency authority: the same task can
+  // never hold two PENDING rows in one plan. A duplicate write fails with
+  // P2002 and the code treats it as «already planned» (generate absorbs and
+  // keeps filling the day, a manual add answers 409 ALREADY_PLANNED). Manual
+  // items (taskId NULL) are never constrained: SQLite unique indexes allow
+  // multiple NULLs, so user-authored rows keep their freedom.
+  @@unique([planId, taskId])
 }
 
 model Experiment {
@@ -526,20 +543,23 @@ model Experiment {
 }
 
 model Evidence {
-  id        String   @id @default(cuid())
-  userId    String
-  projectId String?
-  taskId    String?
-  type      String   @default("NOTE") // LINK | NOTE | REPORT | IMAGE | FILE | TEST_RESULT | RECEIPT
-  title     String
-  url       String?
-  content   String   @default("")
-  createdAt DateTime @default(now())
+  id          String   @id @default(cuid())
+  userId      String
+  projectId   String?
+  taskId      String?
+  keyResultId String?
+  type        String   @default("NOTE") // LINK | NOTE | REPORT | IMAGE | FILE | TEST_RESULT | RECEIPT
+  title       String
+  url         String?
+  content     String   @default("")
+  createdAt   DateTime @default(now())
 
-  user    User     @relation(fields: [userId], references: [id], onDelete: Cascade)
-  project Project? @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  user       User       @relation(fields: [userId], references: [id], onDelete: Cascade)
+  project    Project?   @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  keyResult  KeyResult? @relation(fields: [keyResultId], references: [id], onDelete: SetNull)
 
   @@index([userId, projectId])
+  @@index([keyResultId])
 }
 
 model Risk {
@@ -611,7 +631,7 @@ model Decision {
 model AIRequest {
   id        String   @id @default(cuid())
   userId    String
-  role      String // EXECUTOR | ANALYST | CRITIC
+  role      String // EXECUTOR | ANALYST (CRITIC is reserved — nothing writes it today)
   endpoint  String
   status    String // OK | ERROR | TIMEOUT
   // Model id that produced the result (audit §4) — null for legacy rows.
@@ -1043,4 +1063,91 @@ model AdaptiveReviewDecision {
 
   @@index([userId, taskId, createdAt])
   @@index([projectId])
+}
+
+// ── Objectives & Key Results (wave 0.27.0-B — the missing top half of the
+// Vision→Evidence chain) ──────────────────────────────────────────────────
+// The bottom half (Project → Milestone/Phase → Task → Evidence) existed since
+// v0.25; this adds the cross-project top half so daily execution can roll up
+// to what it is FOR. Vision stays where it honestly belongs for a single-user
+// product: the Personal Operating Profile's shortTermGoals/longTermGoals on
+// UserSettings — an Objective is the MEASURABLE bridge from those aspirations
+// to the work. Every value is user-entered real data; progress is DERIVED,
+// never fabricated (zero-span or no measurable KRs → honest null).
+
+model Objective {
+  id          String    @id @default(cuid())
+  userId      String
+  title       String
+  description String    @default("")
+  // QUARTER | YEAR | LONG — the planning horizon this objective serves.
+  horizon     String    @default("QUARTER")
+  // ACTIVE | ACHIEVED | DROPPED — manual, user-owned (no auto-derivation).
+  status      String    @default("ACTIVE")
+  dueDate     DateTime?
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+
+  user       User        @relation(fields: [userId], references: [id], onDelete: Cascade)
+  keyResults KeyResult[]
+
+  @@index([userId, status])
+}
+
+model KeyResult {
+  id           String    @id @default(cuid())
+  userId       String
+  objectiveId  String
+  title        String
+  // Free unit label (٪, تومان, ساعت, مشتری…) — the user's own measuring stick.
+  unit         String    @default("عدد")
+  // UP = more is better (درآمد), DOWN = less is better (خطا، هزینه).
+  direction    String    @default("UP")
+  startValue   Float     @default(0)
+  targetValue  Float     @default(0)
+  currentValue Float     @default(0)
+  // OPEN | HIT | MISSED | DROPPED — manual, user-owned.
+  status       String    @default("OPEN")
+  dueDate      DateTime?
+  createdAt    DateTime  @default(now())
+  updatedAt    DateTime  @updatedAt
+
+  user      User       @relation(fields: [userId], references: [id], onDelete: Cascade)
+  objective Objective  @relation(fields: [objectiveId], references: [id], onDelete: Cascade)
+  tasks     Task[]
+  evidence  Evidence[]
+
+  @@index([userId, objectiveId])
+  @@index([objectiveId])
+}
+
+// ── Reconciliation wave 0.27.1-E: the COPILOT real approval flow ──
+// Until this wave COPILOT's suggestions were client-side-only: the tier
+// card said «اقدام با تأیید کاربر» but no server object existed to confirm —
+// the console had nothing persistent to approve. AgentAction is that object:
+// the engine in COPILOT mode persists the day's suggestions as ONE PENDING
+// row (bounded, once-per-day by the unique dedupeKey — the same
+// "unique constraint is the authority" contract as plan generation), the
+// user approves or rejects through CAS endpoints, and approve executes the
+// payload into today's plan exactly once (a double-approve loses the CAS
+// race honestly). The type is allowlisted: PLAN_SUGGESTION is the only
+// value the engine writes; a new type joins only with its own tests.
+model AgentAction {
+  id          String    @id @default(cuid())
+  userId      String
+  type        String    @default("PLAN_SUGGESTION") // allowlist: PLAN_SUGGESTION
+  payloadJson String    @default("{}") // the exact proposed items (Suggestion[])
+  status      String    @default("PENDING") // PENDING | EXECUTED | REJECTED
+  detail      String    @default("")
+  // Once-per-day idempotency: `agent-copilot-<userId>-<YYYY-MM-DD>`. The
+  // unique index is the concurrency authority — a racing second tick loses
+  // with an honest P2002 skip, never a duplicate pending row.
+  dedupeKey   String    @unique
+  decidedAt   DateTime?
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, status, createdAt])
 }
