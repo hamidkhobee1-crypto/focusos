@@ -95,6 +95,24 @@ const STALE_PENDING_DAYS = 7;
 const MAX_CHRONIC_TASKS = 5;
 const ATTEMPTS_TAKE = 200;
 
+/**
+ * The planner's capacity haircut — PURE and unit-testable. The declared
+ * daily capacity is never rewritten; this scale only decides how much of it
+ * the ENGINE tries to fill. Conservative thresholds on purpose: the engine
+ * changes its behavior only when the miss ledger is large enough to be a
+ * pattern (not noise), and the reason string travels with every suggestion
+ * it affects, so the user always sees WHY today's plan is lighter.
+ *   missRate < 0.35 (or a thin ledger < 8 items) → 1.0 (classic behavior)
+ *   missRate ≥ 0.35 → 0.85
+ *   missRate ≥ 0.50 → 0.70
+ */
+export function capacityScaleFor(missRate: number, plannedItems: number): number {
+  if (plannedItems < 8) return 1;
+  if (missRate >= 0.5) return 0.7;
+  if (missRate >= 0.35) return 0.85;
+  return 1;
+}
+
 const rate = (part: number, whole: number): number =>
   whole <= 0 ? 0 : Math.round((part / whole) * 100) / 100;
 
