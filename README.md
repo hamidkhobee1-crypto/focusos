@@ -100,7 +100,7 @@ bun install && bunx prisma migrate dev && bun run dev
 ```bash
 bun run typecheck   # tsc --noEmit — صفر خطا
 bun run lint        # eslint — صفر خطا
-bun run test        # vitest — ۱۲۷۸ تست در ۱۲۰ فایل (واحد، یکپارچه و سناریوهای پذیرش tests/acceptance) — شمارش از خود اجراکنندهٔ واقعی تولید می‌شود، هرگز از حافظه
+bun run test        # vitest — ۱۳۳۸ تست در ۱۳۲ فایل (واحد، یکپارچه و سناریوهای پذیرش tests/acceptance) — شمارش از خود اجراکنندهٔ واقعی تولید می‌شود، هرگز از حافظه
 BASE_URL=http://127.0.0.1:3100 node scripts/e2e-api-flow.mjs   # جریان پذیرش کامل روی سرور production
 ```
 

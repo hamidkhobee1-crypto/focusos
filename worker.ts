@@ -1,12 +1,18 @@
 /**
- * FocusOS worker entry (wave #71, extended by wave #76) — the official
- * OpenNext custom-worker pattern (opennext.js.org/cloudflare/howtos/custom-worker):
- * re-use the generated fetch handler and ADD a scheduled handler for the
- * 2h heartbeat with TWO bounded phases:
+ * FocusOS worker entry (wave #71, extended by waves #76 and #101) — the
+ * official OpenNext custom-worker pattern
+ * (opennext.js.org/cloudflare/howtos/custom-worker): re-use the generated
+ * fetch handler and ADD a scheduled handler for the 2h heartbeat with THREE
+ * bounded phases:
  *   1. «ضربان زمان‌بندی‌شدهٔ ایجنت» — POST /api/agent/sweep (wave #71);
  *   2. «یادآور زمان‌بندی‌شده» — POST /api/notifications/sweep (wave #76):
  *      deadline reminders materialize on a schedule, so the wave-#74 real
- *      phone push delivers them even when no page is open.
+ *      phone push delivers them even when no page is open;
+ *   3. «پاک‌سازی نگهداری داده» — POST /api/retention/sweep (wave #101):
+ *      the operational tables (RateLimitWindow / AIRequest / Notification)
+ *      age out under their explicit documented policies — batched,
+ *      resumable, throttled to one real run per 22h inside the service;
+ *      AuditLog is deliberately untouched until an explicit policy exists.
  *
  * Why in-process: the scheduled handler builds synthetic POSTs and feeds
  * them through the SAME generated fetch handler — each phase runs inside
@@ -14,14 +20,14 @@
  * 5s DB deadline bounds each operation, so nothing hangs past its own
  * context). No service binding, no public self-call, no extra network hop.
  *
- * The gate: both sweep routes require the AGENT_SWEEP_SECRET header — one
- * secret, one gate, two phases. The deploy pipeline generates that secret
+ * The gate: all three sweep routes require the AGENT_SWEEP_SECRET header —
+ * one secret, one gate, three phases. The deploy pipeline generates that secret
  * ONCE on the Worker (see deploy.yml) — it is never committed and never
  * leaves the Worker: cron → same worker → same route.
  *
  * Honesty: each phase's outcome is logged verbatim (status code); a
  * refusal or a failure is logged as one and never faked as success, and
- * one phase failing never stops the other (independent try/catch).
+ * one phase failing never stops the others (independent try/catch).
  */
 // @ts-ignore — .open-next/worker.js is generated at build time by opennextjs-cloudflare
 import { default as handler } from "./.open-next/worker.js";
