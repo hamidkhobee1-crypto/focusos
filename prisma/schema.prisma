@@ -60,6 +60,10 @@ model User {
   pauseRecords      PauseRecord[]
   strategyAttempts  StrategyAttempt[]
   adaptiveDecisions AdaptiveReviewDecision[]
+  agentActions      AgentAction[]
+  visions           Vision[]
+  objectives        Objective[]
+  keyResults        KeyResult[]
 }
 
 model UserSettings {
@@ -75,7 +79,7 @@ model UserSettings {
   // rows that predate the conversion and were somehow left unconverted.
   currency             String    @default("TOMAN")
   aiProvider           String? // e.g. "openai" | "anthropic" | null = disabled (V5)
-  aiMonthlyRequestCap  Int       @default(0) // 0 = AI disabled
+  aiMonthlyRequestCap  Int       @default(0) // 0 = no monthly cap (AI stays gated by per-route limits); N>0 = hard monthly cap enforced via AIUsage (src/lib/ai/quota.ts)
   // ── Personal Operating Profile (feeds idea analysis & recommendations) ──
   // Empty/0/UNKNOWN = honest "not provided yet", never fabricated.
   skills               String    @default("[]") // JSON string[]
@@ -100,7 +104,7 @@ model UserSettings {
   // honest default; the emergency kill switch (کلید قطع اضطراری) is a
   // persistent DB fuse: once blown, every agent entry point refuses until the
   // user explicitly re-arms. Any halt records a reason (three laws).
-  agentMode         String    @default("OFF") // OFF | ADVISOR | COPILOT | PILOT
+  agentMode         String    @default("OFF") // OFF | OBSERVER | ADVISOR | COPILOT | OPERATOR | SUPERVISOR (legacy PILOT rows were migrated to OPERATOR; parseAgentMode still maps PILOT at read-time)
   agentPrefs        String    @default("{}") // JSON AgentPrefs (maxActionsPerDay, quiet hours) — parsed by src/lib/agent-prefs.ts
   agentKilledAt     DateTime? // emergency kill switch stamp; null = not killed
   agentKillReason   String    @default("") // recorded reason at kill time (default: user action)
@@ -108,6 +112,12 @@ model UserSettings {
   agentLastTickAt   DateTime? // last agent heartbeat the server executed
   agentActionsDate  String    @default("") // YYYY-MM-DD (user tz) of the auto-action counter
   agentActionsCount Int       @default(0) // auto-actions performed on agentActionsDate (bounded by prefs)
+  // Sweep rotation stamp (fair scheduling): the reminder sweep orders its
+  // candidates by this ASC (never-swept NULLs first) and stamps it after each
+  // per-user sync attempt, so every eligible user is served within a bounded
+  // number of heartbeats — no userId-order starvation when candidates exceed
+  // the bounded batch (the old orderBy userId asc take N starved the rest).
+  lastReminderSweepAt DateTime?
   // ── Adaptive persistence caps (wave #82 — «موتور پایداری و حافظهٔ راهبرد») ──
   // Backend-enforced attempt caps. The per-STRATEGY cap is the core contract
   // (3 failed attempts with ONE strategy stop that strategy — never the
@@ -239,6 +249,10 @@ model Project {
   id                String    @id @default(cuid())
   userId            String
   ideaId            String?
+  // Direction chain: optional link to the Objective this project serves.
+  // Ownership is validated at the API boundary (the objective must belong to
+  // the same user); SetNull keeps the project alive if the objective is removed.
+  objectiveId       String?
   title             String
   description       String    @default("")
   role              String    @default("MAIN") // MAIN | RESEARCH
@@ -261,6 +275,7 @@ model Project {
 
   user         User                   @relation(fields: [userId], references: [id], onDelete: Cascade)
   idea         Idea?                  @relation(fields: [ideaId], references: [id], onDelete: SetNull)
+  objective    Objective?             @relation(fields: [objectiveId], references: [id], onDelete: SetNull)
   goals        ProjectGoal[]
   milestones   ProjectMilestone[]
   phases       ProjectPhase[]
@@ -278,6 +293,7 @@ model Project {
 
   @@index([userId, status])
   @@index([userId, role])
+  @@index([objectiveId])
 }
 
 model ProjectGoal {
@@ -495,6 +511,13 @@ model DailyPlanItem {
   plan DailyPlan @relation(fields: [planId], references: [id], onDelete: Cascade)
 
   @@index([planId, order])
+  // Idempotency guard (hardening wave): a task can appear at most ONCE per
+  // plan. Concurrent agent ticks / double-click generation used to be able to
+  // insert duplicate SYSTEM rows for the same task (check-then-act race);
+  // the unique index makes the write itself idempotent (P2002 = already
+  // planned). taskId is nullable — SQLite unique indexes allow multiple NULLs,
+  // so manual (no-task) items are never constrained.
+  @@unique([planId, taskId])
 }
 
 model Experiment {
@@ -1037,4 +1060,91 @@ model AdaptiveReviewDecision {
 
   @@index([userId, taskId, createdAt])
   @@index([projectId])
+}
+
+// ── Direction chain (hardening/structure wave): Vision → Objective →
+// KeyResult → Project → Milestone → Task → Evidence. The planning chain's top
+// half previously did not exist (the audit's confirmed gap): ProjectGoal was
+// project-scoped only and nothing measurable sat above a project. Everything
+// here is user-authored — 0/"" values are honest "not provided yet", never
+// fabricated. KeyResult carries the measurable contract: baseline → target
+// with a unit and a manual current value updated through the API (every
+// change audited), so an objective's progress is a NUMBER, not an opinion.
+
+model Vision {
+  id          String   @id @default(cuid())
+  userId      String
+  title       String
+  statement   String   @default("")
+  horizonYear Int      @default(0) // 0 = no horizon year (honest)
+  active      Boolean  @default(true)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  user       User        @relation(fields: [userId], references: [id], onDelete: Cascade)
+  objectives Objective[]
+
+  @@index([userId, active])
+}
+
+model Objective {
+  id        String    @id @default(cuid())
+  userId    String
+  visionId  String
+  title     String
+  status    String    @default("ACTIVE") // ACTIVE | ACHIEVED | DROPPED
+  startDate DateTime?
+  endDate   DateTime?
+  createdAt DateTime  @default(now())
+  updatedAt DateTime  @updatedAt
+
+  user       User        @relation(fields: [userId], references: [id], onDelete: Cascade)
+  vision     Vision      @relation(fields: [visionId], references: [id], onDelete: Cascade)
+  keyResults KeyResult[]
+  projects   Project[]
+
+  @@index([userId, visionId, status])
+}
+
+model KeyResult {
+  id            String    @id @default(cuid())
+  userId        String
+  objectiveId   String
+  title         String
+  unit          String    @default("") // e.g. «کاربر», «تومان», «ساعت» — "" = unitless ratio
+  baselineValue Float     @default(0)
+  targetValue   Float     @default(0)
+  currentValue  Float     @default(0)
+  dueDate       DateTime?
+  status        String    @default("OPEN") // OPEN | ACHIEVED | MISSED
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
+
+  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  objective Objective @relation(fields: [objectiveId], references: [id], onDelete: Cascade)
+
+  @@index([userId, objectiveId, status])
+}
+
+// One proposed agent action (the REAL approval flow). COPILOT turns
+// PLAN_ENSURED into a PENDING row plus one notification; the user approves or
+// rejects it through /api/agent/actions/[id]/approve|reject; OPERATOR and
+// SUPERVISOR execute automatically (within the same caps/allowlist). Nothing
+// auto-expires into execution — a proposal the user never answers simply
+// stays pending, honestly unexecuted. Every transition is audited.
+model AgentAction {
+  id          String    @id @default(cuid())
+  userId      String
+  type        String // allowlisted: PLAN_ENSURED (new types join only with tests)
+  payloadJson String    @default("{}") // the exact proposed items (Suggestion[])
+  status      String    @default("PENDING") // PENDING | EXECUTED | REJECTED
+  detail      String    @default("")
+  decidedAt   DateTime?
+  executedAt  DateTime?
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, status, createdAt])
 }

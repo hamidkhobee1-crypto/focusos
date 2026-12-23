@@ -10,7 +10,6 @@ import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import {
   AGENT_SWEEP_MAX_USERS,
-  ACTIVE_AGENT_MODES,
   runAgentSweep,
   sweepSecretConfigured,
   sweepSecretMatches,
@@ -18,17 +17,18 @@ import {
   SWEEP_SECRET_MIN_LENGTH,
   type AgentSweepCandidate,
 } from "@/modules/agent/sweep";
+import { ACTIVE_AGENT_MODES } from "@/lib/agent-prefs";
 import type { AgentTickResult } from "@/modules/agent/engine";
 
 const ROOT = resolve(__dirname, "../..");
 
 function fakeTickResult(overrides: Partial<AgentTickResult> = {}): AgentTickResult {
   return {
-    mode: "PILOT",
+    mode: "OPERATOR",
     killed: false,
     killReason: "",
     killPreviousMode: "",
-    skipped: { quietHours: false, capReached: false, noTasks: false },
+    skipped: { quietHours: false, capReached: false, noTasks: false, timeout: false },
     briefing: {
       today: "2026-12-15",
       capacityMinutes: 180,
@@ -92,7 +92,7 @@ describe("runAgentSweep with injected fakes", () => {
 
   it("counts ticks, quiet-hour skips and auto actions honestly", async () => {
     const { tick } = makeTick({
-      "u-night": { skipped: { quietHours: true, capReached: false, noTasks: false } },
+      "u-night": { skipped: { quietHours: true, capReached: false, noTasks: false, timeout: false } },
       "u-pilot": { autoActions: [{ type: "PLAN_ENSURED", detail: "d", reason: "r" }] },
     });
     const summary = await runAgentSweep({
@@ -140,7 +140,19 @@ describe("runAgentSweep with injected fakes", () => {
 
   it("caps the batch at the documented default of 100 users", () => {
     expect(AGENT_SWEEP_MAX_USERS).toBe(100);
-    expect([...ACTIVE_AGENT_MODES]).toEqual(["ADVISOR", "COPILOT", "PILOT"]);
+    // Hardening wave: the five-level ladder, minus OFF (silence is never swept).
+    expect([...ACTIVE_AGENT_MODES]).toEqual([
+      "OBSERVER", "ADVISOR", "COPILOT", "OPERATOR", "SUPERVISOR",
+    ]);
+  });
+
+  it("rotates candidates fairly: least-recently ticked first, never userId-order (source pin)", () => {
+    // The starvation bug (hardening wave): orderBy userId asc take N returned
+    // the SAME first-N users every heartbeat — anyone beyond the batch was
+    // never swept. The pin locks the LRU order that makes rotation real.
+    const sweepModule = readFileSync(resolve(ROOT, "src/modules/agent/sweep.ts"), "utf8");
+    expect(sweepModule).toContain('orderBy: [{ agentLastTickAt: "asc" }, { userId: "asc" }]');
+    expect(sweepModule).not.toContain("orderBy: { userId: \"asc\" },");
   });
 });
 

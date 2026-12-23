@@ -9,6 +9,8 @@ import { verifySession } from "@/lib/auth/session";
 
 const PROTECTED_PREFIXES = [
   "/dashboard",
+  // Hardening wave — the direction chain surface (Vision → Objective → KR).
+  "/direction",
   "/ideas",
   // Wave #86 — «ترکیب و ادغام منوها»: the pre-consolidation routes stay
   // protected BY DESIGN — they still exist as redirect stubs into the
@@ -111,6 +113,12 @@ export async function middleware(req: NextRequest): Promise<NextResponse> {
   response.headers.set("X-Frame-Options", "DENY");
   response.headers.set("Referrer-Policy", "strict-origin-when-cross-origin");
   response.headers.set("Permissions-Policy", "camera=(), microphone=(), geolocation=()");
+  // Hardening wave: HSTS was missing entirely — upgrade-insecure-requests only
+  // affects SUBresources and never tells the browser to keep the site itself
+  // on HTTPS. Prod-only so local HTTP dev stays frictionless.
+  if (isProd) {
+    response.headers.set("Strict-Transport-Security", "max-age=31536000; includeSubDomains");
+  }
   response.headers.set("x-focusos-nonce", nonce);
   return response;
 }

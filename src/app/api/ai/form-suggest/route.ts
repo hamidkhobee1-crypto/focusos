@@ -13,6 +13,7 @@ import { ApiError, jsonOk, withApi } from "@/lib/api/response";
 import { db } from "@/lib/db";
 import { runModelJson } from "@/lib/ai/run";
 import { aiUnavailableError } from "@/lib/ai/errors";
+import { assertMonthlyAiCap } from "@/lib/ai/quota";
 import { startOfDayInTz, weekStartString, dayStringInTz } from "@/lib/time";
 import { currentFocus } from "@/modules/execution/focus";
 import {
@@ -131,6 +132,9 @@ export const POST = withApi(
   { auth: true, rateLimit: { key: "ai-form-suggest", max: 12, windowMs: 5 * 60_000 } },
   async ({ req, user }) => {
     if (!user) throw new ApiError(401, "UNAUTHORIZED", "برای این عملیات باید وارد سیستم شوید.");
+    // Hardening wave — the monthly cap (aiMonthlyRequestCap) is enforced here
+    // for the first time; cap 0 = uncapped (per-route limits still apply).
+    await assertMonthlyAiCap(user.id);
     const body = bodySchema.parse(await req.json());
     const kind = body.kind as FormSuggestKind;
 

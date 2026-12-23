@@ -20,6 +20,7 @@
 
 import { db } from "@/lib/db";
 import { withTimeout } from "@/lib/db-timeout";
+import { bumpAiUsage } from "@/lib/ai/quota";
 
 export const RECORD_TIMEOUT_MS = 1_500;
 const DETAIL_MAX = 300;
@@ -68,6 +69,11 @@ async function defaultWriter(data: {
   error: string | null;
 }): Promise<void> {
   await db.aIRequest.create({ data });
+  // Hardening wave — the monthly AIUsage counter finally has a writer (it sat
+  // dead in the schema with zero rows since the audit). The bump rides the
+  // same bounded best-effort contract: a failed counter write is swallowed
+  // exactly like a failed ledger row — telemetry never breaks the AI path.
+  await bumpAiUsage(data.userId);
 }
 
 /**

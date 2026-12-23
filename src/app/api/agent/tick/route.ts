@@ -10,7 +10,7 @@ import { dayStringInTz } from "@/lib/time";
 import { db } from "@/lib/db";
 
 export const POST = withApi(
-  { auth: true, rateLimit: { max: 30, windowMs: 300_000, key: "agent:tick" } },
+  { auth: true, rateLimit: { max: 30, windowMs: 300_000, key: "agent:tick", user: { max: 120, windowMs: 300_000 } } },
   async ({ req, user }) => {
     if (!user) throw new ApiError(401, "UNAUTHORIZED", "برای این عملیات باید وارد سیستم شوید.");
     const settings = await db.userSettings.upsert({

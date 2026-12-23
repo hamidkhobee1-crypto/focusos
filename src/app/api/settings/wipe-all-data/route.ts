@@ -30,7 +30,7 @@ const WIPES_PER_HOUR = 2;
 const HOUR_MS = 3_600_000;
 
 export const POST = withApi(
-  { auth: true, rateLimit: { key: "settings:wipe-all", max: 20, windowMs: HOUR_MS } },
+  { auth: true, rateLimit: { key: "settings:wipe-all", max: 20, windowMs: HOUR_MS, user: { max: 4, windowMs: HOUR_MS } } },
   async ({ user }) => {
     if (!user) throw new ApiError(401, "UNAUTHORIZED", "برای این عملیات باید وارد سیستم شوید.");
     // The per-user ceiling is read from the audit trail — the wipe is the

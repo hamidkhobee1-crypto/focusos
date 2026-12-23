@@ -9,26 +9,28 @@
  * Guardrails are NOT re-implemented here — the sweep reuses the wave-69
  * engine verbatim, so quiet hours, the daily auto-action cap, the persistent
  * kill-switch fuse and the audit trail all still apply PER USER. The sweep
- * only decides WHO is eligible (mode ≥ ADVISOR, fuse not blown) and runs
- * each tick in isolation: one user's failure never aborts the others.
+ * only decides WHO is eligible (any active level — OBSERVER..SUPERVISOR —
+ * fuse not blown) and runs * each tick in isolation: one user's failure never aborts the others.
  *
  * Honesty contract:
  *  - no invented work: recommendations come from the deterministic scorer;
  *  - no invented success: failures are returned per-user and one system
  *    audit row (`agent.sweep`) records the exact summary;
  *  - no silent truncation: when more candidates exist than the bounded
- *    batch, `truncated: true` says so — the next heartbeat picks them up.
+ *    batch, `truncated: true` says so — and the batch ORDER (least-recently
+ *    ticked first, never-ticked first) makes "the next heartbeat picks them
+ *    up" actually TRUE: the LRU rotation serves every eligible user within
+ *    a bounded number of heartbeats. The old `orderBy userId asc` returned
+ *    the SAME first-N users forever and starved the rest.
  */
 
 import { db } from "@/lib/db";
 import { writeAudit } from "@/lib/audit";
 import { agentTick, type AgentTickResult } from "@/modules/agent/engine";
+import { ACTIVE_AGENT_MODES } from "@/lib/agent-prefs";
 
 /** Every 2 hours the cron fires; a bounded batch keeps one sweep cheap. */
 export const AGENT_SWEEP_MAX_USERS = 100;
-
-/** Modes the heartbeat may assess — OFF users chose silence and are never touched. */
-export const ACTIVE_AGENT_MODES = ["ADVISOR", "COPILOT", "PILOT"] as const;
 
 /** Header that carries the sweep secret from the cron handler to the route. */
 export const SWEEP_SECRET_HEADER = "x-agent-sweep-secret";
@@ -113,7 +115,12 @@ export async function runAgentSweep(
       db.userSettings.findMany({
         where,
         select: { userId: true, timezone: true },
-        orderBy: { userId: "asc" },
+        // Fair rotation (hardening wave): least-recently ticked FIRST —
+        // never-ticked users (NULL sorts first in SQLite ASC) are served
+        // immediately, and the batch tail rotates forward every heartbeat
+        // because each tick stamps agentLastTickAt. No userId-order
+        // starvation, no cursor state to carry.
+        orderBy: [{ agentLastTickAt: "asc" }, { userId: "asc" }],
         take: maxUsers,
       }));
   const countCandidates =

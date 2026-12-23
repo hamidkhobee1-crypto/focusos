@@ -6,7 +6,7 @@ import { plannerGenerateSchema } from "@/lib/validation/schemas";
 import { generatePlan } from "@/modules/execution/planner";
 
 export const POST = withApi(
-  { auth: true, rateLimit: { max: 10, windowMs: 60_000, key: "planner-generate" } },
+  { auth: true, rateLimit: { max: 10, windowMs: 60_000, key: "planner-generate", user: { max: 30, windowMs: 60_000 } } },
   async ({ req, user }) => {
   if (!user) throw new ApiError(401, "UNAUTHORIZED", "برای این عملیات باید وارد سیستم شوید.");
   const body = plannerGenerateSchema.parse(await req.json());

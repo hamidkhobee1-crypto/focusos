@@ -8,6 +8,7 @@ import { projectUpdateSchema } from "@/lib/validation/schemas";
 import { writeAudit } from "@/lib/audit";
 import { pauseProject } from "@/modules/projects/gatekeeper";
 import { deleteProject } from "@/modules/projects/service";
+import { setProjectObjective } from "@/modules/direction/service";
 import { db } from "@/lib/db";
 
 export const GET = withApi<{ id: string }>({ auth: true }, async ({ params, user }) => {
@@ -91,9 +92,18 @@ export const PATCH = withApi<{ id: string }>(
     }
     await pauseProject(user.id, id, reason);
     const paused = await db.project.findUniqueOrThrow({ where: { id } });
+    // Direction link/unlink rides along when explicitly requested.
+    if (body.objectiveId !== undefined) {
+      await setProjectObjective(user.id, id, body.objectiveId, ip);
+    }
     return jsonOk({ project: paused });
   }
   const isArchive = body.status === "ARCHIVED";
+  // Direction link/unlink: ownership of the objective is validated inside
+  // setProjectObjective (404 unless it belongs to the SAME user).
+  if (body.objectiveId !== undefined) {
+    await setProjectObjective(user.id, id, body.objectiveId, ip);
+  }
   const project = await db.project.update({
     where: { id },
     data: {

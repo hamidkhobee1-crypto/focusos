@@ -8,7 +8,7 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { ZodError } from "zod";
 import { ApiError } from "@/lib/api/api-error";
-import { enforceRateLimit } from "@/lib/api/rate-limit";
+import { enforceRateLimit, type RateLimitResult } from "@/lib/api/rate-limit";
 import { assertSameOrigin, clientIp } from "@/lib/api/origin";
 import { getSessionUser, type SessionUser } from "@/lib/auth/guards";
 import { DbTimeoutError } from "@/lib/db-timeout";
@@ -23,17 +23,48 @@ export function jsonError(
   status: number,
   code: string,
   message: string,
-  details?: unknown
+  details?: unknown,
+  headers?: Record<string, string>
 ): NextResponse {
   return NextResponse.json(
     { ok: false, error: { code, message, ...(details !== undefined ? { details } : {}) } },
-    { status }
+    { status, headers }
   );
 }
 
 export interface WithApiOptions {
   auth?: boolean;
-  rateLimit?: { max: number; windowMs: number; key: string };
+  /** IP-scoped gate (applied before auth). */
+  rateLimit?: {
+    max: number;
+    windowMs: number;
+    key: string;
+    /**
+     * Optional USER-scoped gate (hardening wave) — applied after auth
+     * resolves, keyed by the session user id. Closes the shared-IP gap:
+     * NAT/office users no longer drain each other's budget, and an
+     * authenticated abuser gets their own ceiling regardless of IP rotation.
+     * Keep user limits ≥ the IP limit so a single legitimate user is never
+     * blocked by their own bucket.
+     */
+    user?: { max: number; windowMs: number };
+  };
+}
+
+/**
+ * Standard rate-limit response headers (hardening wave): the limiter already
+ * computed remaining/retryAfter — they were simply dropped before, leaving
+ * clients no honest signal of when to retry. Retry-After follows RFC 7231
+ * (seconds); X-RateLimit-Reset is the epoch second at which the window rolls.
+ */
+function rateLimitHeaders(key: string, max: number, res: RateLimitResult): Record<string, string> {
+  const headers: Record<string, string> = {
+    "X-RateLimit-Limit": String(max),
+    "X-RateLimit-Remaining": String(res.remaining),
+    "X-RateLimit-Reset": String(Math.floor(Date.now() / 1000) + Math.max(0, res.retryAfterSeconds)),
+  };
+  if (!res.allowed) headers["Retry-After"] = String(Math.max(1, res.retryAfterSeconds));
+  return headers;
 }
 
 type HandlerArgs<P> = { req: NextRequest; params: P; user: SessionUser | null };
@@ -64,7 +95,9 @@ export function withApi<P = Record<string, string>>(
           return jsonError(
             429,
             "RATE_LIMITED",
-            "تعداد درخواست‌ها بیش از حد مجاز است. کمی بعد تلاش کنید."
+            "تعداد درخواست‌ها بیش از حد مجاز است. کمی بعد تلاش کنید.",
+            undefined,
+            rateLimitHeaders(`${opts.rateLimit.key}:${ip}`, opts.rateLimit.max, res)
           );
         }
       }
@@ -72,6 +105,21 @@ export function withApi<P = Record<string, string>>(
       if (opts.auth) {
         user = await getSessionUser();
         if (!user) throw new ApiError(401, "UNAUTHORIZED", "برای این عملیات باید وارد سیستم شوید.");
+      }
+      // Hardening wave — the USER-scoped gate runs AFTER auth resolution.
+      // Fail-closed on identity: no user, no user bucket.
+      if (opts.rateLimit?.user && user) {
+        const userKey = `${opts.rateLimit.key}:user:${user.id}`;
+        const res = await enforceRateLimit(userKey, opts.rateLimit.user.max, opts.rateLimit.user.windowMs);
+        if (!res.allowed) {
+          return jsonError(
+            429,
+            "RATE_LIMITED",
+            "سهمیهٔ کاربری شما برای این عملیات پر شده است. کمی بعد تلاش کنید.",
+            undefined,
+            rateLimitHeaders(userKey, opts.rateLimit.user.max, res)
+          );
+        }
       }
       const params = (ctx?.params ? await ctx.params : {}) as P;
       return await handler({ req, params, user });

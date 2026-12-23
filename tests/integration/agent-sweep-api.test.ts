@@ -35,7 +35,7 @@ async function makeUser(name: string, mode: string, killed = false) {
           agentMode: mode,
           agentPrefs: JSON.stringify({ maxActionsPerDay: 6, quietStartHour: 23, quietEndHour: 6 }),
           ...(killed
-            ? { agentKilledAt: new Date(), agentKillReason: "تست قطع", agentPreviousMode: "PILOT" }
+            ? { agentKilledAt: new Date(), agentKillReason: "تست قطع", agentPreviousMode: "OPERATOR" }
             : {}),
         },
       },
@@ -48,10 +48,10 @@ async function makeUser(name: string, mode: string, killed = false) {
 beforeAll(async () => {
   offUser = await makeUser("off", "OFF");
   advisorUser = await makeUser("advisor", "ADVISOR");
-  killedUser = await makeUser("killed", "PILOT", true);
+  killedUser = await makeUser("killed", "OPERATOR", true);
 
   // The PILOT user gets real overdue work so the engine has a real reason.
-  pilotUser = await makeUser("pilot", "PILOT");
+  pilotUser = await makeUser("pilot", "OPERATOR");
   const project = await db.project.create({
     data: { userId: pilotUser.id, title: "پروژه ضربان", role: "MAIN", status: "ACTIVE" },
   });
@@ -81,7 +81,7 @@ describe("scheduled sweep on the real DB", () => {
   it("OFF and killed users are excluded; the PILOT user gets the real chain", async () => {
     const summary = await runAgentSweep({ now: NOW });
 
-    // The global query only matches ADVISOR/COPILOT/PILOT with no fuse blown.
+    // The global query only matches the active ladder (OBSERVER..SUPERVISOR) with no fuse blown.
     expect(summary.candidates).toBeGreaterThanOrEqual(2);
     expect(summary.ticked).toBeGreaterThanOrEqual(2);
     expect(summary.failures).toHaveLength(0);
@@ -102,7 +102,7 @@ describe("scheduled sweep on the real DB", () => {
     });
     expect(killedPlan).toBeNull();
 
-    // PILOT user: plan ensured from real tasks + one deadline warning.
+    // OPERATOR user: plan ensured from real tasks + one deadline warning.
     const pilotPlanItems = await db.dailyPlanItem.findMany({
       where: { plan: { userId: pilotUser.id, date: TODAY }, source: "SYSTEM" },
     });

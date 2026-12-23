@@ -18,6 +18,13 @@
  *    the sync; a skipped user is counted honestly and the NEXT heartbeat
  *    catches them — the 48h window makes that safe, and dedupe means the
  *    delayed reminder is still one reminder, not a stack.
+ *  - Fair rotation (hardening wave): candidates are ordered by their
+ *    lastReminderSweepAt stamp (never-swept NULLs first) and the stamp is
+ *    written after every per-user sync ATTEMPT, so the batch tail rotates
+ *    forward each heartbeat. The old `orderBy userId asc` returned the SAME
+ *    first-N users forever and starved everyone beyond the batch — the
+ *    comment below used to claim "the NEXT heartbeat" catches them, which
+ *    was simply false. Now it is a database guarantee, not a claim.
  *  - Bounded: at most REMINDER_SWEEP_MAX_USERS users per sweep, and each
  *    user's sync keeps its own internal bounds (SCAN_TAKE candidates,
  *    MAX_REMINDERS_PER_SYNC rows).
@@ -147,19 +154,20 @@ export async function runReminderSweep(
   const listCandidates =
     opts.listCandidates ??
     (async () =>
-      db.task.findMany({
-        where,
-        distinct: ["userId"],
-        orderBy: { userId: "asc" },
-        take: maxUsers,
+      // Fair rotation (hardening wave): the candidate filter moves to the
+      // UserSettings side ("has at least one qualifying task") so the batch
+      // can be ordered by the sweep stamp — least-recently swept first,
+      // never-swept (NULL) first. Same predicate as the count, so list and
+      // count can never disagree about who is eligible.
+      db.userSettings.findMany({
+        where: { user: { tasks: { some: where } } },
         select: { userId: true },
+        orderBy: [{ lastReminderSweepAt: "asc" }, { userId: "asc" }],
+        take: maxUsers,
       }));
   const countCandidates =
     opts.countCandidates ??
-    (async () => {
-      const groups = await db.task.groupBy({ by: ["userId"], where });
-      return groups.length;
-    });
+    (async () => db.userSettings.count({ where: { user: { tasks: { some: where } } } }));
   const loadProfiles =
     opts.loadProfiles ??
     (async (userIds: string[]) => {
@@ -210,16 +218,18 @@ export async function runReminderSweep(
   };
 
   for (const row of rows) {
+    // A user without a settings row gets the schema defaults — honest,
+    // deterministic, and identical to what the app would show them.
+    const profile = profiles.get(row.userId);
+    const tz = profile?.timezone || DEFAULT_TIMEZONE;
+    const prefs = parseAgentPrefs(profile?.agentPrefs ?? null);
+    if (isQuietHour(prefs, hourInTz(now, tz))) {
+      summary.quietHoursSkipped += 1;
+      // BEFORE the try/finally below: a quiet-hours user is never stamped —
+      // they stay at the very front of the next sweep's rotation.
+      continue;
+    }
     try {
-      // A user without a settings row gets the schema defaults — honest,
-      // deterministic, and identical to what the app would show them.
-      const profile = profiles.get(row.userId);
-      const tz = profile?.timezone || DEFAULT_TIMEZONE;
-      const prefs = parseAgentPrefs(profile?.agentPrefs ?? null);
-      if (isQuietHour(prefs, hourInTz(now, tz))) {
-        summary.quietHoursSkipped += 1;
-        continue;
-      }
       const [deadlineRes, pauseRes, escalationRes] = await Promise.all([
         runSync("", () => sync(row.userId, now.getTime())),
         runSync("pause", () => pauseSync(row.userId, now.getTime())),
@@ -252,6 +262,20 @@ export async function runReminderSweep(
       }
     } catch (error) {
       summary.failures.push({ userId: row.userId, error: errorMessage(error) });
+    } finally {
+      // Fair-rotation stamp: written after every ATTEMPT (success, partial
+      // failure, or total failure) so a persistently failing user rotates
+      // away instead of monopolizing the front of the batch. Quiet-hours
+      // skips never reach this stamp — they stay first in line, by design.
+      try {
+        await db.userSettings.update({
+          where: { userId: row.userId },
+          data: { lastReminderSweepAt: now },
+        });
+      } catch {
+        // The stamp is a scheduling hint, never a correctness fact — a
+        // failed stamp costs at most one extra front-of-batch visit.
+      }
     }
   }
 

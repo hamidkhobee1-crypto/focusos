@@ -277,6 +277,10 @@ export const projectUpdateSchema = z.object({
   costCap: z.string().max(500).optional(),
   targetMetric: z.string().max(500).optional(),
   reviewDeadline: isoDate,
+  // Direction chain (hardening wave): link/unlink the project to an
+  // Objective. null unlinks; a non-null id is ownership-validated in the
+  // route (the objective must belong to the SAME user) — never trusted.
+  objectiveId: z.string().min(1).nullable().optional(),
 });
 
 export const projectActivateSchema = z.object({
@@ -595,8 +599,12 @@ export const settingsUpdateSchema = z.object({
   markProfileComplete: z.boolean().optional(),
 });
 
-// ---------- agent (wave #69 — «ایجنت هوشمند») ----------
-export const AGENT_MODE_VALUES = ["OFF", "ADVISOR", "COPILOT", "PILOT"] as const;
+// ---------- agent (wave #69 — «ایجنت هوشمند»; hardening wave: 5-level ladder) ----------
+// OFF stays the master switch; OBSERVER→SUPERVISOR are the five strictly
+// increasing permission levels. Legacy PILOT is NOT accepted here — a legacy
+// client posting PILOT gets an honest 400 pointing at OPERATOR (read-time
+// legacy mapping stays in agent-prefs.ts for stored rows only).
+export const AGENT_MODE_VALUES = ["OFF", "OBSERVER", "ADVISOR", "COPILOT", "OPERATOR", "SUPERVISOR"] as const;
 export const agentModeSchema = z.object({
   mode: z.enum(AGENT_MODE_VALUES),
 });

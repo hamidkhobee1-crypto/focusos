@@ -11,8 +11,32 @@
  * other than OFF is an explicit, validated, audited request.
  */
 
-export const AGENT_MODES = ["OFF", "ADVISOR", "COPILOT", "PILOT"] as const;
+/**
+ * The agent permission ladder (hardening wave). OFF is the master switch —
+ * nothing happens, ever. The five levels are strictly increasing capability:
+ *   OBSERVER   — assessment only; zero business writes, zero pushes.
+ *   ADVISOR    — + recommendations and deadline-warning notifications.
+ *   COPILOT    — + real proposals: PLAN_ENSURED becomes a PENDING AgentAction
+ *                the user explicitly approves or rejects (server-side truth,
+ *                audited — the old "client-side confirmation" claim is gone).
+ *   OPERATOR   — + auto-execution of the allowlisted actions within caps
+ *                (the legacy PILOT behavior; legacy rows migrated 1:1).
+ *   SUPERVISOR — OPERATOR + drains its own APPROVED/PENDING proposal backlog
+ *                automatically when the same guardrails pass (the level that
+ *                "supervises" its own queue).
+ * parseAgentMode still maps a stray legacy "PILOT" to OPERATOR at read-time
+ * (defense in depth beside the data migration).
+ */
+export const AGENT_MODES = ["OFF", "OBSERVER", "ADVISOR", "COPILOT", "OPERATOR", "SUPERVISOR"] as const;
 export type AgentMode = (typeof AGENT_MODES)[number];
+
+/** Legacy mode strings that carry stored meaning; mapped at read-time. */
+export const LEGACY_AGENT_MODE_MAP: Record<string, AgentMode> = {
+  PILOT: "OPERATOR",
+};
+
+/** Levels the sweep heartbeat may assess — OFF users chose silence and are never touched. */
+export const ACTIVE_AGENT_MODES = ["OBSERVER", "ADVISOR", "COPILOT", "OPERATOR", "SUPERVISOR"] as const;
 
 /** Hard upper bound on agent auto-actions per day — the user may set 1..50. */
 export const AGENT_MAX_ACTIONS_LIMIT = 50;
@@ -34,8 +58,12 @@ export const AGENT_PREFS_DEFAULT: AgentPrefs = {
 };
 
 export function parseAgentMode(raw: string | null | undefined): AgentMode {
-  if (typeof raw === "string" && (AGENT_MODES as readonly string[]).includes(raw)) {
-    return raw as AgentMode;
+  if (typeof raw === "string") {
+    if ((AGENT_MODES as readonly string[]).includes(raw)) return raw as AgentMode;
+    // Legacy rows (pre-ladder): the data migration already rewrote PILOT,
+    // this read-time map is the second line of defense for stray strings.
+    const legacy = LEGACY_AGENT_MODE_MAP[raw];
+    if (legacy) return legacy;
   }
   return "OFF";
 }

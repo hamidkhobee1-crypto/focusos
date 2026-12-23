@@ -6,7 +6,7 @@ import { ApiError, jsonOk, withApi } from "@/lib/api/response";
 import { clearDemoWorkspace } from "@/modules/demo/service";
 
 export const POST = withApi(
-  { auth: true, rateLimit: { key: "demo:clear", max: 5, windowMs: 3_600_000 } },
+  { auth: true, rateLimit: { key: "demo:clear", max: 5, windowMs: 3_600_000, user: { max: 5, windowMs: 3_600_000 } } },
   async ({ user }) => {
     if (!user) throw new ApiError(401, "UNAUTHORIZED", "برای این عملیات باید وارد سیستم شوید.");
     const counts = await clearDemoWorkspace(user.id);

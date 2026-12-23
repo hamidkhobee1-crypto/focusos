@@ -274,7 +274,11 @@ describe("wave #83 — the closed execution-learning loop (real DB)", () => {
 
     const engine = readFileSync(resolve(ROOT, "src/modules/agent/engine.ts"), "utf8");
     expect(engine).toContain("opts.settings ?? (await db.userSettings.upsert"); // passthrough
-    expect(engine).toContain("await Promise.all(\n      suggest.suggestions.map"); // items in parallel
+    // Hardening wave: the parallel item-create block moved into the shared
+    // idempotent action executor (Promise.allSettled + P2002 absorption);
+    // the parallelism contract itself still holds.
+    const agentActions = readFileSync(resolve(ROOT, "src/modules/agent/actions.ts"), "utf8");
+    expect(agentActions).toContain("Promise.allSettled("); // items still in parallel
 
     const sweep = readFileSync(resolve(ROOT, "src/modules/notifications/sweep.ts"), "utf8");
     expect(sweep).toContain("await Promise.all([\n        runSync");

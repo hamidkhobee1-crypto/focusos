@@ -15,6 +15,7 @@ import {
 } from "@/modules/execution/daily-suggest";
 import { buildActionResources, type ActionResource } from "@/modules/execution/action-resources";
 import { memoryAdviceForTasks, type TaskMemoryAdvice } from "@/modules/execution/attempts";
+import { isPrismaUniqueViolation } from "@/modules/agent/actions";
 import { writeAudit } from "@/lib/audit";
 
 async function getUserTz(userId: string): Promise<{ tz: string; capacity: number }> {
@@ -99,14 +100,18 @@ async function attachMemoryAdvice<P extends { items: Array<PlanItemRow & { taskI
   };
 }
 
+/**
+ * Race-safe plan creation (hardening wave): upsert on the (userId, date)
+ * unique constraint instead of find-then-create — two concurrent first
+ * requests used to both miss, then one crashed with an unmapped P2002 → 500.
+ * The unique index makes the second concurrent creator the honest winner of
+ * an existing plan; no error, no duplicate plan row.
+ */
 async function ensurePlan(userId: string, tz: string, capacity: number, day: string) {
-  const existing = await db.dailyPlan.findUnique({
+  return db.dailyPlan.upsert({
     where: { userId_date: { userId, date: day } },
-    include: { items: { orderBy: { order: "asc" } } },
-  });
-  if (existing) return existing;
-  return db.dailyPlan.create({
-    data: { userId, date: day, capacityMinutes: capacity },
+    create: { userId, date: day, capacityMinutes: capacity },
+    update: {},
     include: { items: { orderBy: { order: "asc" } } },
   });
 }
@@ -162,33 +167,54 @@ export async function generatePlan(
     return { plan: await attachMemoryAdvice(userId, enrichPlan(plan)), restDay: true as const, suggestions: [] as Suggestion[] };
   }
   const { result } = await openTaskSuggestions(userId, tz, capacity);
-  if (opts.replacePending) {
-    await db.dailyPlanItem.deleteMany({
-      where: { planId: plan.id, done: false, source: "SYSTEM" },
-    });
-  }
-  let order = 10;
-  for (const s of result.suggestions) {
-    await db.dailyPlanItem.create({
-      data: {
-        planId: plan.id,
-        taskId: s.taskId,
-        title: s.title,
-        plannedMinutes: s.plannedMinutes,
-        order: order++,
-        suggestionScore: s.score,
-        // Decision #64 — the engine's honest reasons travel WITH the item.
-        reasonsJson: JSON.stringify(s.reasons ?? []),
-        source: "SYSTEM",
-      },
-    });
-  }
+  // Hardening wave — the replace-and-refill is ONE transaction: the old
+  // shape deleted pending SYSTEM items and then created the new ones in a
+  // bare loop, so a mid-loop DB timeout (the documented 1–3s degraded RTT)
+  // left a HALF-GENERATED plan — old items gone, new items partial — with
+  // no audit row. The transaction makes the step atomic; the audit only
+  // records a committed truth. The generous-but-bounded timeout mirrors the
+  // wipe path's budget (4 statements × degraded RTT).
+  await db.$transaction(
+    async (tx) => {
+      if (opts.replacePending) {
+        await tx.dailyPlanItem.deleteMany({
+          where: { planId: plan.id, done: false, source: "SYSTEM" },
+        });
+      }
+      let order = 10;
+      for (const s of result.suggestions) {
+        try {
+          await tx.dailyPlanItem.create({
+            data: {
+              planId: plan.id,
+              taskId: s.taskId,
+              title: s.title,
+              plannedMinutes: s.plannedMinutes,
+              order: order++,
+              suggestionScore: s.score,
+              // Decision #64 — the engine's honest reasons travel WITH the item.
+              reasonsJson: JSON.stringify(s.reasons ?? []),
+              source: "SYSTEM",
+            },
+          });
+        } catch (error) {
+          // Hardening wave: with replacePending=false the plan may already
+          // hold a pending row for the same task — the (planId, taskId)
+          // unique index now turns that duplicate into P2002. The honest
+          // answer is "already planned", not a 500: absorb the guard's
+          // signal and keep filling the rest of the day.
+          if (!isPrismaUniqueViolation(error)) throw error;
+        }
+      }
+    },
+    { timeout: 30_000, maxWait: 10_000 }
+  );
   await writeAudit({
     userId,
     action: "planner.generated",
     entity: "DailyPlan",
     entityId: plan.id,
-    meta: { date: target, suggestions: result.suggestions.length },
+    meta: { date: target, suggestions: result.suggestions.length, replacePending: opts.replacePending },
     ip,
   });
   const updated = await db.dailyPlan.findUniqueOrThrow({
@@ -255,7 +281,37 @@ export async function moveItemToTomorrow(userId: string, itemId: string, reason:
   const nextDay = addDays(item.plan.date, 1);
   const nextPlan = await ensurePlan(userId, tz, capacity, nextDay);
   const src = item;
+  // Hardening wave — repeated moves used to stack DUPLICATE rows in the
+  // target day (no dedup, no unique guard for this path). Now the existing
+  // pending row for the same task in the target plan is UPDATED with the
+  // newest reason instead of creating a second copy; a taskless (manual)
+  // item has no task anchor, so the dedup matches on the source row's id
+  // lineage via (planId, source, title, plannedMinutes) for that case.
+  const targetDuplicate = await db.dailyPlanItem.findFirst({
+    where: {
+      planId: nextPlan.id,
+      done: false,
+      ...(src.taskId
+        ? { taskId: src.taskId }
+        : { taskId: null, source: src.source, title: src.title, plannedMinutes: src.plannedMinutes }),
+    },
+  });
   const created = await db.$transaction(async (tx) => {
+    if (targetDuplicate) {
+      // The dedup path: the target already holds the pending row — update it
+      // (newest reason wins) instead of stacking a second copy, and return
+      // the UPDATED row (updateMany-style reads of the stale object would
+      // answer yesterday's reason).
+      const updatedTarget = await tx.dailyPlanItem.update({
+        where: { id: targetDuplicate.id },
+        data: { movedReason: reason.trim() },
+      });
+      await tx.dailyPlanItem.update({
+        where: { id: itemId },
+        data: { movedReason: reason.trim() },
+      });
+      return { moved: updatedTarget, deduplicated: true };
+    }
     const movedItem = await tx.dailyPlanItem.create({
       data: {
         planId: nextPlan.id,
@@ -271,7 +327,7 @@ export async function moveItemToTomorrow(userId: string, itemId: string, reason:
       where: { id: itemId },
       data: { movedReason: reason.trim() },
     });
-    return movedItem;
+    return { moved: movedItem, deduplicated: false };
   });
   // Audit AFTER the transaction commits.
   await writeAudit({
@@ -279,9 +335,9 @@ export async function moveItemToTomorrow(userId: string, itemId: string, reason:
     action: "planner.item_moved",
     entity: "DailyPlanItem",
     entityId: itemId,
-    meta: { to: nextDay, reason: reason.trim() },
+    meta: { to: nextDay, reason: reason.trim(), deduplicated: created.deduplicated },
   });
-  return enrichItem(created);
+  return enrichItem(created.moved);
 }
 
 export async function setRestDay(userId: string, isRestDay: boolean, date?: string) {

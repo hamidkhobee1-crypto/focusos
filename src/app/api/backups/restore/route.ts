@@ -8,7 +8,7 @@ import { restoreBackup } from "@/modules/backups/service";
 const bodySchema = z.object({ data: z.unknown() });
 
 export const POST = withApi(
-  { auth: true, rateLimit: { max: 3, windowMs: 300_000, key: "backups-restore" } },
+  { auth: true, rateLimit: { max: 3, windowMs: 300_000, key: "backups-restore", user: { max: 3, windowMs: 300_000 } } },
   async ({ req, user }) => {
   if (!user) throw new ApiError(401, "UNAUTHORIZED", "برای این عملیات باید وارد سیستم شوید.");
   const body = bodySchema.parse(await req.json());

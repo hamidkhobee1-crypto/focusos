@@ -1,12 +1,17 @@
 /**
- * FocusOS worker entry (wave #71, extended by wave #76) — the official
- * OpenNext custom-worker pattern (opennext.js.org/cloudflare/howtos/custom-worker):
- * re-use the generated fetch handler and ADD a scheduled handler for the
- * 2h heartbeat with TWO bounded phases:
+ * FocusOS worker entry (wave #71, extended by wave #76 + hardening wave) —
+ * the official OpenNext custom-worker pattern
+ * (opennext.js.org/cloudflare/howtos/custom-worker): re-use the generated
+ * fetch handler and ADD a scheduled handler for the 2h heartbeat with THREE
+ * bounded phases:
  *   1. «ضربان زمان‌بندی‌شدهٔ ایجنت» — POST /api/agent/sweep (wave #71);
  *   2. «یادآور زمان‌بندی‌شده» — POST /api/notifications/sweep (wave #76):
  *      deadline reminders materialize on a schedule, so the wave-#74 real
- *      phone push delivers them even when no page is open.
+ *      phone push delivers them even when no page is open;
+ *   3. «پالایش نگهداشت داده‌ها» — POST /api/retention/sweep (hardening
+ *      wave): the first retention policy — stale rate-limit keys, AI
+ *      telemetry and read notifications expire; audit logs never (no
+ *      explicit policy, no deletion).
  *
  * Why in-process: the scheduled handler builds synthetic POSTs and feeds
  * them through the SAME generated fetch handler — each phase runs inside
@@ -14,10 +19,10 @@
  * 5s DB deadline bounds each operation, so nothing hangs past its own
  * context). No service binding, no public self-call, no extra network hop.
  *
- * The gate: both sweep routes require the AGENT_SWEEP_SECRET header — one
- * secret, one gate, two phases. The deploy pipeline generates that secret
- * ONCE on the Worker (see deploy.yml) — it is never committed and never
- * leaves the Worker: cron → same worker → same route.
+ * The gate: all three sweep routes require the AGENT_SWEEP_SECRET header —
+ * one secret, one gate, three phases. The deploy pipeline generates that
+ * secret ONCE on the Worker (see deploy.yml) — it is never committed and
+ * never leaves the Worker: cron → same worker → same route.
  *
  * Honesty: each phase's outcome is logged verbatim (status code); a
  * refusal or a failure is logged as one and never faked as success, and
@@ -28,6 +33,7 @@ import { default as handler } from "./.open-next/worker.js";
 
 const SWEEP_PATH = "/api/agent/sweep";
 const REMINDER_SWEEP_PATH = "/api/notifications/sweep";
+const RETENTION_SWEEP_PATH = "/api/retention/sweep";
 const SWEEP_SECRET_HEADER = "x-agent-sweep-secret";
 
 interface ScheduledEvent {
@@ -81,8 +87,9 @@ const focusosWorker = {
 
   async scheduled(_event: ScheduledEvent, env: WorkerEnv, ctx: WorkerCtx): Promise<void> {
     const secret = env.AGENT_SWEEP_SECRET ?? "";
-    // Phase 1 — the agent sweep. Phase 2 — the reminder sweep. Independent:
-    // one phase's refusal/failure never stops the other's real run.
+    // Phase 1 — the agent sweep. Phase 2 — the reminder sweep. Phase 3 — the
+    // data-retention sweep (hardening wave). Independent: one phase's
+    // refusal/failure never stops the others' real run.
     await runHeartbeatPhase(
       handler as GeneratedWorker,
       env,
@@ -97,6 +104,14 @@ const focusosWorker = {
       ctx,
       REMINDER_SWEEP_PATH,
       "reminder-sweep",
+      secret,
+    );
+    await runHeartbeatPhase(
+      handler as GeneratedWorker,
+      env,
+      ctx,
+      RETENTION_SWEEP_PATH,
+      "retention-sweep",
       secret,
     );
   },

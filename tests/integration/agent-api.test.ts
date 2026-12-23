@@ -1,8 +1,10 @@
 /**
- * Integration — wave #69 agent API on a real DB: the mode ladder, the
- * persistent kill-switch fuse, tick gating, and cross-user isolation.
- * The engine never mutates anything the user did not ask for: OFF stays
- * silent, ADVISOR is read-only, PILOT performs only the bounded allowlist.
+ * Integration — wave #69 agent API on a real DB (hardening wave update): the
+ * FIVE-LEVEL permission ladder, the persistent kill-switch fuse, tick
+ * gating, and cross-user isolation. The engine never mutates anything the
+ * user did not ask for: OFF stays silent, OBSERVER is read-only, ADVISOR
+ * adds only notifications, COPILOT only PROPOSES, OPERATOR/SUPERVISOR
+ * perform the bounded allowlist.
  */
 import { beforeAll, describe, expect, it } from "vitest";
 import { db } from "@/lib/db";
@@ -81,23 +83,45 @@ describe("engine gating", () => {
     expect(plan).toBeNull(); // OFF never mutates
   });
 
-  it("ADVISOR: honest top-3 recommendations with reasons, still zero mutations", async () => {
-    await db.userSettings.update({ where: { userId: userA.id }, data: { agentMode: "ADVISOR" } });
+  it("OBSERVER: honest top-3 recommendations with reasons, still zero mutations", async () => {
+    await db.userSettings.update({ where: { userId: userA.id }, data: { agentMode: "OBSERVER" } });
     const result = await agentTick(userA.id, { tz: TZ, todayIso: TODAY, now: NOW });
-    expect(result.mode).toBe("ADVISOR");
+    expect(result.mode).toBe("OBSERVER");
     expect(result.recommendations.length).toBeGreaterThan(0);
     expect(result.recommendations.length).toBeLessThanOrEqual(3);
     expect(result.recommendations[0].taskId).toBe(taskBlocking.id); // blocker outranks
     expect(result.recommendations[0].reasons.length).toBeGreaterThan(0);
     expect(result.autoActions).toHaveLength(0);
     const plan = await db.dailyPlan.findUnique({ where: { userId_date: { userId: userA.id, date: TODAY } } });
-    expect(plan).toBeNull(); // ADVISOR never mutates
+    expect(plan).toBeNull(); // OBSERVER never mutates
   });
 
-  it("PILOT: ensures the plan once — idempotent, capped, and audit-logged", async () => {
+  it("ADVISOR: adds deadline-warning notifications but still never plans", async () => {
+    await db.userSettings.update({ where: { userId: userA.id }, data: { agentMode: "ADVISOR" } });
+    const result = await agentTick(userA.id, { tz: TZ, todayIso: TODAY, now: NOW });
+    expect(result.mode).toBe("ADVISOR");
+    expect(result.recommendations.length).toBeGreaterThan(0);
+    // The one allowed mutation: ONE overdue-warning notification, claimed
+    // once per day (a second ADVISOR tick must not stack a second one).
+    expect(result.autoActions.map((a) => a.type)).toEqual(["DEADLINE_WARNING"]);
+    const notifications = await db.notification.findMany({
+      where: { userId: userA.id, relatedId: `agent-deadline-${TODAY}` },
+    });
+    expect(notifications).toHaveLength(1);
+    const plan = await db.dailyPlan.findUnique({ where: { userId_date: { userId: userA.id, date: TODAY } } });
+    expect(plan).toBeNull(); // ADVISOR still never plans
+    // Reset the day's budget AND the durable once-per-day claim so the next
+    // test (OPERATOR) can exercise its own deadline warning from a clean slate.
+    await db.userSettings.update({ where: { userId: userA.id }, data: { agentActionsDate: "", agentActionsCount: 0 } });
+    await db.rateLimitWindow.deleteMany({ where: { key: `agent:claim:deadline:${userA.id}` } });
+    await db.notification.deleteMany({ where: { userId: userA.id, relatedId: `agent-deadline-${TODAY}` } });
+    await db.auditLog.deleteMany({ where: { userId: userA.id, action: "agent.deadline_warning" } });
+  });
+
+  it("OPERATOR: ensures the plan once — idempotent, capped, and audit-logged", async () => {
     await db.userSettings.update({
       where: { userId: userA.id },
-      data: { agentMode: "PILOT", agentPrefs: JSON.stringify({ maxActionsPerDay: 2, quietStartHour: 23, quietEndHour: 6 }) },
+      data: { agentMode: "OPERATOR", agentPrefs: JSON.stringify({ maxActionsPerDay: 2, quietStartHour: 23, quietEndHour: 6 }) },
     });
     const first = await agentTick(userA.id, { tz: TZ, todayIso: TODAY, now: NOW });
     expect(first.autoActions.map((a) => a.type)).toContain("PLAN_ENSURED");
@@ -145,12 +169,12 @@ describe("kill switch — کلید قطع اضطراری", () => {
   it("kills: mode frozen OFF, reason recorded, previous mode preserved", async () => {
     const result = await killAgent(userA.id, "دستور مستقیم صاحب سیستم");
     expect(result.killed).toBe(true);
-    expect(result.previous).toBe("PILOT");
+    expect(result.previous).toBe("OPERATOR");
     const settings = await db.userSettings.findUniqueOrThrow({ where: { userId: userA.id } });
     expect(settings.agentMode).toBe("OFF");
     expect(settings.agentKilledAt).not.toBeNull();
     expect(settings.agentKillReason).toBe("دستور مستقیم صاحب سیستم");
-    expect(settings.agentPreviousMode).toBe("PILOT");
+    expect(settings.agentPreviousMode).toBe("OPERATOR");
   });
 
   it("uses the honest default reason when none supplied", async () => {
@@ -170,7 +194,7 @@ describe("kill switch — کلید قطع اضطراری", () => {
   });
 
   it("mode change while killed throws 409 AGENT_KILLED — re-arm is the only path", async () => {
-    await expect(setAgentMode(userA.id, "PILOT")).rejects.toMatchObject({
+    await expect(setAgentMode(userA.id, "OPERATOR")).rejects.toMatchObject({
       status: 409,
       code: "AGENT_KILLED",
     });

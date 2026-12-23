@@ -68,6 +68,28 @@ export async function hashPassword(password: string): Promise<string> {
   return `pbkdf2$${ALGO}$${ITERATIONS}$${toBase64(salt)}$${toBase64(hash)}`;
 }
 
+/**
+ * Smooth legacy-hash upgrade (hardening wave): true when a stored hash was
+ * created with FEWER iterations than the current target — i.e. it should be
+ * transparently re-hashed at the current parameters right after a SUCCESSFUL
+ * verification (never before: the stored hash must stay verifiable until the
+ * new one exists). Never suggests a downgrade: a hash created with MORE
+ * iterations stays exactly as it is. A malformed/foreign-format hash returns
+ * false — verification already failed for those, so there is nothing to
+ * upgrade.
+ */
+export function hashNeedsUpgrade(stored: string): boolean {
+  try {
+    const parts = stored.split("$");
+    if (parts.length !== 5 || parts[0] !== "pbkdf2" || parts[1] !== ALGO) return false;
+    const iterations = Number(parts[2]);
+    if (!Number.isFinite(iterations) || iterations < 1) return false;
+    return iterations < ITERATIONS;
+  } catch {
+    return false;
+  }
+}
+
 export async function verifyPassword(password: string, stored: string): Promise<boolean> {
   try {
     const parts = stored.split("$");

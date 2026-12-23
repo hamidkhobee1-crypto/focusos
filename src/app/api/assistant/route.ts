@@ -18,6 +18,7 @@ import {
 } from "@/lib/assistant";
 import { runModelText } from "@/lib/ai/run";
 import { sanitizeUntrustedText } from "@/lib/ai/guard";
+import { assertMonthlyAiCap } from "@/lib/ai/quota";
 import { ApiError, jsonOk, withApi } from "@/lib/api/response";
 import { db } from "@/lib/db";
 
@@ -56,6 +57,9 @@ export const POST = withApi(
   { auth: true, rateLimit: { key: "assistant", max: 12, windowMs: 5 * 60_000 } },
   async ({ req, user }) => {
     if (!user) throw new ApiError(401, "UNAUTHORIZED", "برای این عملیات باید وارد سیستم شوید.");
+    // Hardening wave — the monthly cap (aiMonthlyRequestCap) is enforced here
+    // for the first time; cap 0 = uncapped (per-route limits still apply).
+    await assertMonthlyAiCap(user.id);
     const body = assistantRequestSchema.parse(await req.json());
 
     // Inject the real-project context right before the last user message.

@@ -17,6 +17,7 @@ import {
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { api } from "@/components/shared/api-client";
+import { safeInternalNext } from "@/lib/safe-redirect";
 import type { UserDto } from "@/components/shared/api-types";
 
 function LoginForm() {
@@ -36,8 +37,11 @@ function LoginForm() {
         method: "POST",
         body: JSON.stringify({ email, password }),
       });
-      const next = searchParams.get("next");
-      router.replace(next && next.startsWith("/") ? next : "/dashboard");
+      // Hardening wave: `next` goes through the ONE safe resolver — a raw
+      // startsWith("/") check used to accept protocol-relative (//evil.com)
+      // and backslash (/\evil.com) forms that the browser resolves as
+      // cross-origin navigations (open redirect on a crafted login link).
+      router.replace(safeInternalNext(searchParams.get("next")));
       router.refresh();
     } catch (err) {
       const message = err instanceof Error ? err.message : "خطای شبکه — دوباره تلاش کنید";
