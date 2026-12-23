@@ -66,7 +66,7 @@ export interface AgentTickResult {
   killed: boolean;
   killReason: string;
   killPreviousMode: string;
-  skipped: { quietHours: boolean; capReached: boolean; noTasks: boolean };
+  skipped: { quietHours: boolean; capReached: boolean; noTasks: boolean; leaseBusy: boolean };
   briefing: AgentBriefing;
   recommendations: Suggestion[];
   autoActions: AgentAutoAction[];
@@ -76,6 +76,19 @@ export interface AgentTickResult {
 }
 
 const OPEN_STATUSES = new Set(["TODO", "IN_PROGRESS", "REVIEW"]);
+
+/**
+ * Security-audit fix — per-user tick lease TTL. One heartbeat per user at a
+ * time: the page poll and the scheduled sweep (or two tabs) both hit the
+ * same engine, and the old code serialized NOTHING, so concurrent ticks
+ * duplicated PLAN_ENSURED items and raced the deadline-warning dedupe.
+ * The lease lives in UserSettings.agentTickLeaseAt (one atomic conditional
+ * UPDATE decides the winner). A tick that crashed mid-way leaves the lease
+ * behind; after this TTL any other tick may take over. 120s comfortably
+ * covers a bounded tick (every DB op has its own 5s deadline) while never
+ * blocking a user for long after an abandoned run.
+ */
+export const AGENT_TICK_LEASE_TTL_MS = 120_000;
 
 /**
  * Wave #83 — the caller may pass the settings row it ALREADY upserted
@@ -207,7 +220,7 @@ export async function agentTick(
       killed: true,
       killReason,
       killPreviousMode,
-      skipped: { quietHours: false, capReached: false, noTasks: false },
+      skipped: { quietHours: false, capReached: false, noTasks: false, leaseBusy: false },
       briefing,
       recommendations: [],
       autoActions: [],
@@ -224,7 +237,7 @@ export async function agentTick(
       killed: false,
       killReason,
       killPreviousMode,
-      skipped: { quietHours: false, capReached: false, noTasks: false },
+      skipped: { quietHours: false, capReached: false, noTasks: false, leaseBusy: false },
       briefing,
       recommendations: [],
       autoActions: [],
@@ -234,117 +247,235 @@ export async function agentTick(
     };
   }
 
-  const quietNow = isQuietHour(prefs, hourInTz(now, opts.tz));
-  const capReached = actionsUsedToday >= prefs.maxActionsPerDay;
-
-  const base: AgentTickResult = {
-    mode,
-    killed: false,
-    killReason,
-    killPreviousMode,
-    skipped: { quietHours: quietNow, capReached, noTasks: suggest.suggestions.length === 0 },
-    briefing,
-    recommendations: suggest.suggestions,
-    autoActions: [],
-    actionsUsedToday,
-    actionsCapToday: prefs.maxActionsPerDay,
-    prefs,
-  };
-
-  // Quiet hours: the agent makes no pushes (assessment still available on the page).
-  if (quietNow) {
-    return base;
+  // ── Per-user tick lease (security-audit fix): exactly ONE heartbeat per ──
+  // user at a time. The acquisition is ONE atomic conditional UPDATE — the
+  // lease is taken only when it is free or older than the TTL — so under any
+  // interleaving (page poll vs scheduled sweep vs two tabs) exactly one tick
+  // proceeds. A loser returns an honest leaseBusy result WITHOUT running any
+  // action; the winner's work is the same work the loser would have done.
+  const leaseCutoff = new Date(now.getTime() - AGENT_TICK_LEASE_TTL_MS);
+  const acquired = await db.userSettings.updateMany({
+    where: { userId, OR: [{ agentTickLeaseAt: null }, { agentTickLeaseAt: { lt: leaseCutoff } }] },
+    data: { agentTickLeaseAt: now },
+  });
+  if (acquired.count === 0) {
+    return {
+      mode,
+      killed: false,
+      killReason,
+      killPreviousMode,
+      skipped: { quietHours: false, capReached: false, noTasks: false, leaseBusy: true },
+      briefing,
+      recommendations: [],
+      autoActions: [],
+      actionsUsedToday,
+      actionsCapToday: prefs.maxActionsPerDay,
+      prefs,
+    };
   }
 
-  const autoActions: AgentAutoAction[] = [];
-  let used = actionsUsedToday;
+  try {
+    // The lease is ours: the counter and the fuse are re-read FRESH — the
+    // passed-in settings snapshot may predate the previous tick's counter
+    // write (the old code could clobber it with a stale count), and the
+    // fuse may have been blown AFTER this tick started (the kill switch
+    // must stop even an in-flight heartbeat from writing).
+    const fresh = await db.userSettings.findUnique({
+      where: { userId },
+      select: { agentKilledAt: true, agentKillReason: true, agentActionsDate: true, agentActionsCount: true },
+    });
+    if (fresh?.agentKilledAt != null) {
+      return {
+        mode: "OFF",
+        killed: true,
+        killReason: fresh.agentKillReason ?? "",
+        killPreviousMode,
+        skipped: { quietHours: false, capReached: false, noTasks: false, leaseBusy: false },
+        briefing,
+        recommendations: [],
+        autoActions: [],
+        actionsUsedToday: resolveActionsCount(fresh.agentActionsDate, fresh.agentActionsCount, today),
+        actionsCapToday: prefs.maxActionsPerDay,
+        prefs,
+      };
+    }
+    // Truthful counter: the previous tick's write (if any) landed before we
+    // took the lease, so this read is authoritative for the cap math below.
+    const usedStart = resolveActionsCount(fresh?.agentActionsDate ?? settings.agentActionsDate, fresh?.agentActionsCount ?? settings.agentActionsCount, today);
 
-  // ── PILOT auto-action 1: ensure today's plan exists (once per day, capped). ──
-  if (mode === "PILOT" && !capReached && !briefing.restDay && briefing.planItems === 0 && suggest.suggestions.length > 0) {
-    const planRow = await db.dailyPlan.upsert({
-      where: { userId_date: { userId, date: today } },
-      create: { userId, date: today, capacityMinutes: settings.dailyCapacityMinutes },
-      update: {},
-    });
-    // Wave #83 — the item creates are INDEPENDENT rows (distinct order values
-    // computed inline), so they run in PARALLEL: identical rows, identical
-    // order fields, fewer sequential roundtrips on the agent path.
-    await Promise.all(
-      suggest.suggestions.map((s, idx) =>
-        db.dailyPlanItem.create({
-          data: {
-            planId: planRow.id,
-            taskId: s.taskId,
-            title: s.title,
-            plannedMinutes: s.plannedMinutes,
-            order: 10 + idx,
-            suggestionScore: s.score,
-            reasonsJson: JSON.stringify(s.reasons ?? []),
-            source: "SYSTEM",
-          },
-        })
-      )
-    );
-    autoActions.push({
-      type: "PLAN_ENSURED",
-      detail: `${suggest.suggestions.length} اقدام برای امروز در برنامه ثبت شد`,
-      reason: "خلبان: برنامهٔ روز خالی بود و وظیفهٔ واقعی برای شروع وجود دارد",
-    });
-    used += 1;
-    await writeAudit({
-      userId,
-      action: "agent.plan_ensured",
-      entity: "DailyPlan",
-      entityId: planRow.id,
-      meta: { date: today, items: suggest.suggestions.length, mode },
-      ip: opts.ip,
-    });
-  }
+    const quietNow = isQuietHour(prefs, hourInTz(now, opts.tz));
+    const capReached = usedStart >= prefs.maxActionsPerDay;
 
-  // ── PILOT auto-action 2: deadline warnings — ONE per day per user. ──
-  // Wave #71: the scheduled heartbeat runs the tick up to 12×/day, so a
-  // repeated "overdue" push for the same task set would become noise. The
-  // dedupe key already carries the date (agent-deadline-<today>); the engine
-  // now checks it before writing, making the warning genuinely once-per-day
-  // instead of "until the cap absorbs it" (honest: LESS push, never more).
-  if (mode === "PILOT" && !briefing.restDay && briefing.overdueTasks > 0 && used < prefs.maxActionsPerDay) {
-    const deadlineDedupeId = `agent-deadline-${today}`;
-    const alreadyNotified = await db.notification.findFirst({
-      where: { userId, type: "SYSTEM", relatedId: deadlineDedupeId },
-      select: { id: true },
-    });
-    if (!alreadyNotified) {
-      await notifyUser(userId, {
-        type: "SYSTEM",
-        title: "هشدار موعد ایجنت",
-        body: `${briefing.overdueTasks} وظیفهٔ باز موعدش گذشته است. اولویت اول: «${suggest.suggestions[0]?.title ?? briefing.nextDue?.title ?? ""}»`,
-        linkUrl: "/tasks",
-        relatedId: deadlineDedupeId,
+    const base: AgentTickResult = {
+      mode,
+      killed: false,
+      killReason,
+      killPreviousMode,
+      skipped: { quietHours: quietNow, capReached, noTasks: suggest.suggestions.length === 0, leaseBusy: false },
+      briefing,
+      recommendations: suggest.suggestions,
+      autoActions: [],
+      actionsUsedToday: usedStart,
+      actionsCapToday: prefs.maxActionsPerDay,
+      prefs,
+    };
+
+    // Quiet hours: the agent makes no pushes (assessment still available on the page).
+    if (quietNow) {
+      return base;
+    }
+
+    const autoActions: AgentAutoAction[] = [];
+    let used = usedStart;
+
+    // Fuse re-check immediately before ANY write: a kill that lands while
+    // this tick is between its reads and its writes is honored — the
+    // in-flight heartbeat aborts without performing a single action. The
+    // FRESH reason travels with the abort (three laws: any halt carries its
+    // real reason, not a stale snapshot).
+    async function freshFuse(): Promise<{ agentKilledAt: Date | null; agentKillReason: string }> {
+      return (
+        (await db.userSettings.findUnique({
+          where: { userId },
+          select: { agentKilledAt: true, agentKillReason: true },
+        })) ?? { agentKilledAt: null, agentKillReason: "" }
+      );
+    }
+
+    // ── PILOT auto-action 1: ensure today's plan exists (once per day, capped). ──
+    if (mode === "PILOT" && !capReached && !briefing.restDay && briefing.planItems === 0 && suggest.suggestions.length > 0) {
+      const fuse = await freshFuse();
+      if (fuse.agentKilledAt != null) {
+        return {
+          mode: "OFF",
+          killed: true,
+          killReason: fuse.agentKillReason,
+          killPreviousMode,
+          skipped: { quietHours: false, capReached: false, noTasks: false, leaseBusy: false },
+          briefing,
+          recommendations: [],
+          autoActions: [],
+          actionsUsedToday: used,
+          actionsCapToday: prefs.maxActionsPerDay,
+          prefs,
+        };
+      }
+      // Atomicity fix (security audit): the plan row and its items are ONE
+      // unit — the old shape (upsert, then independent parallel creates)
+      // could leave a plan with NO items if the process died between the two
+      // steps, and a crash mid-creates left a partial set. One interactive
+      // transaction: all-or-nothing, every operation still bounded by its
+      // own 5s DB deadline. The creates are sequential by necessity (a
+      // Prisma interactive tx client must be used sequentially) — bounded
+      // at maxItems suggestions, so the roundtrip cost stays tiny; the
+      // wave-#83 parallelism note is superseded by the atomicity contract.
+      const planRowId = await db.$transaction(async (tx) => {
+        const planRow = await tx.dailyPlan.upsert({
+          where: { userId_date: { userId, date: today } },
+          create: { userId, date: today, capacityMinutes: settings.dailyCapacityMinutes },
+          update: {},
+        });
+        for (let idx = 0; idx < suggest.suggestions.length; idx++) {
+          const s = suggest.suggestions[idx]!;
+          await tx.dailyPlanItem.create({
+            data: {
+              planId: planRow.id,
+              taskId: s.taskId,
+              title: s.title,
+              plannedMinutes: s.plannedMinutes,
+              order: 10 + idx,
+              suggestionScore: s.score,
+              reasonsJson: JSON.stringify(s.reasons ?? []),
+              source: "SYSTEM",
+            },
+          });
+        }
+        return planRow.id;
       });
       autoActions.push({
-        type: "DEADLINE_WARNING",
-        detail: `هشدار برای ${briefing.overdueTasks} وظیفهٔ عقب‌افتاده ارسال شد`,
-        reason: "خلبان: موعد گذشته بدون اقدام، ریسک اجرا را بالا می‌برد",
+        type: "PLAN_ENSURED",
+        detail: `${suggest.suggestions.length} اقدام برای امروز در برنامه ثبت شد`,
+        reason: "خلبان: برنامهٔ روز خالی بود و وظیفهٔ واقعی برای شروع وجود دارد",
       });
       used += 1;
       await writeAudit({
         userId,
-        action: "agent.deadline_warning",
-        entity: "Task",
-        meta: { date: today, overdue: briefing.overdueTasks, mode },
+        action: "agent.plan_ensured",
+        entity: "DailyPlan",
+        entityId: planRowId,
+        meta: { date: today, items: suggest.suggestions.length, mode },
         ip: opts.ip,
       });
     }
-  }
 
-  if (autoActions.length > 0) {
-    await db.userSettings.update({
-      where: { userId },
-      data: { agentActionsDate: today, agentActionsCount: used, agentLastTickAt: now },
-    });
-  } else {
-    await db.userSettings.update({ where: { userId }, data: { agentLastTickAt: now } });
-  }
+    // ── PILOT auto-action 2: deadline warnings — ONE per day per user. ──
+    // Wave #71: the scheduled heartbeat runs the tick up to 12×/day, so a
+    // repeated "overdue" push for the same task set would become noise. The
+    // dedupe key already carries the date (agent-deadline-<today>); the engine
+    // now checks it before writing, making the warning genuinely once-per-day
+    // instead of "until the cap absorbs it" (honest: LESS push, never more).
+    if (mode === "PILOT" && !briefing.restDay && briefing.overdueTasks > 0 && used < prefs.maxActionsPerDay) {
+      const fuse = await freshFuse();
+      if (fuse.agentKilledAt != null) {
+        return {
+          mode: "OFF",
+          killed: true,
+          killReason: fuse.agentKillReason,
+          killPreviousMode,
+          skipped: { quietHours: false, capReached: false, noTasks: false, leaseBusy: false },
+          briefing,
+          recommendations: [],
+          autoActions: [],
+          actionsUsedToday: used,
+          actionsCapToday: prefs.maxActionsPerDay,
+          prefs,
+        };
+      }
+      const deadlineDedupeId = `agent-deadline-${today}`;
+      const alreadyNotified = await db.notification.findFirst({
+        where: { userId, type: "SYSTEM", relatedId: deadlineDedupeId },
+        select: { id: true },
+      });
+      if (!alreadyNotified) {
+        await notifyUser(userId, {
+          type: "SYSTEM",
+          title: "هشدار موعد ایجنت",
+          body: `${briefing.overdueTasks} وظیفهٔ باز موعدش گذشته است. اولویت اول: «${suggest.suggestions[0]?.title ?? briefing.nextDue?.title ?? ""}»`,
+          linkUrl: "/tasks",
+          relatedId: deadlineDedupeId,
+        });
+        autoActions.push({
+          type: "DEADLINE_WARNING",
+          detail: `هشدار برای ${briefing.overdueTasks} وظیفهٔ عقب‌افتاده ارسال شد`,
+          reason: "خلبان: موعد گذشته بدون اقدام، ریسک اجرا را بالا می‌برد",
+        });
+        used += 1;
+        await writeAudit({
+          userId,
+          action: "agent.deadline_warning",
+          entity: "Task",
+          meta: { date: today, overdue: briefing.overdueTasks, mode },
+          ip: opts.ip,
+        });
+      }
+    }
 
-  return { ...base, autoActions, actionsUsedToday: used };
+    if (autoActions.length > 0) {
+      await db.userSettings.update({
+        where: { userId },
+        data: { agentActionsDate: today, agentActionsCount: used, agentLastTickAt: now },
+      });
+    } else {
+      await db.userSettings.update({ where: { userId }, data: { agentLastTickAt: now } });
+    }
+
+    return { ...base, autoActions, actionsUsedToday: used };
+  } finally {
+    // Release the lease ONLY if it is still ours (a kill/rearm, or another
+    // tick that legitimately took over after a TTL expiry, must never be
+    // cleared by this finally).
+    await db.userSettings
+      .updateMany({ where: { userId, agentTickLeaseAt: now }, data: { agentTickLeaseAt: null } })
+      .catch(() => undefined);
+  }
 }

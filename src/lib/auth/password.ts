@@ -68,6 +68,36 @@ export async function hashPassword(password: string): Promise<string> {
   return `pbkdf2$${ALGO}$${ITERATIONS}$${toBase64(salt)}$${toBase64(hash)}`;
 }
 
+/**
+ * Parse the iteration count out of a stored hash WITHOUT deriving anything.
+ * Returns null for malformed rows — the caller must treat null as "do not
+ * touch" (a broken hash is never 'upgraded' into a working one).
+ */
+export function storedIterations(stored: string): number | null {
+  try {
+    const parts = stored.split("$");
+    if (parts.length !== 5 || parts[0] !== "pbkdf2" || parts[1] !== ALGO) return null;
+    const iterations = Number(parts[2]);
+    if (!Number.isFinite(iterations) || iterations < 1) return null;
+    return Math.floor(iterations);
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * True when a stored hash verifies with FEWER iterations than the current
+ * target (e.g. a row created on a platform with a lower cap, or under an
+ * earlier deployment default). Those accounts keep logging in — the format
+ * is self-describing and verification always uses the stored count — but
+ * each successful login re-hashes with the CURRENT target (transparent
+ * upgrade, no lockout, no forced reset).
+ */
+export function needsHashUpgrade(stored: string): boolean {
+  const iters = storedIterations(stored);
+  return iters !== null && iters < ITERATIONS;
+}
+
 export async function verifyPassword(password: string, stored: string): Promise<boolean> {
   try {
     const parts = stored.split("$");
@@ -83,4 +113,17 @@ export async function verifyPassword(password: string, stored: string): Promise<
   } catch {
     return false;
   }
+}
+
+/**
+ * The stored format is self-describing, so an OLD hash (lower iteration
+ * count) still verifies — old accounts are never locked out by an upgrade.
+ * This helper is the honest, non-destructive complement: re-hash the SAME
+ * verified password at the CURRENT iteration target. Call it only after
+ * verifyPassword succeeded on the plaintext, and persist the result without
+ * ever logging or returning the plaintext. A failed upgrade MUST NOT block
+ * the login — the old row remains valid.
+ */
+export async function upgradePasswordHash(password: string): Promise<string> {
+  return hashPassword(password);
 }

@@ -2,7 +2,7 @@
 
 import { ApiError, jsonOk, withApi } from "@/lib/api/response";
 import { clientIp } from "@/lib/api/origin";
-import { verifyPassword } from "@/lib/auth/password";
+import { needsHashUpgrade, upgradePasswordHash, verifyPassword } from "@/lib/auth/password";
 import { signSession, sessionCookieOptions } from "@/lib/auth/session";
 import { env } from "@/lib/env";
 import { loginSchema } from "@/lib/validation/schemas";
@@ -26,7 +26,26 @@ export const POST = withApi(
       });
       throw new ApiError(401, "INVALID_CREDENTIALS", "ایمیل یا گذرواژه نادرست است.");
     }
-    await writeAudit({ userId: user.id, action: "auth.login", entity: "User", entityId: user.id, ip });
+    // Transparent hash upgrade (security audit fix): a row stored with fewer
+    // iterations than the current target (older deployment default, lower
+    // platform cap) still verifies — the format is self-describing — so old
+    // accounts are NEVER locked out. But every successful login re-hashes the
+    // SAME verified password at the CURRENT target. Best-effort: an upgrade
+    // failure must not block the login (the old row stays valid); the audit
+    // row records whether it actually happened, never the password.
+    let hashUpgraded = false;
+    if (needsHashUpgrade(user.passwordHash)) {
+      try {
+        await db.user.update({
+          where: { id: user.id },
+          data: { passwordHash: await upgradePasswordHash(body.password) },
+        });
+        hashUpgraded = true;
+      } catch (error) {
+        console.error("[auth] password hash upgrade failed (login continues):", error);
+      }
+    }
+    await writeAudit({ userId: user.id, action: "auth.login", entity: "User", entityId: user.id, meta: { hashUpgraded }, ip });
     const res = jsonOk({ user: { id: user.id, email: user.email, name: user.name } });
     res.cookies.set(
       env.focus.cookieName,

@@ -51,12 +51,25 @@ export function withApi<P = Record<string, string>>(
       if (!["GET", "HEAD", "OPTIONS"].includes(req.method)) {
         assertSameOrigin(req);
       }
+      let user: SessionUser | null = null;
+      if (opts.auth) {
+        // Resolved BEFORE the limiter so authenticated requests can be
+        // limited per USER (below). Anonymous callers never reach a DB read
+        // here: getSessionUser fails on the cookie signature alone.
+        user = await getSessionUser();
+      }
       if (opts.rateLimit) {
-        const ip = clientIp(req);
+        // Independent per-identity policies (security audit fix): on
+        // authenticated routes the USER is the primary key — a shared
+        // office/NAT IP must not let one user exhaust another's budget,
+        // and per-user budgets stay uniform across the user's own devices.
+        // Unauthenticated routes (and anonymous hits on auth routes) keep
+        // the IP key — CF-Connecting-IP, fallback XFF (see origin.ts).
+        const identity = user ? `user:${user.id}` : `ip:${clientIp(req)}`;
         // Phase G: L1 in-memory fast path + L2 durable Turso counter — the
         // limit is now uniform across runtime isolates (Phase F finding).
         const res = await enforceRateLimit(
-          `${opts.rateLimit.key}:${ip}`,
+          `${opts.rateLimit.key}:${identity}`,
           opts.rateLimit.max,
           opts.rateLimit.windowMs
         );
@@ -68,9 +81,7 @@ export function withApi<P = Record<string, string>>(
           );
         }
       }
-      let user: SessionUser | null = null;
       if (opts.auth) {
-        user = await getSessionUser();
         if (!user) throw new ApiError(401, "UNAUTHORIZED", "برای این عملیات باید وارد سیستم شوید.");
       }
       const params = (ctx?.params ? await ctx.params : {}) as P;

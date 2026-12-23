@@ -2,13 +2,22 @@
  * Origin validation (defense-in-depth against CSRF) and client IP extraction.
  * Browsers also enforce SameSite=Lax cookies; this adds a server-side check.
  *
- * Behind reverse proxies / serverless gateways / preview tunnels the Host
- * header is rewritten to an internal address, so Origin is matched against a
- * set of TRUSTED hosts instead of a single Host header:
- *   - `Host` request header
- *   - `X-Forwarded-Host` (first hop) when the front proxy sets it
- *   - hosts of explicitly declared public origins: APP_URL and TRUSTED_ORIGINS
- *     (comma-separated) — the deployment's authoritative public addresses.
+ * Origin is matched against a set of TRUSTED hosts built ONLY from sources
+ * the deployment controls:
+ *   - `Host` request header (rewritten by proxies to an internal address —
+ *     still trusted, because it is always the address the edge actually
+ *     routed the request to);
+ *   - hosts of explicitly declared public origins: APP_URL and
+ *     TRUSTED_ORIGINS (comma-separated) — the deployment's authoritative
+ *     public addresses.
+ *
+ * X-Forwarded-Host is deliberately NOT trusted (security audit fix):
+ * unlike Host, it is a client-controllable header on every hop that does
+ * not strip it. Trusting it let an attacker present Origin: https://evil.com
+ * together with X-Forwarded-Host: evil.com and pass the CSRF gate against
+ * any cookie-bearing victim. The deployment's real public hosts are declared
+ * in APP_URL / TRUSTED_ORIGINS — declared config, never request headers.
+ *
  * The core logic is framework-free so unit tests can run in plain Node.
  */
 
@@ -25,7 +34,6 @@ function hostOf(url: string): string | null {
 
 export interface OriginContext {
   host?: string | null;
-  xForwardedHost?: string | null;
   appUrl?: string | null;
   trustedOrigins?: string | null;
 }
@@ -38,9 +46,7 @@ export function trustedHostSet(ctx: OriginContext): Set<string> {
     if (trimmed) hosts.add(trimmed);
   };
   add(ctx.host);
-  // First hop in a comma-separated X-Forwarded-Host chain is the outer proxy.
-  const fwdHost = ctx.xForwardedHost?.split(",")[0]?.trim();
-  add(fwdHost);
+  // NOTE: X-Forwarded-Host is intentionally absent — see the module docs.
   add(ctx.appUrl ? hostOf(ctx.appUrl) : null);
   for (const entry of ctx.trustedOrigins?.split(",") ?? []) {
     add(hostOf(entry.trim()));
@@ -57,7 +63,6 @@ export function assertSameOrigin(req: NextRequest): void {
   }
   const trusted = trustedHostSet({
     host: req.headers.get("host"),
-    xForwardedHost: req.headers.get("x-forwarded-host"),
     appUrl: process.env.APP_URL,
     trustedOrigins: process.env.TRUSTED_ORIGINS,
   });
