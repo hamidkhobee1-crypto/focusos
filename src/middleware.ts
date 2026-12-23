@@ -107,6 +107,14 @@ export async function middleware(req: NextRequest): Promise<NextResponse> {
   }
 
   response.headers.set("Content-Security-Policy", buildCsp(nonce, isProd));
+  // Reconciliation wave 0.27.1-E — HSTS in production only: once the browser
+  // has seen it, every http:// navigation is upgraded before it leaves the
+  // client (the CSP already carries upgrade-insecure-requests; HSTS covers
+  // the first navigation too and strips scheme downgrades for 2 years).
+  // Dev stays header-free so http://localhost keeps working without warnings.
+  if (isProd) {
+    response.headers.set("Strict-Transport-Security", "max-age=63072000; includeSubDomains");
+  }
   response.headers.set("X-Content-Type-Options", "nosniff");
   response.headers.set("X-Frame-Options", "DENY");
   response.headers.set("Referrer-Policy", "strict-origin-when-cross-origin");

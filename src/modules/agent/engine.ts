@@ -14,7 +14,12 @@
  *                silent otherwise — zero recommendations, zero writes,
  *                zero notifications, no lease, no telemetry write.
  *   ADVISOR    — assessment + recommendations only (read-only).
- *   COPILOT    — ADVISOR + one-tap quick actions the user confirms (client side).
+ *   COPILOT    — ADVISOR + real approval flow (reconciliation wave
+ *                0.27.1-E): the day's suggestions persist as ONE PENDING
+ *                AgentAction row; the user approves/rejects through CAS
+ *                endpoints and an approve lands the items in today's plan
+ *                exactly once. Bounded, once-per-day (unique dedupeKey),
+ *                capped, fuse-checked, audited, notified.
  *   OPERATOR   — COPILOT + bounded AUTO actions (ensure the day's plan,
  *                deadline warnings), each logged, capped by prefs. The old
  *                PILOT tier under its canonical name — stored legacy rows
@@ -34,6 +39,7 @@
  * plainly; no capability is ever faked.
  */
 
+import { Prisma } from "@prisma/client";
 import { db } from "@/lib/db";
 import { writeAudit } from "@/lib/audit";
 import { notifyUser } from "@/lib/notifications";
@@ -47,10 +53,19 @@ import {
   isQuietHour,
   resolveActionsCount,
   canAutoAction,
+  canQuickAction,
   canSupervise,
   type AgentMode,
   type AgentPrefs,
 } from "@/lib/agent-prefs";
+
+/**
+ * COPILOT pending approval bound (reconciliation wave 0.27.1-E): the
+ * persisted payload carries at most the top-3 suggestions the engine
+ * already ranks — an approval is a bounded, reviewable unit, never a
+ * dump of the whole candidate list.
+ */
+const COPILOT_PENDING_MAX_ITEMS = 3;
 
 export interface AgentBriefing {
   today: string; // YYYY-MM-DD in the user tz
@@ -66,7 +81,11 @@ export interface AgentBriefing {
   nextDue: { title: string; dueDate: string; overdue: boolean } | null;
 }
 
-export type AgentAutoActionType = "PLAN_ENSURED" | "DEADLINE_WARNING" | "SUPERVISION_REPORT";
+export type AgentAutoActionType =
+  | "PLAN_ENSURED"
+  | "DEADLINE_WARNING"
+  | "SUPERVISION_REPORT"
+  | "COPILOT_PENDING";
 
 export interface AgentAutoAction {
   type: AgentAutoActionType;
@@ -362,6 +381,81 @@ export async function agentTick(
     const autoActions: AgentAutoAction[] = [];
     let used = usedStart;
 
+    // ── COPILOT real approval flow (reconciliation wave 0.27.1-E) ──
+    // Until this wave the COPILOT tier's «اقدام با تأیید کاربر» was a client
+    // side-only claim: nothing persisted, nothing to confirm on the server.
+    // Now the tier's tick persists the day's suggestions as ONE PENDING
+    // AgentAction row (payload = the exact suggestions, byte-honest), once
+    // per day by the unique dedupeKey (a racing second tick loses with an
+    // honest P2002 skip — the same "unique constraint is the authority"
+    // contract as plan generation), counts against the same daily cap,
+    // re-checks the fresh fuse right before the write, notifies once and
+    // audits. OPERATOR/SUPERVISOR deliberately skip this block: their
+    // PLAN_ENSURED already writes the plan directly.
+    if (canQuickAction(mode) && !canAutoAction(mode) && !capReached && suggest.suggestions.length > 0) {
+      const fuse = await freshFuse();
+      if (fuse.agentKilledAt != null) {
+        return {
+          mode: "OFF",
+          killed: true,
+          killReason: fuse.agentKillReason,
+          killPreviousMode,
+          skipped: { quietHours: false, capReached: false, noTasks: false, leaseBusy: false },
+          briefing,
+          recommendations: [],
+          autoActions: [],
+          actionsUsedToday: used,
+          actionsCapToday: prefs.maxActionsPerDay,
+          prefs,
+        };
+      }
+      const dedupeKey = `agent-copilot-${userId}-${today}`;
+      const payload = suggest.suggestions.slice(0, COPILOT_PENDING_MAX_ITEMS);
+      const created = await db.agentAction
+        .create({
+          data: {
+            userId,
+            type: "PLAN_SUGGESTION",
+            payloadJson: JSON.stringify(payload),
+            status: "PENDING",
+            detail: `${payload.length} پیشنهاد برای امروز — منتظر تأیید شما`,
+            dedupeKey,
+          },
+        })
+        .catch((error: unknown) => {
+          // Lost the once-per-day race (a concurrent tick created the row):
+          // an honest skip, never a duplicate pending approval.
+          if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2002") {
+            return null;
+          }
+          throw error;
+        });
+      if (created) {
+        autoActions.push({
+          type: "COPILOT_PENDING",
+          detail: `${payload.length} پیشنهاد در انتظار تأیید شما ثبت شد`,
+          reason: "هم‌خلبان: اقدام فقط با تأیید صریح شما انجام می‌شود",
+        });
+        used += 1;
+        await notifyUser(userId, {
+          type: "SYSTEM",
+          title: "پیشنهادهای در انتظار تأیید",
+          body: `${payload.length} اقدام پیشنهادی برای امروز آماده است — تأیید یا رد کنید.`,
+          linkUrl: "/agent",
+          relatedId: dedupeKey,
+        });
+        await writeAudit({
+          userId,
+          action: "agent.copilot_pending_created",
+          entity: "AgentAction",
+          entityId: created.id,
+          meta: { date: today, items: payload.length, mode, dedupeKey },
+          ip: opts.ip,
+        });
+      }
+    }
+
+
     // Fuse re-check immediately before ANY write: a kill that lands while
     // this tick is between its reads and its writes is honored — the
     // in-flight heartbeat aborts without performing a single action. The
@@ -413,18 +507,29 @@ export async function agentTick(
         });
         for (let idx = 0; idx < suggest.suggestions.length; idx++) {
           const s = suggest.suggestions[idx]!;
-          await tx.dailyPlanItem.create({
-            data: {
-              planId: planRow.id,
-              taskId: s.taskId,
-              title: s.title,
-              plannedMinutes: s.plannedMinutes,
-              order: 10 + idx,
-              suggestionScore: s.score,
-              reasonsJson: JSON.stringify(s.reasons ?? []),
-              source: "SYSTEM",
-            },
-          });
+          try {
+            await tx.dailyPlanItem.create({
+              data: {
+                planId: planRow.id,
+                taskId: s.taskId,
+                title: s.title,
+                plannedMinutes: s.plannedMinutes,
+                order: 10 + idx,
+                suggestionScore: s.score,
+                reasonsJson: JSON.stringify(s.reasons ?? []),
+                source: "SYSTEM",
+              },
+            });
+          } catch (error) {
+            // Reconciliation wave 0.27.1-E: the (planId, taskId) unique index
+            // is the idempotency authority. A concurrent USER item for the
+            // same task landing between the planItems===0 read and this write
+            // is «already planned» — absorbed honestly, never a 500, never a
+            // duplicate row.
+            if (!(error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2002")) {
+              throw error;
+            }
+          }
         }
         return planRow.id;
       });
