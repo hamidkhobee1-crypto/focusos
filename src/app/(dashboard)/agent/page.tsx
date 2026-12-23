@@ -23,9 +23,12 @@
 import * as React from "react";
 import {
   AlertTriangle,
+  Bell,
   BellRing,
   Bot,
+  Check,
   Clock,
+  Crown,
   Eye,
   Gauge,
   Hourglass,
@@ -36,6 +39,7 @@ import {
   ShieldBan,
   ShieldCheck,
   Sparkles,
+  X,
 } from "lucide-react";
 import { toast } from "@/lib/toast";
 import { Button } from "@/components/ui/button";
@@ -61,6 +65,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { PageHeader } from "@/components/shared/page-header";
 import { VoiceGuide } from "@/components/shared/voice-guide";
 import { EmptyState } from "@/components/shared/empty-state";
+import { AgentProposalsCard } from "@/components/shared/agent-proposals-card";
 import { formatDateTimeFa, formatFa } from "@/components/shared/format";
 import { api, ApiClientError } from "@/components/shared/api-client";
 import { agentModeLabel } from "@/components/shared/agent-indicator";
@@ -69,7 +74,7 @@ import { parseAgentPrefs } from "@/lib/agent-prefs";
 import type { ReminderSweepLastView } from "@/modules/notifications/sweep-last";
 import { cn } from "@/lib/utils";
 
-type AgentMode = "OFF" | "ADVISOR" | "COPILOT" | "PILOT";
+type AgentMode = "OFF" | "OBSERVER" | "ADVISOR" | "COPILOT" | "OPERATOR" | "SUPERVISOR";
 
 type AgentState = AgentSnapshot;
 
@@ -124,25 +129,39 @@ const MODES: { value: AgentMode; label: string; title: string; description: stri
     icon: ShieldBan,
   },
   {
+    value: "OBSERVER",
+    label: "ناظر",
+    title: "فقط ارزیابی و پیشنهاد",
+    description: "وضعیت را تحلیل می‌کند و سه اقدام بعدی را با چرایی پیشنهاد می‌دهد؛ هیچ داده‌ای را تغییر نمی‌دهد و هیچ پیامی نمی‌فرستد.",
+    icon: Eye,
+  },
+  {
     value: "ADVISOR",
     label: "مشاور",
-    title: "فقط ارزیابی و پیشنهاد",
-    description: "وضعیت را تحلیل می‌کند و سه اقدام بعدی را با چرایی پیشنهاد می‌دهد؛ هیچ داده‌ای را تغییر نمی‌دهد.",
-    icon: Eye,
+    title: "ارزیابی + هشدار موعد",
+    description: "همان ارزیابی ناظر، به‌اضافهٔ هشدار واقعی برای موعدهای عقب‌افتاده — حداکثر یک هشدار در روز.",
+    icon: Bell,
   },
   {
     value: "COPILOT",
     label: "همکار",
-    title: "پیشنهاد + اقدام با تأیید تو",
-    description: "همان هدایت مشاور، به‌اضافهٔ دکمهٔ شروع تمرکز آماده — هر اقدام با یک لمس خودت انجام می‌شود.",
+    title: "پیشنهاد واقعی با تأیید تو",
+    description: "برنامهٔ روز را به‌صورت یک «پیشنهاد» ثبت می‌کند؛ هیچ‌چیز بدون تأیید تو اجرا نمی‌شود — تأیید و رد از همین صفحه انجام می‌شود.",
     icon: Bot,
   },
   {
-    value: "PILOT",
-    label: "خلبان",
+    value: "OPERATOR",
+    label: "اپراتور",
     title: "اقدام خودکار محدود و ثبت‌شده",
     description: "برنامهٔ روز را خودش می‌سازد و هشدار موعد می‌دهد — هر اقدام لاگ می‌شود، سقف روزانه دارد و با کلید قطع فوراً متوقف می‌شود.",
     icon: Sparkles,
+  },
+  {
+    value: "SUPERVISOR",
+    label: "سرپرست",
+    title: "اپراتور + اجرای پیشنهادهای در انتظار",
+    description: "همان اپراتور، به‌اضافهٔ اجرای خودکار پیشنهادهایی که پاسخ نداده‌ای — با همان سقف و همان کلید قطع.",
+    icon: Crown,
   },
 ];
 
@@ -324,7 +343,7 @@ export default function AgentPage() {
   const briefing = tick?.briefing;
   const recommendations = tick?.recommendations ?? [];
   const autoActions = tick?.autoActions ?? [];
-  const quickActionEnabled = (mode === "COPILOT" || mode === "PILOT") && !killed;
+  const quickActionEnabled = (mode === "COPILOT" || mode === "OPERATOR" || mode === "SUPERVISOR") && !killed;
   const budgetValue = Math.max(1, Math.min(50, Number(budget) || 6));
   const lastTickFa = state?.lastTickAt
     ? new Date(state.lastTickAt).toLocaleString("fa-IR-u-ca-persian", {
@@ -442,6 +461,9 @@ export default function AgentPage() {
         </CardContent>
       </Card>
 
+      {/* Real approval queue (hardening wave): COPILOT proposals wait here. */}
+      <AgentProposalsCard onChanged={runTick} />
+
       {/* Briefing */}
       <Card>
         <CardHeader className="pb-3">
@@ -555,8 +577,8 @@ export default function AgentPage() {
         </CardContent>
       </Card>
 
-      {/* PILOT auto-action ledger */}
-      {mode === "PILOT" && !killed ? (
+      {/* OPERATOR/SUPERVISOR auto-action ledger */}
+      {(mode === "OPERATOR" || mode === "SUPERVISOR") && !killed ? (
         <Card>
           <CardHeader className="pb-3">
             <CardTitle className="flex items-center gap-2">

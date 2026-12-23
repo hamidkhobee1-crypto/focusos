@@ -13,7 +13,7 @@
  */
 
 export interface AgentSnapshot {
-  mode: "OFF" | "ADVISOR" | "COPILOT" | "PILOT";
+  mode: "OFF" | "OBSERVER" | "ADVISOR" | "COPILOT" | "OPERATOR" | "SUPERVISOR" | (string & {});
   killed: boolean;
   killReason: string;
   killPreviousMode: string;

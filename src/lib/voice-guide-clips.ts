@@ -10,6 +10,7 @@
  */
 export const VOICE_GUIDE_CLIPS = [
   "dashboard",
+  "direction",
   "ideas",
   "ideas-form",
   "scoring",

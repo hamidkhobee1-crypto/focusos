@@ -34,9 +34,12 @@ import { cn } from "@/lib/utils";
 
 const MODE_LABEL: Record<string, string> = {
   OFF: "خاموش",
+  OBSERVER: "ناظر",
   ADVISOR: "مشاور",
   COPILOT: "همکار",
-  PILOT: "خلبان",
+  OPERATOR: "اپراتور",
+  SUPERVISOR: "سرپرست",
+  PILOT: "خلبان (قدیمی — اپراتور)",
 };
 
 export function agentModeLabel(mode: string): string {

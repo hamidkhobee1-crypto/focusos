@@ -39,6 +39,7 @@ import { EmptyState } from "@/components/shared/empty-state";
 import { StatusBadge } from "@/components/shared/status-badge";
 import { StatCard } from "@/components/shared/stat-card";
 import { PageHeader } from "@/components/shared/page-header";
+import { MetricDefinition } from "@/components/shared/metric-definition";
 import { api } from "@/components/shared/api-client";
 import { FocusTrendChart, type TrendsDto } from "@/components/shared/trend-charts";
 import { extractPlan } from "@/components/shared/plan-utils";
@@ -680,6 +681,9 @@ export default function DashboardPage() {
         <Card className="md:col-span-2 xl:col-span-1">
           <CardHeader className="pb-3">
             <CardTitle className="text-base">پروژه اصلی</CardTitle>
+            <MetricDefinition>
+              تعریف: درصد پیشرفت = وظایف تمام‌شدهٔ پروژهٔ اصلی ÷ کل وظایف آن (گرد به درصد). منبع: وظیفه‌های پروژهٔ اصلی فعال؛ محاسبه سمت سرور در گزارش اجرا.
+            </MetricDefinition>
           </CardHeader>
           <CardContent>
             {hasPrimary && report.execution.primaryProject ? (
@@ -730,6 +734,9 @@ export default function DashboardPage() {
         <Card>
           <CardHeader className="pb-3">
             <CardTitle className="text-base">سه اقدام مهم امروز</CardTitle>
+            <MetricDefinition>
+              تعریف: سه وظیفهٔ باز با بالاترین امتیاز — وزن اولویت + نزدیکی موعد + تعداد وظایف وابسته (امتیازدهی قطعی suggestDailyTasks؛ هیچ هوش مصنوعی‌ای در این عدد نیست).
+            </MetricDefinition>
           </CardHeader>
           <CardContent>
             {topItems.length > 0 ? (
@@ -806,6 +813,9 @@ export default function DashboardPage() {
         <Card>
           <CardHeader className="pb-3">
             <CardTitle className="text-base">زمان تمرکز</CardTitle>
+            <MetricDefinition>
+              تعریف: مجموع دقیقه‌های جلسات تمرکز تکمیل‌شده در بازه. منبع: TimeEntry با منبع FOCUS؛ «امروز» = روز ساعت‌محلی شما، «این هفته» = ۷ روز گذشته.
+            </MetricDefinition>
           </CardHeader>
           <CardContent className="space-y-3">
             <div className="grid grid-cols-2 gap-3">

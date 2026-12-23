@@ -39,13 +39,15 @@ import { broadcastAgentSnapshot, type AgentSnapshot } from "@/lib/agent-state-st
 import { parseAgentPrefs } from "@/lib/agent-prefs";
 import { cn } from "@/lib/utils";
 
-type AgentMode = "OFF" | "ADVISOR" | "COPILOT" | "PILOT";
+import { AGENT_MODES, type AgentMode } from "@/lib/agent-prefs";
 
 const MODE_OPTIONS: { value: AgentMode; label: string; hint: string }[] = [
   { value: "OFF", label: "خاموش", hint: "هیچ کاری نمی‌کند" },
-  { value: "ADVISOR", label: "مشاور", hint: "فقط پیشنهاد" },
-  { value: "COPILOT", label: "همکار", hint: "اقدام با تأیید تو" },
-  { value: "PILOT", label: "خلبان", hint: "اقدام خودکار ثبت‌شده" },
+  { value: "OBSERVER", label: "ناظر", hint: "فقط ارزیابی؛ هیچ نوشتنی ندارد" },
+  { value: "ADVISOR", label: "مشاور", hint: "توصیه + هشدار موعد" },
+  { value: "COPILOT", label: "همکار", hint: "پیشنهاد واقعی؛ ثبت فقط با تأیید تو" },
+  { value: "OPERATOR", label: "اپراتور", hint: "اقدام خودکار محدود و ثبت‌شده" },
+  { value: "SUPERVISOR", label: "سرپرست", hint: "اپراتور + اجرای پیشنهادهای در انتظار" },
 ];
 
 export function AgentSettingsCard() {

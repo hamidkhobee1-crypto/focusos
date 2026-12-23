@@ -47,6 +47,8 @@ const ROUTES = [
   { path: "/login", guest: true, label: "login" },
   { path: "/register", guest: true, label: "register" },
   "/dashboard",
+  // Hardening/structure wave — the direction chain surface.
+  "/direction",
   "/ideas",
   "/ideas?tab=scoring",
   "/ideas?tab=experiments",

@@ -109,7 +109,7 @@ describe("wave #75 — the responsive audit tool exists and covers the app", () 
     expect(audit).toContain("offenders");
   });
 
-  it("every dashboard route from nav-groups is audited (wave #90: 11 consolidated items)", () => {
+  it("every dashboard route from nav-groups is audited (wave #90: 11 + the direction surface = 12)", () => {
     const nav = read("src/components/shared/nav-groups.ts");
     const hrefs = [...nav.matchAll(/href: "([^"]+)"/g)]
       .map((m) => m[1])
@@ -120,8 +120,8 @@ describe("wave #75 — the responsive audit tool exists and covers the app", () 
     // execution group calms to 4 items (11 total) because /experiments and
     // /focus became tabs of /ideas and /tasks; the audit still covers every
     // nav href (plus each tab variant, pinned inside the audit script).
-    expect(unique.length).toBeGreaterThanOrEqual(11);
-    expect(unique.length).toBeLessThanOrEqual(11);
+    expect(unique.length).toBeGreaterThanOrEqual(12);
+    expect(unique.length).toBeLessThanOrEqual(12);
     for (const href of unique) {
       expect(audit).toContain(`"${href}"`);
     }

@@ -3,6 +3,7 @@ import {
   Bot,
   CalendarDays,
   CircleHelp,
+  Compass,
   FolderKanban,
   LayoutDashboard,
   Lightbulb,
@@ -53,6 +54,9 @@ export const NAV_GROUPS = [
     key: "execution",
     label: "ایده تا اجرا",
     items: [
+      // Hardening/structure wave — the chain's top half: Vision → Objective
+      // → KeyResult → Project → … Nothing existed above a project before.
+      { href: "/direction", label: "چشم‌انداز و جهت", icon: Compass },
       { href: "/ideas", label: "ایده‌ها", icon: Lightbulb },
       { href: "/projects", label: "پروژه‌ها", icon: FolderKanban },
       { href: "/tasks", label: "وظایف و برنامه", icon: ListChecks },
