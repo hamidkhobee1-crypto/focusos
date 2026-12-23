@@ -41,7 +41,7 @@ import { StatCard } from "@/components/shared/stat-card";
 import { PageHeader } from "@/components/shared/page-header";
 import { api } from "@/components/shared/api-client";
 import { FocusTrendChart, type TrendsDto } from "@/components/shared/trend-charts";
-import { FailureIntelligenceCard } from "@/components/shared/failure-intelligence-card";
+import { FailureIntelligenceCard, type FailureIntelState } from "@/components/shared/failure-intelligence-card";
 import type { FailureIntelligenceDto } from "@/modules/execution/failure-intelligence";
 import { extractPlan } from "@/components/shared/plan-utils";
 import { useSettings } from "@/components/shared/settings-context";
@@ -151,10 +151,24 @@ export default function DashboardPage() {
   // Wave #60 — smart idea assistant (real intake, nothing saved here).
   const [intakeSentence, setIntakeSentence] = React.useState("");
   const [intakeLoading, setIntakeLoading] = React.useState(false);
-  // Failure Intelligence — additive cross-source failure report; a failure
-  // shows nothing on the dashboard instead of breaking it (same contract as
-  // the trends/projects fetches above).
+  // Failure Intelligence — the dashboard's honest mirror. Wave 0.27.1: the
+  // card is NEVER silently invisible — loading shows a skeleton shell, an
+  // error shows an honest retry card, and the card sits right after the
+  // plan (it used to sit at 84% page depth — effectively invisible).
   const [failureIntel, setFailureIntel] = React.useState<FailureIntelligenceDto | null>(null);
+  const [failureIntelState, setFailureIntelState] = React.useState<FailureIntelState>("loading");
+
+  const loadFailureIntel = React.useCallback(async () => {
+    setFailureIntelState("loading");
+    try {
+      const r = await api<FailureIntelligenceDto>("/api/insights/failures");
+      setFailureIntel(r);
+      setFailureIntelState("ready");
+    } catch {
+      setFailureIntel(null);
+      setFailureIntelState("error");
+    }
+  }, []);
   const [intakeProposal, setIntakeProposal] = React.useState<IntakeProposalPreview | null>(null);
 
   const load = React.useCallback(async () => {
@@ -183,11 +197,9 @@ export default function DashboardPage() {
     void api<ProjectsListResponse>("/api/projects")
       .then((res) => setProjects(Array.isArray(res?.projects) ? res.projects : []))
       .catch(() => setProjects(null));
-    // Additive Failure Intelligence — same non-blocking contract.
-    void api<FailureIntelligenceDto>("/api/insights/failures")
-      .then((r) => setFailureIntel(r))
-      .catch(() => setFailureIntel(null));
-  }, [load]);
+    // Failure Intelligence — its own stateful load (skeleton → ready/error).
+    void loadFailureIntel();
+  }, [load, loadFailureIntel]);
 
   const togglePlanItem = async (itemId: string, done: boolean) => {
     try {
@@ -602,6 +614,11 @@ export default function DashboardPage() {
           />
         </Link>
       </div>
+
+      {/* Failure Intelligence — the honest mirror, deliberately HIGH on the
+          page (right after the quick actions): the audit finding was that a
+          bottom-of-page card is an invisible card. */}
+      <FailureIntelligenceCard data={failureIntel} state={failureIntelState} onRetry={loadFailureIntel} />
 
       {/* ── Wave #60 §4 — recent projects (real rows, honest emptiness) ── */}
       <section className="rounded-2xl border bg-card p-4 shadow-sm sm:p-6">
@@ -1077,9 +1094,6 @@ export default function DashboardPage() {
             </CardContent>
           </Card>
         ) : null}
-
-        {/* Failure Intelligence — additive, null when its fetch failed */}
-        <FailureIntelligenceCard data={failureIntel} />
 
         {/* Next action suggestion */}
         <Card className="border-primary/40">

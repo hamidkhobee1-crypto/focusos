@@ -6,16 +6,25 @@
  * past plan days (with its definition + data source written inline — the
  * wave 0.27.0-D contract: no naked numbers), the two-half trend direction,
  * and the derived patterns, each with severity badge, real evidence and one
- * actionable recommendation. A failure of this ENDPOINT never blocks the
- * dashboard: the parent passes null and this card simply does not render
- * (the same additive contract the trends/projects cards follow).
+ * actionable recommendation.
+ *
+ * Wave 0.27.1 — the card is NEVER silently invisible anymore (the audit
+ * finding: a failed fetch used to leave a null forever, and the card sat at
+ * 84% page depth where nobody sees it):
+ *  - state="loading" → a real skeleton shell at the SAME spot (the user
+ *    always knows the card exists and is loading);
+ *  - state="error" → an honest compact card with a retry Button — a
+ *    transient failure is one click from recovery, not an invisible void;
+ *  - state="ready" → the full report (or null data → nothing, safety only).
  */
 
 import * as React from "react";
 import Link from "next/link";
-import { ArrowLeft, Lightbulb, TrendingDown, TrendingUp, Minus } from "lucide-react";
+import { ArrowLeft, Lightbulb, RefreshCw, TrendingDown, TrendingUp, Minus } from "lucide-react";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import { Skeleton } from "@/components/ui/skeleton";
 import { cn } from "@/lib/utils";
 import type { FailureIntelligenceDto, FailureSeverity } from "@/modules/execution/failure-intelligence";
 
@@ -41,7 +50,66 @@ const trendView = {
 
 const pct = (r: number): string => `${Math.round(r * 100)}٪`;
 
-export function FailureIntelligenceCard({ data }: { data: FailureIntelligenceDto | null }) {
+export type FailureIntelState = "loading" | "error" | "ready";
+
+const DEFINITION_LINE =
+  "نرخ عدم انجام = آیتم‌های انجام‌نشدهٔ روزهای گذشته ÷ کل آیتم‌های برنامه‌ریزی‌شده — منبع داده: برنامهٔ روزانه، تسک‌ها، دفتر تلاش‌ها و اکشن‌های ایجنت";
+
+function CardShell({ children }: { children: React.ReactNode }) {
+  return (
+    <Card>
+      <CardHeader className="pb-3">
+        <CardTitle className="text-base">هوش شکست</CardTitle>
+      </CardHeader>
+      <CardContent>{children}</CardContent>
+    </Card>
+  );
+}
+
+export function FailureIntelligenceCard({
+  data,
+  state,
+  onRetry,
+}: {
+  data: FailureIntelligenceDto | null;
+  state: FailureIntelState;
+  onRetry?: () => void;
+}) {
+  if (state === "loading") {
+    return (
+      <CardShell>
+        <div className="space-y-3" aria-busy="true" aria-label="در حال بارگذاری گزارش هوش شکست">
+          <div className="grid grid-cols-3 gap-2">
+            <Skeleton className="h-16 rounded-lg" />
+            <Skeleton className="h-16 rounded-lg" />
+            <Skeleton className="h-16 rounded-lg" />
+          </div>
+          <Skeleton className="h-20 rounded-lg" />
+          <Skeleton className="h-12 rounded-lg" />
+        </div>
+      </CardShell>
+    );
+  }
+
+  if (state === "error") {
+    return (
+      <CardShell>
+        <div className="flex flex-col items-start gap-2">
+          <p className="text-sm leading-5">
+            گزارش هوش شکست اکنون در دسترس نیست — این بخش با یک خطای گذرا بارگذاری نشد.
+          </p>
+          <p className="text-xs text-muted-foreground leading-5">{DEFINITION_LINE}</p>
+          {onRetry ? (
+            <Button variant="outline" size="sm" className="mt-1" onClick={onRetry}>
+              <RefreshCw className="size-3.5" aria-hidden />
+              تلاش دوباره
+            </Button>
+          ) : null}
+        </div>
+      </CardShell>
+    );
+  }
+
   if (!data) return null;
   const trend = trendView[data.trend.direction];
   const TrendIcon = trend.icon;
@@ -57,8 +125,7 @@ export function FailureIntelligenceCard({ data }: { data: FailureIntelligenceDto
           </div>
         </div>
         <p className="text-xs text-muted-foreground leading-5">
-          نرخ عدم انجام = آیتم‌های انجام‌نشدهٔ روزهای گذشته ÷ کل آیتم‌های برنامه‌ریزی‌شده — منبع داده:
-          برنامهٔ روزانه، تسک‌ها، دفتر تلاش‌ها و اکشن‌های ایجنت (بازهٔ {data.windowDays} روز).
+          {DEFINITION_LINE} (بازهٔ {data.windowDays} روز).
         </p>
       </CardHeader>
       <CardContent className="space-y-3">

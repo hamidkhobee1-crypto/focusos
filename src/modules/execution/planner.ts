@@ -16,6 +16,10 @@ import {
 } from "@/modules/execution/daily-suggest";
 import { buildActionResources, type ActionResource } from "@/modules/execution/action-resources";
 import { memoryAdviceForTasks, type TaskMemoryAdvice } from "@/modules/execution/attempts";
+import {
+  failureIntelligence,
+  capacityScaleFor,
+} from "@/modules/execution/failure-intelligence";
 import { writeAudit } from "@/lib/audit";
 
 async function getUserTz(userId: string): Promise<{ tz: string; capacity: number }> {
@@ -138,12 +142,52 @@ function isPrismaUniqueViolation(error: unknown): boolean {
   return error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2002";
 }
 
+/**
+ * Wave 0.27.1 — Failure Intelligence feeds the engine. Before ranking the
+ * open tasks, the planner reads the user's OWN cross-source failure ledger
+ * (the same module the dashboard card shows — one source of truth) and turns
+ * it into two honest adjustments:
+ *   1. capacityScale — a day that keeps over-running its declared capacity
+ *      (high miss rate over a REAL ledger) is planned to a fraction of it;
+ *   2. chronicTasks — tasks planned 3+ days and completed zero times come
+ *      back as small slices with their history attached, never silently
+ *      dropped.
+ * A user with no failure history gets feedback = null and the EXACT classic
+ * behavior — the ledger of failures can only make the plan more honest, not
+ * different for its own sake. Failures here are absorbed (feedback = null),
+ * because plan generation must never break because a reporting query did.
+ */
+async function failureFeedbackFor(
+  userId: string,
+  tz: string
+): Promise<import("@/modules/execution/daily-suggest").FailureFeedback | null> {
+  try {
+    const intel = await failureIntelligence(userId, tz, 14);
+    const chronicTasks: Record<string, number> = {};
+    for (const t of intel.chronicMissedTasks) chronicTasks[t.taskId] = t.missedDays;
+    const hasSignal =
+      Object.keys(chronicTasks).length > 0 || capacityScaleFor(intel.plans.missRate, intel.plans.planned) < 1;
+    if (!hasSignal) return null;
+    return {
+      capacityScale: capacityScaleFor(intel.plans.missRate, intel.plans.planned),
+      missRate: intel.plans.missRate,
+      chronicTasks,
+    };
+  } catch {
+    // The failure REPORT failing must never fail the PLAN — honest skip.
+    return null;
+  }
+}
+
 async function openTaskSuggestions(userId: string, tz: string, capacity: number) {
   const today = dayStringInTz(new Date(), tz);
-  const tasks = await db.task.findMany({
-    where: { userId, status: { in: ["TODO", "IN_PROGRESS", "REVIEW"] } },
-    include: { milestone: { select: { dueDate: true } } },
-  });
+  const [tasks, feedback] = await Promise.all([
+    db.task.findMany({
+      where: { userId, status: { in: ["TODO", "IN_PROGRESS", "REVIEW"] } },
+      include: { milestone: { select: { dueDate: true } } },
+    }),
+    failureFeedbackFor(userId, tz),
+  ]);
   const ids = tasks.map((t) => t.id);
   const deps = ids.length
     ? await db.taskDependency.findMany({
@@ -167,7 +211,10 @@ async function openTaskSuggestions(userId: string, tz: string, capacity: number)
     milestoneDueDate: t.milestone?.dueDate ? t.milestone.dueDate.toISOString() : null,
     dependentsCount: dependentsCount.get(t.id) ?? 0,
   }));
-  return { result: suggestDailyTasks({ tasks: input, capacityMinutes: capacity, todayIso: today }), day: today };
+  return {
+    result: suggestDailyTasks({ tasks: input, capacityMinutes: capacity, todayIso: today, failureFeedback: feedback ?? undefined }),
+    day: today,
+  };
 }
 
 export async function getPlanForDay(userId: string, day?: string) {
