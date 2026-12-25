@@ -24,6 +24,7 @@ import {
   Check,
   ScrollText,
   Settings2,
+  ShieldCheck,
   Square,
   Target,
   Timer,
@@ -156,6 +157,16 @@ const AUDIT_ACTION_LABELS: Record<string, string> = {
   "auth.login_failed": "تلاش ناموفق برای ورود",
   "auth.logout": "خروج",
   "auth.password_changed": "تغییر گذرواژه",
+  // Wave 0.28.0 — the seven password-recovery actions. Unknown actions keep
+  // rendering raw (never fabricated, never hidden) — these entries only
+  // translate the ones this wave actually writes.
+  "auth.password_forgot_requested": "درخواست بازیابی گذرواژه",
+  "auth.password_forgot_failed": "تلاش ناموفق برای بازیابی گذرواژه",
+  "auth.password_reset_failed": "تلاش ناموفق برای بازنشانی گذرواژه",
+  "auth.password_reset_completed": "بازنشانی گذرواژه",
+  "auth.recovery_code_used": "استفاده از کد بازیابی",
+  "auth.recovery_codes_generated": "ساخت کدهای بازیابی",
+  "auth.recovery_codes_revoked": "ابطال کدهای بازیابی",
   "idea.created": "ثبت ایده",
   "idea.updated": "ویرایش ایده",
   "idea.deleted": "حذف ایده",
@@ -329,6 +340,19 @@ export default function SettingsPage() {
   const [newPassword, setNewPassword] = React.useState("");
   const [confirmPassword, setConfirmPassword] = React.useState("");
   const [pwBusy, setPwBusy] = React.useState(false);
+
+  // ── Wave 0.28.0 — recovery codes (the in-app path back into a locked-out
+  // account). Counts come from GET (the server keeps hashes only — it can
+  // never re-show codes); generation requires the CURRENT password and
+  // reveals the 8 codes EXACTLY ONCE with copy + TXT download; revocation
+  // is a two-step destructive confirm. ──
+  const [recoveryCounts, setRecoveryCounts] = React.useState<{ total: number; used: number; unused: number } | null>(null);
+  const [recoveryError, setRecoveryError] = React.useState(false);
+  const [recoveryPassword, setRecoveryPassword] = React.useState("");
+  const [recoveryBusy, setRecoveryBusy] = React.useState(false);
+  const [recoveryCodesShown, setRecoveryCodesShown] = React.useState<string[] | null>(null);
+  const [recoveryRevokeOpen, setRecoveryRevokeOpen] = React.useState(false);
+  const [recoveryRevokeBusy, setRecoveryRevokeBusy] = React.useState(false);
 
   // ── Personal Operating Profile ──
   const [skillsInput, setSkillsInput] = React.useState("");
@@ -868,6 +892,94 @@ export default function SettingsPage() {
     } finally {
       setPwBusy(false);
     }
+  };
+
+  // ── Wave 0.28.0 — recovery codes handlers ──
+  const loadRecoveryCounts = React.useCallback(async () => {
+    setRecoveryError(false);
+    try {
+      const data = await api<{ total: number; used: number; unused: number }>(
+        "/api/auth/recovery-codes"
+      );
+      setRecoveryCounts(data);
+    } catch {
+      // Honest-error contract: a failed load is an ERROR state, never a
+      // fabricated «no codes» — the user retries instead of being lied to.
+      setRecoveryError(true);
+    }
+  }, []);
+
+  React.useEffect(() => {
+    void loadRecoveryCounts();
+  }, [loadRecoveryCounts]);
+
+  const generateRecoveryCodes = async () => {
+    if (!recoveryPassword) {
+      toast.error("برای ساخت کدهای جدید، گذرواژهٔ فعلی را وارد کنید.");
+      return;
+    }
+    setRecoveryBusy(true);
+    try {
+      const data = await api<{ codes: string[]; count: number }>("/api/auth/recovery-codes", {
+        method: "POST",
+        body: JSON.stringify({ currentPassword: recoveryPassword }),
+      });
+      setRecoveryCodesShown(data.codes);
+      setRecoveryPassword("");
+      toast.success(`${formatFa(data.count)} کد بازیابی ساخته شد — فقط همین یک بار نمایش داده می‌شود`);
+      await loadRecoveryCounts();
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "خطای شبکه — دوباره تلاش کنید");
+    } finally {
+      setRecoveryBusy(false);
+    }
+  };
+
+  const revokeRecoveryCodes = async () => {
+    setRecoveryRevokeBusy(true);
+    try {
+      const data = await api<{ revoked: number }>("/api/auth/recovery-codes", {
+        method: "DELETE",
+      });
+      toast.success(`${formatFa(data.revoked)} کد بازیابی باطل شد`);
+      setRecoveryCodesShown(null);
+      await loadRecoveryCounts();
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "خطای شبکه — دوباره تلاش کنید");
+    } finally {
+      setRecoveryRevokeBusy(false);
+    }
+  };
+
+  const copyRecoveryCodes = async () => {
+    if (!recoveryCodesShown) return;
+    try {
+      await navigator.clipboard.writeText(recoveryCodesShown.join("\n"));
+      toast.success("کدها کپی شدند — در جای امن نگه دارید");
+    } catch {
+      toast.error("کپی ناموفق بود — از دکمهٔ دانلود استفاده کنید");
+    }
+  };
+
+  const downloadRecoveryTxt = () => {
+    if (!recoveryCodesShown) return;
+    const stamp = new Date().toISOString().slice(0, 10);
+    const blob = new Blob(
+      [
+        "FocusOS — کدهای بازیابی حساب\n",
+        "هر کد فقط یک بار قابل استفاده است؛ این فایل را امن نگه دارید.\n\n",
+        ...recoveryCodesShown.map((c) => `${c}\n`),
+      ],
+      { type: "text/plain;charset=utf-8" }
+    );
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = `focusos-recovery-codes-${stamp}.txt`;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    URL.revokeObjectURL(url);
   };
 
   const exportBackup = async (format: "json" | "csv") => {
@@ -1894,6 +2006,114 @@ export default function SettingsPage() {
           </form>
         </CardContent>
       </Card>
+
+      {/* Wave 0.28.0 — recovery codes: the in-app path back into a locked-out
+          account. Codes are shown ONCE at generation (the server keeps only
+          PBKDF2 hashes and can never re-show them); rotation requires the
+          current password; revocation is a two-step destructive confirm. */}
+      <Card>
+        <CardHeader className="pb-3">
+          <div className="flex items-start justify-between gap-2">
+            <div className="space-y-1.5">
+              <CardTitle className="flex items-center gap-2 text-base">
+                <ShieldCheck className="size-4" aria-hidden="true" />
+                کدهای بازیابی
+              </CardTitle>
+              <CardDescription>
+                هشت کد یک‌بارمصرف برای زمانی که گذرواژه‌تان یادتان نیست — هر کد فقط یک بار کار می‌کند و فقط هنگام ساخت نشان داده می‌شود؛ سرور فقط مقدار هش‌شده را نگه می‌دارد و دیگر نمی‌تواند کدها را نشان دهد.
+              </CardDescription>
+            </div>
+            <VoiceGuide clip="recovery-codes" compact className="mt-1" />
+          </div>
+        </CardHeader>
+        <CardContent className="space-y-4">
+          {recoveryError ? (
+            <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-destructive/40 bg-destructive/5 px-3 py-2.5">
+              <p className="flex items-center gap-2 text-sm text-destructive">
+                <TriangleAlert className="size-4" aria-hidden="true" />
+                بارگیری وضعیت کدها ناموفق بود — این «خالی» نیست، خطاست.
+              </p>
+              <Button variant="outline" size="sm" onClick={() => void loadRecoveryCounts()}>
+                <RefreshCw className="size-4" aria-hidden="true" />
+                تلاش دوباره
+              </Button>
+            </div>
+          ) : recoveryCounts === null ? (
+            <Skeleton className="h-10 w-56" />
+          ) : (
+            <p className="text-sm text-muted-foreground">
+              وضعیت واقعی: {formatFa(recoveryCounts.total)} کد — {formatFa(recoveryCounts.used)} استفاده‌شده — {formatFa(recoveryCounts.unused)} باقی‌مانده
+            </p>
+          )}
+          {recoveryCodesShown ? (
+            <div className="space-y-3 rounded-lg border bg-muted/30 p-3">
+              <p className="flex items-center gap-2 text-sm font-medium text-destructive">
+                <TriangleAlert className="size-4" aria-hidden="true" />
+                این کدها فقط همین یک بار نمایش داده می‌شوند — همین حالا ذخیره‌شان کنید.
+              </p>
+              <ul className="grid gap-1.5 sm:grid-cols-2" dir="ltr">
+                {recoveryCodesShown.map((code) => (
+                  <li key={code} className="font-mono text-sm tracking-wider">
+                    {code}
+                  </li>
+                ))}
+              </ul>
+              <div className="flex flex-wrap gap-2">
+                <Button variant="outline" size="sm" onClick={() => void copyRecoveryCodes()}>
+                  <Check className="size-4" aria-hidden="true" />
+                  کپی همه
+                </Button>
+                <Button variant="outline" size="sm" onClick={downloadRecoveryTxt}>
+                  <DownloadCloud className="size-4" aria-hidden="true" />
+                  دانلود TXT
+                </Button>
+                <Button variant="outline" size="sm" onClick={() => setRecoveryCodesShown(null)}>
+                  <X className="size-4" aria-hidden="true" />
+                  بستن و پنهان‌کردن
+                </Button>
+              </div>
+            </div>
+          ) : null}
+          <div className="grid gap-3 sm:grid-cols-[1fr_auto] sm:items-end">
+            <div className="space-y-2">
+              <Label htmlFor="recovery-password">گذرواژهٔ فعلی (برای ساخت کدهای جدید)</Label>
+              <Input
+                id="recovery-password"
+                type="password"
+                dir="ltr"
+                autoComplete="current-password"
+                value={recoveryPassword}
+                onChange={(e) => setRecoveryPassword(e.target.value)}
+              />
+            </div>
+            <div className="flex flex-wrap gap-2">
+              <Button onClick={() => void generateRecoveryCodes()} disabled={recoveryBusy} className="h-11">
+                {recoveryBusy ? <Loader2 className="size-4 animate-spin" aria-hidden="true" /> : <ShieldCheck className="size-4" aria-hidden="true" />}
+                ساخت کدهای جدید
+              </Button>
+              <Button
+                variant="outline"
+                disabled={recoveryRevokeBusy || !recoveryCounts || recoveryCounts.total === 0}
+                onClick={() => setRecoveryRevokeOpen(true)}
+                className="h-11 border-destructive/40 text-destructive hover:bg-destructive/10 hover:text-destructive"
+              >
+                {recoveryRevokeBusy ? <Loader2 className="size-4 animate-spin" aria-hidden="true" /> : <Trash2 className="size-4" aria-hidden="true" />}
+                باطل‌کردن همهٔ کدها
+              </Button>
+            </div>
+          </div>
+        </CardContent>
+      </Card>
+
+      <ConfirmDialog
+        open={recoveryRevokeOpen}
+        onOpenChange={setRecoveryRevokeOpen}
+        title="باطل‌کردن همهٔ کدهای بازیابی"
+        description="همهٔ کدهای بازیابی این حساب باطل می‌شوند و هیچ‌کدام دیگر کار نمی‌کنند — اگر گذرواژه‌تان را فراموش کنید و کد دیگری نداشته باشید، فقط مسیر ایمیل باقی می‌ماند. ادامه می‌دهید؟"
+        confirmLabel="بله، همه را باطل کن"
+        destructive
+        onConfirm={revokeRecoveryCodes}
+      />
 
       {/* Audit trail (Phase E) — Phase H: real page navigation + server-side
           action filter + honest total. Read-only view of the user's own log */}

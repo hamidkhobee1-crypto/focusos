@@ -94,6 +94,30 @@ export const changePasswordSchema = z.object({
   newPassword: registerSchema.shape.password,
 });
 
+// ---------- password recovery (wave 0.28.0) ----------
+export const forgotSchema = z.discriminatedUnion("channel", [
+  z.object({
+    channel: z.literal("email"),
+    email: z.string().trim().toLowerCase().pipe(z.email("ایمیل نامعتبر است")),
+  }),
+  z.object({
+    channel: z.literal("code"),
+    email: z.string().trim().toLowerCase().pipe(z.email("ایمیل نامعتبر است")),
+    // The client normalizes (grouping dash, Persian/Arabic digits) before
+    // send; the route normalizes AGAIN — the server never trusts the client.
+    code: z.string().min(4, "کد بازیابی را وارد کنید").max(32),
+  }),
+]);
+
+export const resetPasswordSchema = z.object({
+  token: z.string().min(10, "توکن بازیابی الزامی است").max(200),
+  password: registerSchema.shape.password,
+});
+
+export const recoveryRotateSchema = z.object({
+  currentPassword: z.string().min(1, "گذرواژه فعلی الزامی است").max(200),
+});
+
 // ---------- ideas ----------
 export const ideaStatus = z.enum(["BACKLOG", "ARCHIVED"]);
 

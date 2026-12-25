@@ -49,7 +49,15 @@ const PROTECTED_PREFIXES = [
   "/search",
 ];
 
-const AUTH_PAGES = ["/login", "/register"];
+const AUTH_PAGES = [
+  "/login",
+  "/register",
+  // Wave 0.28.0 — password recovery pages are auth pages too: a signed-in
+  // visitor has no business on them (redirect to /dashboard), and the
+  // recovery flow itself is for the signed-OUT state.
+  "/forgot",
+  "/reset",
+];
 const SESSION_COOKIE = "fos_session";
 
 function buildCsp(nonce: string, isProd: boolean): string {

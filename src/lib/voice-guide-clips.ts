@@ -50,6 +50,13 @@ export const VOICE_GUIDE_CLIPS = [
   "help",
   "login",
   "register",
+  // Wave 0.28.0 — password recovery surfaces (pages /forgot + /reset and
+  // the Settings recovery-codes card). Each id must exist in BOTH speaker
+  // packs on disk (tests/unit/voice-guides.test.ts) and carry a transcript
+  // generated from the generator's GUIDES dict.
+  "forgot",
+  "reset",
+  "recovery-codes",
 ] as const;
 
 export type VoiceGuideClip = (typeof VOICE_GUIDE_CLIPS)[number];

@@ -98,7 +98,12 @@ function LoginForm() {
             ورود
           </Button>
         </form>
-        <p className="mt-4 text-center text-sm text-muted-foreground">
+        <p className="mt-4 text-center text-sm">
+          <Link href="/forgot" className="font-medium text-primary underline-offset-4 hover:underline">
+            فراموشی گذرواژه؟
+          </Link>
+        </p>
+        <p className="mt-2 text-center text-sm text-muted-foreground">
           حساب ندارید؟{" "}
           <Link href="/register" className="font-medium text-primary underline-offset-4 hover:underline">
             ساخت حساب

@@ -63,6 +63,8 @@ model User {
   objectives        Objective[]
   keyResults        KeyResult[]
   agentActions      AgentAction[]
+  passwordResetTokens PasswordResetToken[]
+  recoveryCodes      RecoveryCode[]
 }
 
 model UserSettings {
@@ -1150,4 +1152,49 @@ model AgentAction {
   user User @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@index([userId, status, createdAt])
+}
+
+// ── Wave 0.28.0: password recovery + recovery codes ──
+// Two honest recovery paths for a forgotten password:
+//   1. EMAIL: a one-time, 30-minute reset token — the RAW token is only
+//      ever present in the outbound email link; this table stores the
+//      SHA-256 hex of it. A database leak therefore leaks nothing usable
+//      (the raw token is 256 bits of CSPRNG, never persisted anywhere).
+//   2. IN-APP CODE: a set of 8 recovery codes the user generated while
+//      still logged in — each stored ONLY as a PBKDF2-SHA256 (100k) hash
+//      in the same self-describing format as User.passwordHash, so an
+//      offline attack against a leaked database faces the same cost as
+//      the login password itself.
+// Consumption is ATOMIC in both paths: the routes flip `usedAt` with a
+// conditional updateMany whose WHERE re-states every validity condition,
+// so a replay/race loses the update and answers the honest failure code —
+// a used token can never be redeemed twice, even under concurrency.
+model PasswordResetToken {
+  id        String    @id @default(cuid())
+  userId    String
+  // SHA-256 hex of the raw 256-bit token. Unique index = O(1) lookup by
+  // presented token; the raw value exists only inside the email link.
+  tokenHash String    @unique
+  expiresAt DateTime
+  usedAt    DateTime?
+  createdAt DateTime  @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, createdAt])
+}
+
+model RecoveryCode {
+  id        String    @id @default(cuid())
+  userId    String
+  // PBKDF2-SHA256 hash of the 8-character code, self-describing format
+  // (pbkdf2$sha256$<iterations>$<saltB64>$<hashB64>) — verification reuses
+  // the exact login helper, so code checking burns the same real cost.
+  codeHash  String
+  usedAt    DateTime?
+  createdAt DateTime  @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, createdAt])
 }
