@@ -43,3 +43,22 @@ export function aiConfigured(): boolean {
 export function searchConfigured(): boolean {
   return Boolean(env.searchApiBase && env.searchApiKey);
 }
+
+// ── Wave 0.28.0 — password recovery (optional email channel) ──
+// The Resend credentials are read at CALL time, never snapshotted at module
+// load: tests flip them per case, and a `wrangler secret put` rotation is
+// picked up by running isolates without a redeploy. An empty key means the
+// email channel is honestly OFF — the forgot route answers 503
+// EMAIL_NOT_CONFIGURED and guides the user to the in-app recovery codes.
+
+export function resendApiKey(): string {
+  return (process.env.RESEND_API_KEY ?? "").trim();
+}
+
+export function resendFrom(): string {
+  return (process.env.RESEND_FROM ?? "").trim() || "FocusOS <onboarding@resend.dev>";
+}
+
+export function emailConfigured(): boolean {
+  return resendApiKey().length > 0;
+}
