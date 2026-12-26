@@ -1,18 +1,19 @@
 /**
- * Real-marketplace directory (decision #40, upgraded #44) — «چندین سایت یا
- * بازار برای فروش واقعی پیشنهاد بده» + درخواست کاربر #۴۴: «فقط روش‌های داخل
- * ایران نباشد و خارج ایران هم باشد و سایت‌های مرتبط و راهنمایی ثبت‌نام در آن‌ها
- * و مشتری گرفتن را هم بگویید».
+ * Real-marketplace directory (decision #40, #44) — upgraded by wave 0.29.0
+ * (master-upgrade P0): the three CONCEPTS stay separate — a REVENUE MODEL is
+ * how money arrives, an ACQUISITION CHANNEL is where customers are found and
+ * contacted, and a MARKETPLACE is where a product/service is actually listed.
+ * This module owns ONLY the third concept.
  *
- * #44 upgrades:
- * - `region: "IRAN" | "GLOBAL"` replaces the boolean flag — every CATEGORY now
- *   carries at least one GLOBAL channel (food/tourism/health previously had
- *   none), so a global path is always visible next to the domestic one.
- * - `signup: string[]` — a short, honest REGISTRATION orientation per platform
- *   (how signing up generally works, from common knowledge of these
- *   long-established platforms).
- * - `customers: string[]` — short FIRST-CUSTOMER orientation (how sellers
- *   generally get their first buyers there).
+ * P0 honesty upgrades (breaking the old behavior ON PURPOSE):
+ * - NO generic fallback: an idea whose category matches nothing gets an EMPTY
+ *   list plus an honest note — never a “sensible default mix” that would
+ *   recommend irrelevant platforms (Digikala/Torob for SaaS, consulting, APIs…).
+ * - Relevance precedence: a digital/services signal wins over the generic
+ *   product words (محصول/تولید) — software products never trigger the
+ *   physical marketplaces unless an explicit physical noun is present.
+ * - No forced IRAN+GLOBAL mix: a category lists only what genuinely fits it;
+ *   global entries stay where they are real, not sprinkled by mandate.
  *
  * Honesty contract (unchanged DNA): these are real, long-established public
  * platforms; the module invents NO statistics, NO fees, NO rankings and NO
@@ -452,14 +453,26 @@ const DIRECTORY: Record<string, MarketplaceEntry[]> = {
   ],
 };
 
-const DEFAULT_MIX: MarketplaceEntry[] = [
-  ...DIRECTORY.physical.slice(0, 3),
-  ...DIRECTORY.services.slice(0, 2),
-  // Decision #44 — Gumroad stays in the fallback by NAME (index-independent).
-  DIRECTORY.digital.find((m) => m.name === "Gumroad")!,
-];
+/**
+ * The honest note shown INSTEAD of a list when no curated category matches.
+ * The system deliberately refuses a generic fallback: an irrelevant platform
+ * list is worse than no list (master-upgrade P0 — «If no suitable marketplace
+ * exists, return no marketplace recommendation and explain why»).
+ */
+export const MARKETPLACE_NO_MATCH_NOTE =
+  "برای دستهٔ این ایده هیچ مارکت‌پلیس مرتبطی در فهرست منتخب وجود ندارد — به‌جای پیشنهاد عمومی و بی‌ربط، عمداً فهرست خالی می‌ماند. اگر راه فروش پلتفرمی‌شده لازم است، ابتدا دستهٔ ایده را دقیق‌تر بنویسید یا مسیر فروش مستقیم (کانال جذب مشتری) را در تحلیل هوشمند دنبال کنید.";
 
-/** Match the idea's category text (and tags) to the directory. */
+/**
+ * Match the idea's category text (and tags) to the directory.
+ *
+ * P0 rules:
+ * - Digital/services/food/tourism/health signals are evaluated with priority.
+ * - The physical block is guarded: the generic words (محصول/تولید/کالا) do
+ *   NOT pull Digikala/Torob into a software/SaaS/service idea — explicit
+ *   physical nouns (فیزیکی/پوشاک/کیف/دست‌ساز/…) are required when a digital
+ *   or services signal is already present.
+ * - No match → EMPTY array (never a default mix).
+ */
 export function suggestMarketplaces(
   category: string,
   tags: string[] = []
@@ -471,35 +484,30 @@ export function suggestMarketplaces(
       if (!picked.some((p) => p.name === entry.name)) picked.push(entry);
     }
   };
-  let matched = false;
-  if (/فروشگاه|کالا|محصول|پوشاک|کیف|زیور|صنایع|دستی|تولید/.test(haystack)) {
-    push(DIRECTORY.physical);
-    matched = true;
-  }
-  if (/خدمات|فریلنس|مشاوره|طراحی|برنامه|پروژه/.test(haystack)) {
-    push(DIRECTORY.services);
-    matched = true;
-  }
-  if (/آموزش|محتوا|رسانه|اپلیکیشن|فناوری|نرم|دوره|کتاب|پادکست/.test(haystack)) {
-    push(DIRECTORY.digital);
-    matched = true;
-  }
-  if (/غذا|کشاورزی|خوراک|رستوران|قنادی/.test(haystack)) {
-    push(DIRECTORY.food);
-    matched = true;
-  }
-  if (/گردشگری|بوم|اقامت|تور|سفر/.test(haystack)) {
-    push(DIRECTORY.tourism);
-    matched = true;
-  }
-  if (/سلامت|تندرست|پزشک|مکمل|ورزش/.test(haystack)) {
-    push(DIRECTORY.health);
-    matched = true;
-  }
-  // Decision #44 — a wider cap so GLOBAL channels survive the slice.
-  return matched ? picked.slice(0, 8) : DEFAULT_MIX.slice(0, 5);
+  // Boundary guards: کف without «کیفیت», دستی without «دستیار»,
+  // ساعت without «ساعته» — Persian substring traps that would misroute ideas.
+  const physicalSignal = /فروشگاه|کالا|پوشاک|کیف(?!یت)|زیور|صنایع|دستی(?!ار)|تولید|محصول/.test(haystack);
+  // Explicit physical nouns — strong enough to override a digital/services
+  // signal (e.g. «فروشگاه آنلاین کیف» + «برنامه‌نویسی» → both lists fit).
+  const explicitPhysical = /فیزیکی|سخت‌افزار|پوشاک|کیف(?!یت)|کفش|زیور|ساعت(?!ه)|صنایع دستی|دست‌ساز|قطعه|لوازم|خوراکی بسته‌بندی/.test(haystack);
+  const servicesSignal = /خدمات|فریلنس|مشاوره|طراحی|برنامه|پروژه/.test(haystack);
+  const digitalSignal = /آموزش|محتوا|رسانه|اپلیکیشن|فناوری|نرم|دوره|کتاب|پادکست/.test(haystack);
+  const digitalOrServices = digitalSignal || servicesSignal;
+  if (digitalSignal) push(DIRECTORY.digital);
+  if (servicesSignal) push(DIRECTORY.services);
+  if (/غذا|کشاورزی|خوراک|رستوران|قنادی/.test(haystack)) push(DIRECTORY.food);
+  if (/گردشگری|بوم|اقامت|تور|سفر/.test(haystack)) push(DIRECTORY.tourism);
+  if (/سلامت|تندرست|پزشک|مکمل|ورزش/.test(haystack)) push(DIRECTORY.health);
+  // P0-2 — physical marketplaces only when genuinely physical:
+  //  - always when the idea carries an explicit physical noun, or
+  //  - when a physical signal exists AND nothing digital/services competes.
+  const physicalAllowed = explicitPhysical || (physicalSignal && !digitalOrServices);
+  if (physicalAllowed && physicalSignal) push(DIRECTORY.physical);
+  // Wave 0.29.0 — an unmatched category honestly returns NOTHING: the old
+  // DEFAULT_MIX recommended Digikala/Torob for SaaS, APIs and consulting.
+  return picked.slice(0, 8);
 }
 
-/** The honest disclaimer shown next to the list — now covers #44 guidance too. */
+/** The honest disclaimer shown next to the list — now covers the P0 rules. */
 export const MARKETPLACE_DISCLAIMER =
-  "این فهرست ثابت، پلتفرم‌های فروش واقعی و شناخته‌شده است — نه نتیجهٔ جست‌وجوی زنده و نه آمار بازار. راهنمای ثبت‌نام و مشتری‌گیریِ هر پلتفرم، راهنمای عمومی است؛ شرایط، هزینه‌ها و قوانین روزِ هر پلتفرم (به‌ویژه پرداخت‌های فرامرزی) را خودتان بررسی کنید.";
+  "این فهرست ثابت و مرتبط با دستهٔ ایده، پلتفرم‌های فروش واقعی و شناخته‌شده است — نه نتیجهٔ جست‌وجوی زنده و نه آمار بازار؛ و از «مدل درآمدی» و «کانال جذب مشتری» متمایز است (اینجا فقط محلِ لیست‌شدن محصول/خدمت است). راهنمای ثبت‌نام و مشتری‌گیریِ هر پلتفرم، راهنمای عمومی است؛ شرایط، هزینه‌ها و قوانین روزِ هر پلتفرم (به‌ویژه پرداخت‌های فرامرزی) را خودتان بررسی کنید.";

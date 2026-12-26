@@ -1,13 +1,20 @@
 // POST /api/opportunities/radar — AI revenue-opportunity radar (decision #37,
-// upgraded #40) + GET — analysis history.
+// upgraded #40, wave #52) + GET — analysis history.
 //
-// v2 changes (decision #40):
-// - EXACTLY 5 proposals (never a refusal «داده کافی نیست») — every proposal
-//   carries an honest `basis` label (OWN_DATA vs CATEGORY_INFER).
-// - Every successful run is persisted as a RadarAnalysis row so the user gets
-//   a real «تاریخچهٔ تحلیل» (idea title snapshot survives idea deletion).
-// - Real-marketplace suggestions (static, curated, honest) are returned for
-//   the analyzed idea's category.
+// Wave 0.29.0 — master-upgrade P0:
+// - The forced five-proposal quota is GONE: the model returns 1..6 hypotheses
+//   following the DATA. A deterministic INPUT GATE refuses to even call the
+//   model when the idea is too thin — an honest `insufficient_input` envelope
+//   with ZERO proposals, ZERO persistence and the exact gap list.
+// - The prompt is ENRICHED with the idea's deep profile (revenuePaths,
+//   competitors, strengths/weaknesses, acquisition channels, …) and the
+//   user's Personal Operating Profile (skills/hours/budget/devices/constraints)
+//   — all existing columns, no schema change.
+// - The response carries a DETERMINISTIC evidence basis (provenance-ledger
+//   counts + profile fields) and the gap list — never model-invented.
+// - Marketplace suggestions stay category-keyed and curated: no generic
+//   fallback, no irrelevant Digikala/Torob for SaaS/services, no forced
+//   IRAN+GLOBAL mix (see marketplaces.ts).
 // Honesty contract: proposals are ADVISORY — saved opportunities still go
 // through POST /api/opportunities with sourceType AI and credibility UNKNOWN
 // after explicit user review. Failures degrade honestly (503/502).
@@ -18,9 +25,14 @@ import { runModelJson } from "@/lib/ai/run";
 import { aiUnavailableError } from "@/lib/ai/errors";
 import {
   buildAiRadarMessages,
+  computeEvidenceBasis,
+  buildRadarEvidenceNote,
+  computeRadarGaps,
   normalizeAiRadar,
+  radarInputIsSufficient,
   sanitizeAiRadarOutput,
   aiRadarSchema,
+  type RadarProfileInput,
 } from "@/modules/opportunities/ai-radar";
 import { suggestMarketplaces } from "@/modules/opportunities/marketplaces";
 import { db } from "@/lib/db";
@@ -43,11 +55,99 @@ export const POST = withApi(
         revenueModel: true,
         category: true,
         tags: true,
+        // Wave 0.29.0 (P0-6) — the deep profile rides the prompt.
+        capitalNotes: true,
+        difficultyNotes: true,
+        riskNotes: true,
+        researchLinks: true,
+        revenuePaths: true,
+        features: true,
+        competitors: true,
+        strengths: true,
+        weaknesses: true,
+        productionSteps: true,
+        advertisingChannels: true,
+        acquisitionChannels: true,
+        fieldSources: true,
       },
     });
     if (!idea) throw new ApiError(404, "IDEA_NOT_FOUND", "ایده یافت نشد.");
 
-    const result = await runModelJson(buildAiRadarMessages(idea), aiRadarSchema, {
+    // The Personal Operating Profile (P0-6) — only REAL saved values ever
+    // reach the prompt; a missing/empty profile is honestly absent.
+    const settings = await db.userSettings.findUnique({
+      where: { userId: user.id },
+      select: {
+        skills: true,
+        weeklyFreeHours: true,
+        budgetCap: true,
+        currency: true,
+        devices: true,
+        experienceLevel: true,
+        automationLevel: true,
+        constraints: true,
+        projectPreferences: true,
+        shortTermGoals: true,
+        longTermGoals: true,
+      },
+    });
+    const profile: RadarProfileInput | null = settings
+      ? {
+          skills: settings.skills,
+          weeklyFreeHours: settings.weeklyFreeHours,
+          budgetCap: settings.budgetCap,
+          currency: settings.currency,
+          devices: settings.devices,
+          experienceLevel: settings.experienceLevel,
+          automationLevel: settings.automationLevel,
+          constraints: settings.constraints,
+          projectPreferences: settings.projectPreferences,
+          shortTermGoals: settings.shortTermGoals,
+          longTermGoals: settings.longTermGoals,
+        }
+      : null;
+
+    // Deterministic evidence reporting (P0-8) — computed from the provenance
+    // ledger + profile, NEVER from the model.
+    const evidenceBasis = computeEvidenceBasis(idea.fieldSources, profile);
+    const evidenceNote = buildRadarEvidenceNote(evidenceBasis);
+    const gaps = computeRadarGaps(idea);
+
+    // Real-marketplace suggestions from the static curated directory —
+    // category-keyed, possibly EMPTY (honest no-match, no generic fallback).
+    let tagList: string[] = [];
+    try {
+      const parsed: unknown = JSON.parse(idea.tags);
+      if (Array.isArray(parsed)) {
+        tagList = parsed.filter((t): t is string => typeof t === "string").slice(0, 8);
+      }
+    } catch {
+      tagList = [];
+    }
+    const marketplaces = suggestMarketplaces(idea.category, tagList);
+
+    // Wave 0.29.0 (P0-3/P0-4) — the deterministic insufficient-input gate:
+    // an idea without a title or substantive grounding fields gets ZERO
+    // proposals, ZERO model calls and ZERO persisted history — the honest
+    // answer names exactly what is missing instead of pretending to analyze.
+    if (!radarInputIsSufficient(idea)) {
+      return jsonOk({
+        status: "insufficient_input" as const,
+        ideaId,
+        analysisId: null,
+        summary:
+          "دادهٔ ایده برای یک تحلیل مشخص کافی نیست — هیچ فرضیه‌ای ساخته نشد تا گمان، تحلیل جلوه نکند. فیلدهای زیر را تکمیل کنید و دوباره تحلیل بگیرید.",
+        proposals: [],
+        market: null,
+        marketplaces,
+        gaps,
+        evidenceBasis,
+        evidenceNote,
+        model: "none", // honest: no model was called
+      });
+    }
+
+    const result = await runModelJson(buildAiRadarMessages(idea, profile), aiRadarSchema, {
       endpoint: "opportunities/radar",
       userId: user.id,
       role: "ANALYST",
@@ -60,7 +160,7 @@ export const POST = withApi(
     // breaks the analysis itself; the response stays the primary artifact).
     // Wave #52: the advisory market structure is persisted alongside so the
     // history renders it too (null when the model produced none — never
-    // fabricated).
+    // fabricated). The insufficient-input path above persists NOTHING.
     let analysisId: string | null = null;
     try {
       const row = await db.radarAnalysis.create({
@@ -79,18 +179,6 @@ export const POST = withApi(
       console.error("[radar] history persistence failed:", error);
     }
 
-    // Real-marketplace suggestions from the static curated directory.
-    let tagList: string[] = [];
-    try {
-      const parsed: unknown = JSON.parse(idea.tags);
-      if (Array.isArray(parsed)) {
-        tagList = parsed.filter((t): t is string => typeof t === "string").slice(0, 8);
-      }
-    } catch {
-      tagList = [];
-    }
-    const marketplaces = suggestMarketplaces(idea.category, tagList);
-
     return jsonOk({
       status: "ok" as const,
       ideaId,
@@ -101,6 +189,10 @@ export const POST = withApi(
       // none; the UI degrades honestly instead of fabricating one).
       market: radar.market ?? null,
       marketplaces,
+      // Wave 0.29.0 (P0-8) — deterministic evidence reporting.
+      gaps,
+      evidenceBasis,
+      evidenceNote,
       model: result.model,
     });
   }

@@ -49,7 +49,7 @@ import type { Idea } from "@/components/shared/api-types";
 
 import { RADAR_BASIS_LABELS, RADAR_GEOGRAPHY_LABELS, RADAR_HORIZON_LABELS, type AiRadarMarket, type AiRadarProposal } from "@/modules/opportunities/ai-radar";
 import { RESEARCH_FRESHNESS_LABELS, RESEARCH_INTENT_LABELS, RESEARCH_INTENTS, type ResearchHit, type ResearchStats } from "@/modules/opportunities/market-research";
-import { MARKETPLACE_DISCLAIMER, type MarketplaceEntry } from "@/modules/opportunities/marketplaces";
+import { MARKETPLACE_DISCLAIMER, MARKETPLACE_NO_MATCH_NOTE, type MarketplaceEntry } from "@/modules/opportunities/marketplaces";
 
 interface RadarHistoryItem {
   id: string;
@@ -264,6 +264,10 @@ export default function OpportunitiesPage() {
   const [radarMessage, setRadarMessage] = React.useState("");
   // Decision #40 — real-marketplace suggestions + analysis history.
   const [radarMarkets, setRadarMarkets] = React.useState<MarketplaceEntry[]>([]);
+  // Wave 0.29.0 (P0) — deterministic evidence reporting + honest zero state.
+  const [radarInsufficient, setRadarInsufficient] = React.useState(false);
+  const [radarGaps, setRadarGaps] = React.useState<string[]>([]);
+  const [radarEvidenceNote, setRadarEvidenceNote] = React.useState("");
   const [radarHistory, setRadarHistory] = React.useState<RadarHistoryItem[]>([]);
   // Wave #52 (audit §5) — the advisory market structure of the latest analysis
   // and the real-web research outcome (independent of the AI analysis).
@@ -465,6 +469,8 @@ export default function OpportunitiesPage() {
         proposals?: AiRadarProposal[];
         market?: AiRadarMarket | null;
         marketplaces?: MarketplaceEntry[];
+        gaps?: string[];
+        evidenceNote?: string;
       }>("/api/opportunities/radar", { method: "POST", body: JSON.stringify({ ideaId: radarIdeaId }) });
       setRadarSummary(typeof res?.summary === "string" ? res.summary : "");
       setRadarProposals(Array.isArray(res?.proposals) ? res.proposals : []);
@@ -472,9 +478,18 @@ export default function OpportunitiesPage() {
       // absent never becomes fabricated data).
       setRadarMarket(res?.market && typeof res.market === "object" ? res.market : null);
       setRadarMarkets(Array.isArray(res?.marketplaces) ? res.marketplaces : []);
+      // Wave 0.29.0 (P0) — the honest zero path + deterministic evidence note.
+      const insufficient = res?.status === "insufficient_input";
+      setRadarInsufficient(Boolean(insufficient));
+      setRadarGaps(Array.isArray(res?.gaps) ? res.gaps.filter((g) => typeof g === "string") : []);
+      setRadarEvidenceNote(typeof res?.evidenceNote === "string" ? res.evidenceNote : "");
       setRadarStatus("ok");
       setRadarHistory([]); // refetch on next history open
-      toast.success(`${res?.proposals?.length ?? 0} تحلیل فرآصتی ساخته شد و در تاریخچه ثبت شد`);
+      if (insufficient) {
+        toast.error("دادهٔ ایده برای تحلیل کافی نیست — هیچ فرضیه‌ای ساخته نشد؛ فیلدهای خالی را تکمیل کنید.");
+      } else {
+        toast.success(`${res?.proposals?.length ?? 0} تحلیل فرآصتی ساخته شد و در تاریخچه ثبت شد`);
+      }
     } catch (error) {
       setRadarStatus("error");
       setRadarMessage(error instanceof Error ? error.message : "خطای شبکه — دوباره تلاش کنید");
@@ -617,6 +632,28 @@ export default function OpportunitiesPage() {
           {radarStatus === "ok" ? (
             <div className="space-y-3">
               <p className="text-sm leading-6">{radarSummary}</p>
+              {/* Wave 0.29.0 (P0-8) — deterministic evidence basis, computed
+                  server-side from the provenance ledger + profile (never
+                  model-invented) — and the honest zero-proposal panel when
+                  the idea is too thin to ground any analysis. */}
+              {radarEvidenceNote ? (
+                <p className="rounded-md border bg-muted/30 px-2.5 py-2 text-[11px] leading-5 text-muted-foreground">{radarEvidenceNote}</p>
+              ) : null}
+              {radarInsufficient ? (
+                <div className="rounded-md border border-amber-500/40 bg-amber-500/10 p-3">
+                  <p className="text-xs font-semibold">هیچ فرضیه‌ای ساخته نشد — تحلیل بدون پایهٔ داده، عمداً انجام نمی‌شود.</p>
+                  {radarGaps.length ? (
+                    <ul className="mt-1.5 list-disc space-y-1 pr-4">
+                      {radarGaps.map((g, i) => (
+                        <li key={`gap-${i}`} className="text-[11px] leading-5">{g}</li>
+                      ))}
+                    </ul>
+                  ) : null}
+                  <p className="mt-1.5 text-[11px] leading-5 text-muted-foreground">فیلدها را در بخش «ایده‌ها» تکمیل کنید و دوباره «تحلیل» بزنید — هیچ تحلیلی در تاریخچه ثبت نشده است.</p>
+                </div>
+              ) : null}
+              {!radarInsufficient ? (
+              <>
               <ul className="space-y-2">
                 {radarProposals.map((p, i) => (
                   <li key={`${p.title}-${i}`} className="space-y-2 rounded-md border p-3">
@@ -669,13 +706,6 @@ export default function OpportunitiesPage() {
               <p className="text-[11px] leading-6 text-muted-foreground">
                 فرضیه‌های بالا مشورتی‌اند و هرگز مدرک بازار محسوب نمی‌شوند؛ با «پیش‌ثبت» وارد فرم شوید، بازبینی کنید و خودتان ذخیره کنید — سطح اعتماد «نامشخص» می‌ماند.
               </p>
-
-              {/* Wave #52 (audit §5) — the advisory MARKET STRUCTURE of the
-                  analysis: segmentation / pricing options / competitor
-                  PATTERNS / channels. The model never invents a company
-                  name, a product name or a price number — it describes
-                  patterns and says exactly what must be verified. Absent
-                  (null) degrades honestly to a one-line note. */}
               {radarMarket ? (
                 <div className="rounded-lg border bg-muted/30 p-3">
                   <p className="text-xs font-semibold">ساختار بازار (مشورتی)</p>
@@ -733,7 +763,9 @@ export default function OpportunitiesPage() {
                       </ul>
                     </div>
                     <div className="rounded-md border bg-background p-2.5">
-                      <p className="text-[11px] font-semibold">کانال‌های فروش</p>
+                      <p className="text-[11px] font-semibold">
+                        کانال‌های جذب مشتری <span className="font-normal text-muted-foreground">(مشتری کجا پیدا می‌شود و چطور اولین تماس برقرار می‌شود — جدا از مدل درآمدی و مارکت‌پلیس)</span>
+                      </p>
                       <ul className="mt-1.5 space-y-1.5">
                         {radarMarket.channels.map((s, i) => (
                           <li key={`chan-${i}`} className="text-[11px] leading-5">
@@ -761,11 +793,19 @@ export default function OpportunitiesPage() {
                   ساختار بازار در این تحلیل موجود نیست — تحلیل دوباره بگیرید؛ سیستم عمداً هیچ بخش جعلی نمی‌سازد.
                 </p>
               )}
+              </>
+              ) : null}
 
-              {/* Decision #40 — real sales channels from the static curated directory. */}
+              {/* Wave 0.29.0 (P0-7) — the three concepts stay visually and
+                  verbally separate: REVENUE MODEL (per-proposal «مدل درآمدی»),
+                  ACQUISITION CHANNELS (the market structure block above), and
+                  MARKETPLACES (this static curated directory). The market
+                  structure block above is hidden on the insufficient path —
+                  nothing advisory renders when nothing was analyzed. */}
               {radarMarkets.length > 0 ? (
                 <div className="rounded-lg border bg-muted/30 p-3">
-                  <p className="text-xs font-semibold">بازارهای واقعی پیشنهادی برای فروش (ایران و جهان)</p>
+                  <p className="text-xs font-semibold">مارکت‌پلیس‌های فروش — محلِ لیست‌شدن محصول/خدمت (ایران و جهان)</p>
+                  <p className="mt-0.5 text-[10.5px] leading-5 text-muted-foreground">این فهرست فقط «محل فروش» است — از «مدل درآمدی» فرضیه‌ها و «کانال‌های جذب مشتری» جدا است؛ فقط پلتفرم‌های مرتبط با دستهٔ ایده می‌آیند.</p>
                   <ul className="mt-2 grid grid-cols-1 gap-2 sm:grid-cols-2">
                     {radarMarkets.map((m) => (
                       <li key={m.name} className="rounded-md border bg-background p-2.5">
@@ -821,7 +861,9 @@ export default function OpportunitiesPage() {
                   </ul>
                   <p className="mt-2 text-[10.5px] leading-5 text-muted-foreground">{MARKETPLACE_DISCLAIMER}</p>
                 </div>
-              ) : null}
+              ) : (
+                <p className="text-[11px] leading-5 text-muted-foreground">{MARKETPLACE_NO_MATCH_NOTE}</p>
+              )}
             </div>
           ) : null}
           {radarStatus === "error" && radarMessage ? (

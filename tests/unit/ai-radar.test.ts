@@ -13,14 +13,21 @@ import {
   RADAR_GEOGRAPHY_LABELS,
   RADAR_HORIZONS,
   RADAR_HORIZON_LABELS,
+  RADAR_MIN_SUBSTANTIVE_CHARS,
   aiRadarMarketSchema,
   aiRadarSchema,
   buildAiRadarMessages,
+  buildRadarEvidenceNote,
+  buildRadarProfileBlock,
+  computeEvidenceBasis,
+  computeRadarGaps,
   normalizeAiRadar,
+  radarInputIsSufficient,
   sanitizeAiRadarOutput,
   type AiRadar,
   type AiRadarMarket,
   type RadarIdeaInput,
+  type RadarProfileInput,
 } from "@/modules/opportunities/ai-radar";
 
 function validProposal(index: number): AiRadar["proposals"][number] {
@@ -58,17 +65,19 @@ const ideaInput: RadarIdeaInput = {
 };
 
 describe("aiRadarSchema", () => {
-  it("accepts a valid radar with five proposals (decision #40: always five)", () => {
-    const parsed = aiRadarSchema.safeParse(validRadar());
-    expect(parsed.success).toBe(true);
+  it("accepts one to six proposals — the count follows the data (wave 0.29.0 P0)", () => {
+    for (const n of [1, 2, 4, 5, 6]) {
+      const parsed = aiRadarSchema.safeParse({
+        ...validRadar(),
+        proposals: Array.from({ length: n }, (_, i) => validProposal(i + 1)),
+      });
+      expect(parsed.success, `expected n=${n} to pass`).toBe(true);
+    }
   });
 
-  it("rejects fewer than five or more than six proposals", () => {
-    const four = aiRadarSchema.safeParse({
-      ...validRadar(),
-      proposals: [validProposal(1), validProposal(2), validProposal(3), validProposal(4)],
-    });
-    expect(four.success).toBe(false);
+  it("rejects zero and seven proposals (zero lives in the route's honest gate — the model never pads or floods)", () => {
+    const zero = aiRadarSchema.safeParse({ ...validRadar(), proposals: [] });
+    expect(zero.success).toBe(false);
     const seven = aiRadarSchema.safeParse({
       ...validRadar(),
       proposals: [1, 2, 3, 4, 5, 6, 7].map(validProposal),
@@ -130,12 +139,23 @@ describe("buildAiRadarMessages", () => {
     expect(system.content).toContain("هیچ URL، آمار، نام بازار، نام شرکت، نام محصول یا منبعی از خودت نساز");
     expect(system.content).toContain("مشورتی");
     expect(system.content).toContain('{"summary"');
-    // Decision #40 — never-refusal contract: always five analyses.
-    expect(system.content).toContain("دقیقاً ۵ فرضیهٔ درآمدی");
-    expect(system.content).toContain("داده کافی نیست");
-    // Decision #44 — the geographic-mix mandate + geography in the JSON shape.
-    expect(system.content).toContain("ترکیب جغرافیایی الزامی است");
+    // Wave 0.29.0 (P0) — the count follows the DATA and insufficiency is
+    // answered honestly; the old fabrication-pressure lines are GONE.
+    expect(system.content).toContain("تعداد فرضیه‌ها تابعِ داده است");
+    expect(system.content).toContain("فرضیهٔ تزئینی برای پر کردن سهمیه نساز");
+    expect(system.content).toContain("صادقانه نام‌ببر");
+    expect(system.content).not.toContain("دقیقاً ۵");
+    expect(system.content).not.toContain("همیشه ۵");
+    expect(system.content).not.toContain("هرگز ننویس");
+    // Wave 0.29.0 (P0) — the forced geography mix is gone; geography stays
+    // an honest per-proposal label inside the JSON shape.
+    expect(system.content).not.toContain("ترکیب جغرافیایی الزامی است");
     expect(system.content).toContain('"geography":"IRAN"');
+    // Wave 0.29.0 (P0) — the profile-fit rule and the optional market block.
+    expect(system.content).toContain("پروفایل شخصی");
+    expect(system.content).toContain("بخش market (ساختار بازار) اختیاری است");
+    // Wave 0.29.0 (P0-7) — acquisition channels are named as their own concept.
+    expect(system.content).toContain("کانال جذب مشتری");
   });
 
   it("carries the sanitized idea fields and parsed tags", () => {
@@ -166,6 +186,46 @@ describe("buildAiRadarMessages", () => {
       tags: "not-json",
     });
     expect(empty[1].content).toContain("(فیلدها خالی هستند)");
+    // No profile → no profile block (honest absence, never fabricated).
+    expect(empty[1].content).not.toContain("پروفایل شخصی کاربر");
+  });
+
+  it("carries the deep idea profile and the personal profile into the user message (P0-6)", () => {
+    const rich: RadarIdeaInput = {
+      ...ideaInput,
+      revenuePaths: JSON.stringify([{ model: "اشتراک ماهانه", pricing: "پله‌ای", notes: "" }]),
+      competitors: JSON.stringify([{ name: "رقیب ثبت‌شدهٔ کاربر", url: "https://example.com/c", capabilities: "" }]),
+      acquisitionChannels: JSON.stringify([{ channel: "لینکدین", approach: "پیام مستقیم" }]),
+      capitalNotes: "سرمایه اولیه کم",
+    };
+    const profile: RadarProfileInput = {
+      skills: JSON.stringify(["برنامه‌نویسی", "طراحی محصول"]),
+      weeklyFreeHours: 12,
+      budgetCap: 50_000_000,
+      currency: "TOMAN",
+      devices: "",
+      experienceLevel: "EXPERIENCED",
+      automationLevel: "UNKNOWN",
+      constraints: "پرداخت فرامرزی محدود است",
+      projectPreferences: "",
+      shortTermGoals: "",
+      longTermGoals: "",
+    };
+    const [, user] = buildAiRadarMessages(rich, profile);
+    // Deep idea fields ride the prompt.
+    expect(user.content).toContain("مسیرهای درآمدی ثبت‌شده");
+    expect(user.content).toContain("اشتراک ماهانه");
+    expect(user.content).toContain("رقیب ثبت‌شدهٔ کاربر");
+    expect(user.content).toContain("راه‌های جذب مشتری ثبت‌شده");
+    expect(user.content).toContain("یادداشت سرمایه");
+    // Personal profile block: real values only — UNKNOWN/empty stay absent.
+    expect(user.content).toContain("پروفایل شخصی کاربر");
+    expect(user.content).toContain("مهارت‌ها: برنامه‌نویسی");
+    expect(user.content).toContain("ساعت‌های آزاد هفتگی: 12");
+    expect(user.content).toContain("سطح تجربه: باتجربه");
+    expect(user.content).toContain("محدودیت‌ها: پرداخت فرامرزی محدود است");
+    expect(user.content).not.toContain("سطح اتوماسیون");
+    expect(user.content).not.toContain("ابزار/دستگاه‌ها");
   });
 });
 
@@ -216,6 +276,111 @@ describe("output hygiene", () => {
     } as unknown as AiRadar;
     const clean = normalizeAiRadar(legacy);
     expect(clean.proposals.every((p) => p.geography === "IRAN")).toBe(true);
+  });
+});
+
+describe("P0 pure helpers (wave 0.29.0)", () => {
+  it("radarInputIsSufficient: a title plus 40 substantive chars gate the model call", () => {
+    expect(RADAR_MIN_SUBSTANTIVE_CHARS).toBe(40);
+    const thin: RadarIdeaInput = {
+      title: "ایدهٔ خالی",
+      description: "",
+      problem: "",
+      targetCustomer: "",
+      revenueModel: "",
+      category: "",
+      tags: "[]",
+    };
+    expect(radarInputIsSufficient(thin)).toBe(false);
+    const rich: RadarIdeaInput = {
+      ...thin,
+      description: "یک پلتفرم اعتبارسنجی ایده که خروجی هر فرضیه را با شواهد واقعی می‌سنجد و به مشتری اول می‌رساند.",
+    };
+    expect(radarInputIsSufficient(rich)).toBe(true);
+    const noTitle = { ...rich, title: "  " };
+    expect(radarInputIsSufficient(noTitle)).toBe(false);
+  });
+
+  it("computeRadarGaps: the exact deterministic missing-field list", () => {
+    const gaps = computeRadarGaps({
+      title: "ایده",
+      description: "",
+      problem: "",
+      targetCustomer: "",
+      revenueModel: "",
+      category: "",
+      tags: "[]",
+    });
+    expect(gaps.some((g) => g.includes("توصیف ایده"))).toBe(true);
+    expect(gaps.some((g) => g.includes("مسئله"))).toBe(true);
+    expect(gaps.some((g) => g.includes("مشتری هدف"))).toBe(true);
+    expect(gaps.some((g) => g.includes("مدل درآمدی"))).toBe(true);
+    expect(gaps.some((g) => g.includes("دسته‌بندی"))).toBe(true);
+    const full = computeRadarGaps({
+      title: "ایده",
+      description: "یک توصیف کامل و مشخص برای ارزیابی واقعی بازار و مشتری",
+      problem: "یک مسئلهٔ روشن",
+      targetCustomer: "مشتری مشخص",
+      revenueModel: "اشتراک",
+      category: "SaaS",
+      tags: "[]",
+    });
+    expect(full).toEqual([]);
+  });
+
+  it("buildRadarProfileBlock: real values only — 0/empty/UNKNOWN never render", () => {
+    const empty = buildRadarProfileBlock({
+      skills: "[]",
+      weeklyFreeHours: 0,
+      budgetCap: 0,
+      currency: "TOMAN",
+      devices: "",
+      experienceLevel: "UNKNOWN",
+      automationLevel: "UNKNOWN",
+      constraints: "",
+      projectPreferences: "",
+      shortTermGoals: "",
+      longTermGoals: "",
+    });
+    expect(empty).toBe("");
+    const partial = buildRadarProfileBlock({
+      skills: JSON.stringify(["فروش"]),
+      weeklyFreeHours: 8,
+      budgetCap: 0,
+      currency: "TOMAN",
+      devices: "",
+      experienceLevel: "UNKNOWN",
+      automationLevel: "UNKNOWN",
+      constraints: "",
+      projectPreferences: "",
+      shortTermGoals: "",
+      longTermGoals: "",
+    });
+    expect(partial).toContain("مهارت‌ها: فروش");
+    expect(partial).toContain("ساعت‌های آزاد هفتگی: 8");
+    expect(partial).not.toContain("سقف بودجه");
+    expect(buildRadarProfileBlock(null)).toBe("");
+  });
+
+  it("computeEvidenceBasis + buildRadarEvidenceNote: deterministic from the provenance ledger", () => {
+    const ledger = JSON.stringify({
+      description: { tag: "USER_CONFIRMED", version: 1 },
+      problem: { tag: "EXTRACTED", version: 1 },
+      targetCustomer: { tag: "RESEARCHED", sourceUrl: "https://example.com", version: 2 },
+      revenueModel: { tag: "ESTIMATED", version: 1 },
+    });
+    const basis = computeEvidenceBasis(ledger, null);
+    expect(basis.confirmedFields).toBe(1);
+    expect(basis.researchedFields).toBe(1);
+    expect(basis.extractedFields).toBe(1);
+    expect(basis.inferredOrEstimatedFields).toBe(1);
+    expect(basis.trackedFields).toBe(4);
+    expect(basis.profileFields).toBe(0);
+    const note = buildRadarEvidenceNote(basis);
+    expect(note).toContain("1 فیلد تأییدشده");
+    expect(note).toContain("بدون هیچ دادهٔ پروفایل شخصی");
+    const emptyBasis = computeEvidenceBasis(null, null);
+    expect(buildRadarEvidenceNote(emptyBasis)).toContain("هیچ فیلد ثبت‌شدهٔ تأییدشده‌ای");
   });
 });
 
