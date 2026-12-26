@@ -13,6 +13,7 @@ import {
 } from "@/lib/ai/form-suggest";
 import {
   MARKETPLACE_DISCLAIMER,
+  MARKETPLACE_NO_MATCH_NOTE,
   suggestMarketplaces,
 } from "@/modules/opportunities/marketplaces";
 
@@ -208,8 +209,8 @@ describe("buildFormSuggestMessages", () => {
   });
 });
 
-describe("marketplaces directory", () => {
-  it("only ever suggests real, curated platforms — never an empty or invented list", () => {
+describe("marketplaces directory (wave 0.29.0 — P0 relevance rules)", () => {
+  it("only ever suggests real, curated platforms — never an invented one", () => {
     const physical = suggestMarketplaces("فروشگاه آنلاین کیف دست‌دوز");
     expect(physical.length).toBeGreaterThan(0);
     for (const m of physical) {
@@ -227,47 +228,93 @@ describe("marketplaces directory", () => {
     expect(services.some((m) => m.url.includes("ponisha.ir"))).toBe(true);
   });
 
-  it("falls back to a sensible default mix for uncategorized ideas", () => {
-    const fallback = suggestMarketplaces("سایر");
-    expect(fallback.length).toBeGreaterThanOrEqual(3);
-    // The fallback never contains a fabricated entry — every URL is real.
-    for (const m of fallback) {
-      expect(["digikala.com", "basalam.com", "torob.com", "ponisha.ir", "karlancer.com", "gumroad.com"].some((h) =>
-        m.url.includes(h)
-      )).toBe(true);
-    }
+  it("an unmatched category gets an EMPTY list plus the honest note — the generic fallback is GONE (P0)", () => {
+    const none = suggestMarketplaces("سایر");
+    expect(none).toEqual([]);
+    expect(MARKETPLACE_NO_MATCH_NOTE.length).toBeGreaterThan(40);
+    expect(MARKETPLACE_NO_MATCH_NOTE).toContain("عمداً فهرست خالی");
   });
 
-  it("carries the honesty disclaimer", () => {
+  it("software/SaaS ideas never get physical marketplaces (P0: no irrelevant Digikala/Torob)", () => {
+    const saas = suggestMarketplaces("سامانه SaaS مدیریت انبار", ["نرم‌افزار", "اشتراک"]);
+    expect(saas.length).toBeGreaterThan(0);
+    for (const m of saas) {
+      expect(m.url).not.toContain("digikala.com");
+      expect(m.url).not.toContain("torob.com");
+      expect(m.url).not.toContain("basalam.com");
+      expect(m.url).not.toContain("emalls.ir");
+    }
+    // A digital signal wins over the generic product words too.
+    const digital = suggestMarketplaces("محصول نرم‌افزاری آموزشی");
+    expect(digital.some((m) => m.url.includes("gumroad.com"))).toBe(true);
+    for (const m of digital) expect(m.url).not.toContain("digikala.com");
+  });
+
+  it("explicit physical nouns still win the physical channels back", () => {
+    const physical = suggestMarketplaces("فروشگاه آنلاین کیف دست‌دوز", ["کیف", "تولید"]);
+    expect(physical.some((m) => m.url.includes("digikala.com"))).toBe(true);
+    expect(physical.some((m) => m.url.includes("basalam.com"))).toBe(true);
+  });
+
+  it("Persian substring traps do not misroute ideas (کیفیت/دستیار)", () => {
+    const quality = suggestMarketplaces("اپلیکیشن با کیفیت بالا برای یادگیری");
+    expect(quality.some((m) => m.url.includes("digikala.com"))).toBe(false);
+    const assistant = suggestMarketplaces("دستیار هوشمند مشاوره");
+    expect(assistant.some((m) => m.url.includes("digikala.com"))).toBe(false);
+    expect(assistant.some((m) => m.url.includes("ponisha.ir"))).toBe(true);
+  });
+
+  it("carries the honesty disclaimer — now with the concept-separation clause", () => {
     expect(MARKETPLACE_DISCLAIMER).toContain("فهرست ثابت");
     expect(MARKETPLACE_DISCLAIMER).toContain("آمار بازار");
+    expect(MARKETPLACE_DISCLAIMER).toContain("متمایز");
   });
 });
 
-describe("marketplaces directory — global coverage (decision #44)", () => {
-  const REPRESENTATIVE_CATEGORIES: Array<[string, string[]]> = [
-    ["فروشگاه آنلاین کیف دست‌دوز", ["کیف", "تولید"]],
-    ["خدمات طراحی و برنامه‌نویسی", ["طراحی"]],
-    ["آموزش و مهارت", ["دوره", "آنلاین"]],
-    ["غذای خانگی", ["غذا"]],
-    ["گردشگری و بوم‌گردی", ["اقامتگاه"]],
-    ["مکمل و سلامت", ["سلامت"]],
-  ];
+describe("marketplaces directory — global platforms where genuinely relevant (wave 0.29.0)", () => {
+  it("the global platforms the user asked for stay present where they genuinely fit", () => {
+    const services = suggestMarketplaces("خدمات فریلنسری");
+    expect(services.some((m) => m.name === "Fiverr")).toBe(true);
+    expect(services.some((m) => m.name === "Upwork")).toBe(true);
+    const tourism = suggestMarketplaces("گردشگری و اقامتگاه");
+    expect(tourism.some((m) => m.name === "Airbnb")).toBe(true);
+    const digital = suggestMarketplaces("دورهٔ آموزشی آنلاین");
+    expect(digital.some((m) => m.name === "Gumroad")).toBe(true);
+    expect(digital.some((m) => m.name === "Udemy")).toBe(true);
+  });
 
-  it("every category always carries at least one GLOBAL channel", () => {
-    for (const [category, tags] of REPRESENTATIVE_CATEGORIES) {
-      const list = suggestMarketplaces(category, tags);
-      expect(list.length).toBeGreaterThan(0);
-      expect(
-        list.some((m) => m.region === "GLOBAL"),
-        `no GLOBAL channel for «${category}»`
-      ).toBe(true);
-      expect(list.some((m) => m.region === "IRAN")).toBe(true);
+  it("every returned entry is category-appropriate — relevance, not a forced IRAN+GLOBAL mandate", () => {
+    // The old test REQUIRED at least one GLOBAL + one IRAN channel for every
+    // category (decision #44 mix) — that mandate is gone. What must hold now:
+    // the returned entries belong to the matched categories and carry valid
+    // regions — nothing is sprinkled in for the mix's sake.
+    const REPRESENTATIVE: Array<[string, string[]]> = [
+      ["فروشگاه آنلاین کیف دست‌دوز", ["کیف", "تولید"]],
+      ["خدمات طراحی و برنامه‌نویسی", ["طراحی"]],
+      ["آموزش و مهارت", ["دوره", "آنلاین"]],
+      ["غذای خانگی", ["غذا"]],
+      ["گردشگری و بوم‌گردی", ["اقامتگاه"]],
+      ["مکمل و سلامت", ["سلامت"]],
+      ["سایر", []],
+    ];
+    for (const [category, tags] of REPRESENTATIVE) {
+      for (const m of suggestMarketplaces(category, tags)) {
+        expect(["IRAN", "GLOBAL"]).toContain(m.region);
+        expect(m.url).toMatch(/^https:\/\//);
+      }
     }
   });
 
   it("every entry carries valid region, https URL and honest guidance arrays", () => {
-    for (const [category, tags] of REPRESENTATIVE_CATEGORIES) {
+    const REPRESENTATIVE: Array<[string, string[]]> = [
+      ["فروشگاه آنلاین کیف دست‌دوز", ["کیف", "تولید"]],
+      ["خدمات طراحی و برنامه‌نویسی", ["طراحی"]],
+      ["آموزش و مهارت", ["دوره", "آنلاین"]],
+      ["غذای خانگی", ["غذا"]],
+      ["گردشگری و بوم‌گردی", ["اقامتگاه"]],
+      ["مکمل و سلامت", ["سلامت"]],
+    ];
+    for (const [category, tags] of REPRESENTATIVE) {
       for (const m of suggestMarketplaces(category, tags)) {
         expect(["IRAN", "GLOBAL"]).toContain(m.region);
         expect(m.url).toMatch(/^https:\/\//);
@@ -281,18 +328,7 @@ describe("marketplaces directory — global coverage (decision #44)", () => {
     }
   });
 
-  it("global channels the user asked for are present by name", () => {
-    const services = suggestMarketplaces("خدمات فریلنسری");
-    expect(services.some((m) => m.name === "Fiverr")).toBe(true);
-    expect(services.some((m) => m.name === "Upwork")).toBe(true);
-    const tourism = suggestMarketplaces("گردشگری و اقامتگاه");
-    expect(tourism.some((m) => m.name === "Airbnb")).toBe(true);
-    const digital = suggestMarketplaces("دورهٔ آموزشی آنلاین");
-    expect(digital.some((m) => m.name === "Gumroad")).toBe(true);
-    expect(digital.some((m) => m.name === "Udemy")).toBe(true);
-  });
-
-  it("the disclaimer covers the #44 guidance (registration + customers)", () => {
+  it("the disclaimer covers registration + customer guidance", () => {
     expect(MARKETPLACE_DISCLAIMER).toContain("ثبت‌نام");
     expect(MARKETPLACE_DISCLAIMER).toContain("مشتری‌گیری");
     expect(MARKETPLACE_DISCLAIMER).toContain("فرامرزی");

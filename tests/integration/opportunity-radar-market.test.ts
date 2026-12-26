@@ -97,7 +97,10 @@ beforeAll(async () => {
     data: {
       userId: userA.id,
       title: "پلتفرم اعتبارسنجی ایده‌های استارتاپی",
-      description: "یک ایدهٔ ثبت‌شدهٔ واقعی برای پژوهش بازار",
+      // Wave 0.29.0 — substantive enough to pass the deterministic radar
+      // input gate (title + ≥40 chars across the grounding fields).
+      description:
+        "پلتفرمی که فرضیه‌های درآمدی یک ایده را با شواهد واقعی می‌سنجد و تا اولین مشتری و اولین درآمد همراهی می‌کند.",
       category: "SaaS",
       tags: JSON.stringify(["ai"]),
     },
@@ -165,6 +168,79 @@ describe("GET /api/opportunities/radar — history market parsing (wave #52)", (
     const res = await radarHistoryGET(new NextRequest("http://localhost/api/opportunities/radar"));
     const json = (await res.json()) as { ok: boolean; data: { history: Array<{ ideaTitle: string }> } };
     expect(json.data.history.some((h) => h.ideaTitle.includes("اعتبارسنجی"))).toBe(false);
+  });
+});
+
+describe("wave 0.29.0 — P0 radar contracts", () => {
+  it("answers an honest insufficient_input envelope with ZERO model calls and ZERO persistence for a thin idea (P0-3/P0-4)", async () => {
+    runMock.runModelJson.mockClear();
+    state.token = await signSession(userA.id, 0);
+    const thin = await db.idea.create({
+      data: { userId: userA.id, title: "ایدهٔ بدون داده", category: "", tags: "[]" },
+    });
+    const res = await radarPOST(post({ ideaId: thin.id }));
+    const json = (await res.json()) as {
+      ok: boolean;
+      data: {
+        status: string;
+        proposals: unknown[];
+        analysisId: string | null;
+        gaps: string[];
+        model: string;
+        marketplaces: unknown[];
+      };
+    };
+    expect(json.ok).toBe(true);
+    expect(json.data.status).toBe("insufficient_input");
+    expect(json.data.proposals).toEqual([]);
+    expect(json.data.analysisId).toBeNull();
+    expect(json.data.gaps.length).toBeGreaterThanOrEqual(3);
+    expect(json.data.model).toBe("none");
+    // Deterministic honesty: no model call, no history row — nothing faked.
+    expect(runMock.runModelJson).not.toHaveBeenCalled();
+    expect(await db.radarAnalysis.count({ where: { ideaId: thin.id } })).toBe(0);
+  });
+
+  it("enriches the radar prompt with the Personal Operating Profile (P0-6) and reports the deterministic evidence basis (P0-8)", async () => {
+    await db.userSettings.update({
+      where: { userId: userA.id },
+      data: {
+        skills: JSON.stringify(["برنامه‌نویسی", "فروش"]),
+        weeklyFreeHours: 12,
+        budgetCap: 50_000_000,
+        experienceLevel: "EXPERIENCED",
+        constraints: "پرداخت فرامرزی محدود است",
+      },
+    });
+    state.token = await signSession(userA.id, 0);
+    const res = await radarPOST(post({ ideaId: ideaA.id }));
+    const json = (await res.json()) as {
+      ok: boolean;
+      data: { status: string; evidenceBasis?: { profileFields: number }; evidenceNote?: string };
+    };
+    expect(json.ok).toBe(true);
+    expect(json.data.status).toBe("ok");
+    expect(json.data.evidenceBasis?.profileFields).toBeGreaterThan(0);
+    expect(json.data.evidenceNote).toContain("پروفایل شخصی");
+    // The prompt the model ACTUALLY received carries the real profile values.
+    const calls = runMock.runModelJson.mock.calls as unknown as Array<[
+      Array<{ role: string; content: string }>
+    ]>;
+    const lastUser = calls[calls.length - 1]![0][1]!.content;
+    expect(lastUser).toContain("مهارت‌ها: برنامه‌نویسی");
+    expect(lastUser).toContain("ساعت‌های آزاد هفتگی: 12");
+    expect(lastUser).toContain("محدودیت‌ها: پرداخت فرامرزی محدود است");
+    // Cleanup: the richer profile must not leak into other tests.
+    await db.userSettings.update({
+      where: { userId: userA.id },
+      data: {
+        skills: "[]",
+        weeklyFreeHours: 0,
+        budgetCap: 0,
+        experienceLevel: "UNKNOWN",
+        constraints: "",
+      },
+    });
   });
 });
 
