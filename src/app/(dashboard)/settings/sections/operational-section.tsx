@@ -7,6 +7,7 @@ import {
   CircleHelp,
   Clock,
   Cpu,
+  Globe,
   GraduationCap,
   Puzzle,
   RefreshCw,
@@ -100,6 +101,11 @@ export default function ProfilePage() {
   const constraints = (settings?.constraints ?? "").trim();
   const shortTermGoals = (settings?.shortTermGoals ?? "").trim();
   const longTermGoals = (settings?.longTermGoals ?? "").trim();
+  // P1-W2 (0.31.0) — the Revenue Profile completion fields.
+  const languages = (settings?.languages ?? "").trim();
+  const marketRegion = (settings?.marketRegion ?? "").trim();
+  const paymentConstraints = (settings?.paymentConstraints ?? "").trim();
+  const availableResources = (settings?.availableResources ?? "").trim();
 
   const providedCount = [
     skills.length > 0,
@@ -112,8 +118,12 @@ export default function ProfilePage() {
     constraints.length > 0,
     shortTermGoals.length > 0,
     longTermGoals.length > 0,
+    languages.length > 0,
+    marketRegion.length > 0,
+    paymentConstraints.length > 0,
+    availableResources.length > 0,
   ].filter(Boolean).length;
-  const completed = providedCount === 10;
+  const completed = providedCount === 14;
 
   if (loading) {
     return (
@@ -225,6 +235,32 @@ export default function ProfilePage() {
       known: longTermGoals.length > 0,
       value: longTermGoals.length > 0 ? longTermGoals : null,
     },
+    // P1-W2 (0.31.0) — the Revenue Profile completion fields: the four facts
+    // that materially change a revenue recommendation.
+    {
+      icon: Globe,
+      label: "زبان‌ها",
+      known: languages.length > 0,
+      value: languages.length > 0 ? languages : null,
+    },
+    {
+      icon: Globe,
+      label: "بازهٔ بازار",
+      known: marketRegion.length > 0,
+      value: marketRegion.length > 0 ? marketRegion : null,
+    },
+    {
+      icon: Wallet,
+      label: "محدودیت‌های دریافت پول",
+      known: paymentConstraints.length > 0,
+      value: paymentConstraints.length > 0 ? paymentConstraints : null,
+    },
+    {
+      icon: Wrench,
+      label: "منابع در دسترس",
+      known: availableResources.length > 0,
+      value: availableResources.length > 0 ? availableResources : null,
+    },
   ];
 
   return (
@@ -267,7 +303,7 @@ export default function ProfilePage() {
           </CardTitle>
           <CardDescription>
             {completed
-              ? "همهٔ ۱۰ فیلد مشخص شده‌اند — هوشمندی ایده‌ها کامل روی شرایط شما حساب می‌کند."
+              ? "همهٔ ۱۴ فیلد مشخص شده‌اند — هوشمندی ایده‌ها کامل روی شرایط شما حساب می‌کند."
               : "هرچه بیشتر پر کنید، تحلیل «تناسب با شرایط شما» دقیق‌تر می‌شود. فیلد خالی = نامشخص و در امتیاز لحاظ نمی‌شود."}
           </CardDescription>
         </CardHeader>
@@ -275,12 +311,12 @@ export default function ProfilePage() {
           <div className="flex items-center justify-between text-sm">
             <span className="text-muted-foreground">فیلدهای مشخص‌شده</span>
             <span className="font-medium">
-              {formatFa(providedCount)} از {formatFa(10)}
+              {formatFa(providedCount)} از {formatFa(14)}
             </span>
           </div>
           <Progress
-            value={(providedCount / 10) * 100}
-            aria-label={`تکمیل پروفایل: ${providedCount} از ۱۰`}
+            value={(providedCount / 14) * 100}
+            aria-label={`تکمیل پروفایل: ${providedCount} از ۱۴`}
           />
           <p className="text-xs text-muted-foreground">
             {settings.profileCompletedAt

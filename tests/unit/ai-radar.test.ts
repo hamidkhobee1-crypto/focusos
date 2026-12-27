@@ -210,6 +210,10 @@ describe("buildAiRadarMessages", () => {
       projectPreferences: "",
       shortTermGoals: "",
       longTermGoals: "",
+      languages: "",
+      marketRegion: "",
+      paymentConstraints: "",
+      availableResources: "",
     };
     const [, user] = buildAiRadarMessages(rich, profile);
     // Deep idea fields ride the prompt.
@@ -341,6 +345,10 @@ describe("P0 pure helpers (wave 0.29.0)", () => {
       projectPreferences: "",
       shortTermGoals: "",
       longTermGoals: "",
+      languages: "",
+      marketRegion: "",
+      paymentConstraints: "",
+      availableResources: "",
     });
     expect(empty).toBe("");
     const partial = buildRadarProfileBlock({
@@ -355,6 +363,10 @@ describe("P0 pure helpers (wave 0.29.0)", () => {
       projectPreferences: "",
       shortTermGoals: "",
       longTermGoals: "",
+      languages: "",
+      marketRegion: "",
+      paymentConstraints: "",
+      availableResources: "",
     });
     expect(partial).toContain("مهارت‌ها: فروش");
     expect(partial).toContain("ساعت‌های آزاد هفتگی: 8");

@@ -215,6 +215,12 @@ export interface RadarProfileInput {
   projectPreferences: string;
   shortTermGoals: string;
   longTermGoals: string;
+  // ── Revenue Profile completion (P1-W2, wave 0.31.0 — §7.1) ──
+  // Empty = honest "not provided yet"; computeProfileGaps names them.
+  languages: string;
+  marketRegion: string;
+  paymentConstraints: string;
+  availableResources: string;
 }
 
 /* --------------------- P0 pure helpers (no DB, no net) --------------------- */
@@ -270,7 +276,44 @@ export function countProvidedProfileFields(profile: RadarProfileInput | null | u
   if (profile.projectPreferences?.trim()) n += 1;
   if (profile.shortTermGoals?.trim()) n += 1;
   if (profile.longTermGoals?.trim()) n += 1;
+  // P1-W2 (0.31.0) — the four revenue-profile fields count too.
+  if (profile.languages?.trim()) n += 1;
+  if (profile.marketRegion?.trim()) n += 1;
+  if (profile.paymentConstraints?.trim()) n += 1;
+  if (profile.availableResources?.trim()) n += 1;
   return n;
+}
+
+/**
+ * The deterministic §7.1 profile gaps — profile information whose absence
+ * MATERIALLY changes a revenue recommendation (time, money, ability to
+ * deliver, market access, payment rails). Shown to the user verbatim next
+ * to the radar output; the model never invents around them.
+ */
+export function computeProfileGaps(profile: RadarProfileInput | null | undefined): string[] {
+  const gaps: string[] = [];
+  if (!profile) {
+    gaps.push("پروفایل عملیاتی شخصی کامل نشده است — ساعت‌ها، بودجه و مهارت‌ها از تنظیمات خوانده نمی‌شوند.");
+    return gaps;
+  }
+  if (!(profile.weeklyFreeHours > 0))
+    gaps.push("ساعت‌های آزاد هفتگی ثبت نشده است — بدون آن توصیهٔ حجم کار واقع‌بینانه ممکن نیست.");
+  if (!(profile.budgetCap > 0))
+    gaps.push("سقف بودجه ثبت نشده است — بدون آن توصیهٔ مسیر درآمدی با منابع واقعی نمی‌شود.");
+  try {
+    const parsed: unknown = JSON.parse(profile.skills || "[]");
+    const real = Array.isArray(parsed) && parsed.some((s) => typeof s === "string" && s.trim());
+    if (!real) gaps.push("مهارت‌ها ثبت نشده‌اند — تناسب کاری پیشنهادها قابل سنجش نیست.");
+  } catch {
+    gaps.push("مهارت‌ها ثبت نشده‌اند — تناسب کاری پیشنهادها قابل سنجش نیست.");
+  }
+  if (!profile.constraints?.trim())
+    gaps.push("محدودیت‌های زمانی/فنی ثبت نشده‌اند — ریسک‌های اجرایی پنهان می‌مانند.");
+  if (!profile.marketRegion?.trim())
+    gaps.push("بازهٔ بازار (داخلی/جهانی) ثبت نشده است — انتخاب کانال و پلتفرم مبهم می‌ماند.");
+  if (!profile.paymentConstraints?.trim())
+    gaps.push("محدودیت‌های دریافت پول ثبت نشده‌اند — مدل‌های درآمدی غیرممکن ممکن است پیشنهاد شوند.");
+  return gaps;
 }
 
 /** Deterministic evidence summary of what the analysis actually rests on. */
@@ -472,6 +515,12 @@ export function buildRadarProfileBlock(profile: RadarProfileInput | null | undef
   if (profile.projectPreferences?.trim()) lines.push(`ترجیحات پروژه: ${cleanText(profile.projectPreferences, 200)}`);
   if (profile.shortTermGoals?.trim()) lines.push(`اهداف کوتاه‌مدت: ${cleanText(profile.shortTermGoals, 200)}`);
   if (profile.longTermGoals?.trim()) lines.push(`اهداف بلندمدت: ${cleanText(profile.longTermGoals, 200)}`);
+  // P1-W2 (0.31.0) — the revenue-profile fields ride the prompt too, with
+  // the same real-values-only rule: empty stays absent, never fabricated.
+  if (profile.languages?.trim()) lines.push(`زبان‌ها: ${cleanText(profile.languages, 120)}`);
+  if (profile.marketRegion?.trim()) lines.push(`بازهٔ بازار: ${cleanText(profile.marketRegion, 120)}`);
+  if (profile.paymentConstraints?.trim()) lines.push(`محدودیت‌های دریافت پول: ${cleanText(profile.paymentConstraints, 200)}`);
+  if (profile.availableResources?.trim()) lines.push(`منابع در دسترس: ${cleanText(profile.availableResources, 200)}`);
   return lines.join("\n");
 }
 

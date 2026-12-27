@@ -70,6 +70,11 @@ export interface SettingsDto {
   constraints?: string;
   shortTermGoals?: string;
   longTermGoals?: string;
+  // P1-W2 (0.31.0) — Revenue Profile completion (§7.1)
+  languages?: string;
+  marketRegion?: string;
+  paymentConstraints?: string;
+  availableResources?: string;
   profileCompletedAt?: string | null;
   // Focus timer preferences (wave #68) — focusDurations is the raw JSON
   // number[] string (like researchLinks); parse via src/lib/focus-prefs.ts.

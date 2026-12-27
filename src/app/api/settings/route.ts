@@ -48,6 +48,11 @@ export const PATCH = withApi(
     ...(body.constraints !== undefined ? { constraints: body.constraints } : {}),
     ...(body.shortTermGoals !== undefined ? { shortTermGoals: body.shortTermGoals } : {}),
     ...(body.longTermGoals !== undefined ? { longTermGoals: body.longTermGoals } : {}),
+    // ── P1-W2 (wave 0.31.0) — Revenue Profile completion (§7.1) ──
+    ...(body.languages !== undefined ? { languages: body.languages } : {}),
+    ...(body.marketRegion !== undefined ? { marketRegion: body.marketRegion } : {}),
+    ...(body.paymentConstraints !== undefined ? { paymentConstraints: body.paymentConstraints } : {}),
+    ...(body.availableResources !== undefined ? { availableResources: body.availableResources } : {}),
     // ── Adaptive persistence caps (wave #82) — backend-enforced ceilings ──
     ...(body.persistenceAttemptsPerStrategy !== undefined ? { persistenceAttemptsPerStrategy: body.persistenceAttemptsPerStrategy } : {}),
     ...(body.persistenceStrategies !== undefined ? { persistenceStrategies: body.persistenceStrategies } : {}),

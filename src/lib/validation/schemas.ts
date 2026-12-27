@@ -6,6 +6,9 @@
 
 import { z } from "zod";
 import { fieldFlagSchema, type FieldFlag } from "@/lib/provenance";
+// P1-W2 (0.31.0) — the §7.4 acquisition-plan schema lives with the engine
+// (no import cycle: acquisition.ts imports zod only).
+import { acquisitionPlanSchema } from "@/modules/opportunities/acquisition";
 
 // ---------- shared primitives ----------
 export const idString = z.string().min(1).max(64);
@@ -666,6 +669,12 @@ export const settingsUpdateSchema = z.object({
   constraints: z.string().max(2000).optional(),
   shortTermGoals: z.string().max(2000).optional(),
   longTermGoals: z.string().max(2000).optional(),
+  // ── P1-W2 (wave 0.31.0) — Revenue Profile completion (§7.1). Empty =
+  // honest "not provided yet"; the radar reports it as an explicit gap.
+  languages: z.string().max(500).optional(),
+  marketRegion: z.string().max(500).optional(),
+  paymentConstraints: z.string().max(500).optional(),
+  availableResources: z.string().max(500).optional(),
   // ── Adaptive persistence caps (wave #82 — «موتور پایداری و حافظهٔ راهبرد») ──
   // Backend-enforced attempt ceilings; 0 time/cost = honestly unbounded.
   persistenceAttemptsPerStrategy: z.number().int().min(1).max(10).optional(),
@@ -859,6 +868,9 @@ export const opportunityUpdateSchema = z.object({
   relatedIdeaId: idString.nullable().optional(),
   status: opportunityStatus.optional(),
   notes: z.string().max(4000).optional(),
+  // ── P1-W2 (wave 0.31.0) — the §7.4 acquisition plan: user-owned free text,
+  // one JSON document per opportunity. Optional partial update.
+  acquisitionPlan: acquisitionPlanSchema.optional(),
 });
 
 // ---------- risks ----------

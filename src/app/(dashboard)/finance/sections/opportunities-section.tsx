@@ -1,7 +1,7 @@
 "use client";
 
 import * as React from "react";
-import { ChevronDown, ExternalLink, Globe, History, Plus, Radar, RefreshCw, Search, ShieldCheck, Sparkles, Trash2 } from "lucide-react";
+import { ChevronDown, ExternalLink, Flag, Globe, History, Plus, Radar, RefreshCw, Search, ShieldCheck, Sparkles, Trash2 } from "lucide-react";
 import { toast } from "@/lib/toast";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -48,6 +48,7 @@ import type { Idea } from "@/components/shared/api-types";
    the form. ── */
 
 import { RADAR_BASIS_LABELS, RADAR_GEOGRAPHY_LABELS, RADAR_HORIZON_LABELS, type AiRadarMarket, type AiRadarProposal } from "@/modules/opportunities/ai-radar";
+import { ACQUISITION_PLAN_FIELDS, parseAcquisitionPlan, type AcquisitionPlan } from "@/modules/opportunities/acquisition";
 import { RESEARCH_FRESHNESS_LABELS, RESEARCH_INTENT_LABELS, RESEARCH_INTENTS, type ResearchHit, type ResearchStats } from "@/modules/opportunities/market-research";
 import { MARKETPLACE_DISCLAIMER, MARKETPLACE_NO_MATCH_NOTE, type MarketplaceEntry } from "@/modules/opportunities/marketplaces";
 
@@ -140,6 +141,8 @@ interface Opportunity {
   relatedIdeaId: string | null;
   status: string;
   notes: string;
+  // P1 wave 0.31.0 — the user-owned §7.4 acquisition plan (JSON text).
+  acquisitionPlan: string;
   createdAt: string;
   updatedAt: string;
 }
@@ -165,6 +168,33 @@ interface OpportunityVerification {
     customerCount: number;
   };
 }
+
+// P1 wave 0.31.0 — the First Customer Roadmap (§7.5) + the §7.4 plan gaps.
+// Shape mirrors GET /api/opportunities/[id]/roadmap.
+interface OpportunityRoadmap {
+  opportunityId: string;
+  roadmap: {
+    steps: { key: string; title: string; status: string; basis: string; missing: string | null }[];
+    doneCount: number;
+    total: number;
+    summary: string;
+    nextAction: string | null;
+    planFieldsProvided: number;
+  };
+  planGaps: string[];
+  plan: AcquisitionPlan;
+}
+
+const ROADMAP_STATUS_LABELS: Record<string, string> = {
+  DONE: "انجام‌شده",
+  IN_PROGRESS: "در جریان",
+  NOT_STARTED: "شروع‌نشده",
+};
+const ROADMAP_STATUS_TONE: Record<string, string> = {
+  DONE: "text-emerald-600 dark:text-emerald-400",
+  IN_PROGRESS: "text-amber-600 dark:text-amber-400",
+  NOT_STARTED: "text-muted-foreground",
+};
 
 const SOURCE_TYPE_LABELS: Record<string, string> = {
   MANUAL: "ثبت دستی",
@@ -228,6 +258,8 @@ interface OpportunityForm {
   relatedIdeaId: string;
   notes: string;
   status: string;
+  // P1 wave 0.31.0 — the §7.4 acquisition plan fields (edit-mode only).
+  plan: Record<string, string>;
 }
 
 const emptyForm: OpportunityForm = {
@@ -242,6 +274,7 @@ const emptyForm: OpportunityForm = {
   relatedIdeaId: "NONE",
   notes: "",
   status: "NEW",
+  plan: {},
 };
 
 function toForm(o: Opportunity): OpportunityForm {
@@ -257,6 +290,9 @@ function toForm(o: Opportunity): OpportunityForm {
     relatedIdeaId: o.relatedIdeaId ?? "NONE",
     notes: o.notes,
     status: o.status,
+    // P1 wave 0.31.0 — the stored plan parsed defensively (corrupt rows
+    // read as the empty plan; the fields then report themselves as gaps).
+    plan: { ...parseAcquisitionPlan(o.acquisitionPlan) as unknown as Record<string, string> },
   };
 }
 
@@ -289,6 +325,8 @@ export default function OpportunitiesPage() {
   // Wave 0.29.0 (P0) — deterministic evidence reporting + honest zero state.
   const [radarInsufficient, setRadarInsufficient] = React.useState(false);
   const [radarGaps, setRadarGaps] = React.useState<string[]>([]);
+  // P1 wave 0.31.0 — the §7.1 profile gaps shown next to the radar output.
+  const [radarProfileGaps, setRadarProfileGaps] = React.useState<string[]>([]);
   const [radarEvidenceNote, setRadarEvidenceNote] = React.useState("");
   const [radarHistory, setRadarHistory] = React.useState<RadarHistoryItem[]>([]);
   // Wave #52 (audit §5) — the advisory market structure of the latest analysis
@@ -324,6 +362,21 @@ export default function OpportunitiesPage() {
       setVerifications((prev) => ({ ...prev, [id]: res }));
     } catch {
       setVerifications((prev) => ({ ...prev, [id]: "error" }));
+    }
+  }, []);
+
+  // ── P1 wave 0.31.0 — the First Customer Roadmap (§7.5), derived per
+  // opportunity on demand from the §7.4 plan + real ledger rows only. ──
+  const [roadmaps, setRoadmaps] = React.useState<
+    Record<string, OpportunityRoadmap | "loading" | "error">
+  >({});
+  const loadRoadmap = React.useCallback(async (id: string) => {
+    setRoadmaps((prev) => ({ ...prev, [id]: "loading" }));
+    try {
+      const res = await api<OpportunityRoadmap>(`/api/opportunities/${id}/roadmap`);
+      setRoadmaps((prev) => ({ ...prev, [id]: res }));
+    } catch {
+      setRoadmaps((prev) => ({ ...prev, [id]: "error" }));
     }
   }, []);
 
@@ -429,7 +482,7 @@ export default function OpportunitiesPage() {
       if (editingId) {
         await api(`/api/opportunities/${editingId}`, {
           method: "PATCH",
-          body: JSON.stringify({ ...base, status: form.status }),
+          body: JSON.stringify({ ...base, status: form.status, acquisitionPlan: form.plan }),
         });
         toast.success("فرصت ذخیره شد");
       } else {
@@ -511,6 +564,7 @@ export default function OpportunitiesPage() {
         market?: AiRadarMarket | null;
         marketplaces?: MarketplaceEntry[];
         gaps?: string[];
+        profileGaps?: string[];
         evidenceNote?: string;
       }>("/api/opportunities/radar", { method: "POST", body: JSON.stringify({ ideaId: radarIdeaId }) });
       setRadarSummary(typeof res?.summary === "string" ? res.summary : "");
@@ -523,6 +577,7 @@ export default function OpportunitiesPage() {
       const insufficient = res?.status === "insufficient_input";
       setRadarInsufficient(Boolean(insufficient));
       setRadarGaps(Array.isArray(res?.gaps) ? res.gaps.filter((g) => typeof g === "string") : []);
+      setRadarProfileGaps(Array.isArray(res?.profileGaps) ? res.profileGaps.filter((g) => typeof g === "string") : []);
       setRadarEvidenceNote(typeof res?.evidenceNote === "string" ? res.evidenceNote : "");
       setRadarStatus("ok");
       setRadarHistory([]); // refetch on next history open
@@ -679,6 +734,19 @@ export default function OpportunitiesPage() {
                   the idea is too thin to ground any analysis. */}
               {radarEvidenceNote ? (
                 <p className="rounded-md border bg-muted/30 px-2.5 py-2 text-[11px] leading-5 text-muted-foreground">{radarEvidenceNote}</p>
+              ) : null}
+              {/* P1 wave 0.31.0 — the §7.1 profile gaps: profile facts whose
+                  absence materially changes the recommendation, shown verbatim
+                  (never invented around). Rendered whenever the radar ran. */}
+              {radarProfileGaps.length ? (
+                <div className="rounded-md border border-amber-500/30 bg-amber-500/5 px-2.5 py-2 text-[11px] leading-5">
+                  <p className="font-medium">خلأهای پروفایل درآمدی — از تنظیمات تکمیل کنید تا پیشنهادها واقعی‌تر شوند:</p>
+                  <ul className="mt-1 list-disc space-y-0.5 ps-5 text-muted-foreground">
+                    {radarProfileGaps.map((g, i) => (
+                      <li key={i}>{g}</li>
+                    ))}
+                  </ul>
+                </div>
               ) : null}
               {radarInsufficient ? (
                 <div className="rounded-md border border-amber-500/40 bg-amber-500/10 p-3">
@@ -1253,6 +1321,8 @@ export default function OpportunitiesPage() {
             const linked = ideaTitle(o.relatedIdeaId);
             // P1 0.30.0 — narrow the per-opportunity verification state once
             const verification = verifications[o.id];
+            // P1 0.31.0 — narrow the per-opportunity roadmap state once
+            const roadmap = roadmaps[o.id];
             return (
               <li key={o.id}>
                 <Card
@@ -1339,6 +1409,66 @@ export default function OpportunitiesPage() {
                                 {verification.verification.predictionNote}
                               </p>
                             ) : null}
+                          </div>
+                        )
+                      ) : null}
+                    </div>
+                    {/* P1 wave 0.31.0 — the First Customer Roadmap (§7.5):
+                        ten derived steps from the §7.4 plan + real ledger rows;
+                        predictions never complete a step, the next action is
+                        always exactly one move. */}
+                    <div className="flex flex-col gap-1.5" onClick={(e) => e.stopPropagation()}>
+                      <Button
+                        variant="outline"
+                        size="sm"
+                        className="w-fit"
+                        onClick={() => void loadRoadmap(o.id)}
+                        disabled={roadmap === "loading"}
+                      >
+                        <Flag className="size-4" aria-hidden="true" />
+                        نقشه راه اولین مشتری
+                      </Button>
+                      {roadmap && roadmap !== "loading" ? (
+                        roadmap === "error" ? (
+                          <p className="text-xs text-destructive">
+                            دریافت نقشه راه ناموفق بود — دوباره تلاش کنید.
+                          </p>
+                        ) : (
+                          <div className="rounded-md border bg-muted/30 px-3 py-2 text-xs leading-6">
+                            <p className="font-medium">{roadmap.roadmap.summary}</p>
+                            {roadmap.roadmap.nextAction ? (
+                              <p className="mt-1 font-medium">گام بعدی: {roadmap.roadmap.nextAction}</p>
+                            ) : (
+                              <p className="mt-1 text-emerald-600 dark:text-emerald-400">همهٔ گام‌ها با رکورد واقعی تکمیل شده‌اند.</p>
+                            )}
+                            {roadmap.planGaps.length ? (
+                              <details className="mt-1">
+                                <summary className="cursor-pointer text-muted-foreground">
+                                  خلأهای برنامه جذب ({roadmap.planGaps.length}) — در ویرایش فرصت تکمیل کنید
+                                </summary>
+                                <ul className="mt-1 list-disc space-y-0.5 ps-5 text-muted-foreground">
+                                  {roadmap.planGaps.map((g) => (
+                                    <li key={g}>{g}</li>
+                                  ))}
+                                </ul>
+                              </details>
+                            ) : (
+                              <p className="mt-1 text-muted-foreground">برنامه جذب کامل است — همهٔ فیلدهای اصلی نوشته شده‌اند.</p>
+                            )}
+                            <details className="mt-1">
+                              <summary className="cursor-pointer text-muted-foreground">ده گام نقشه راه</summary>
+                              <ul className="mt-1 space-y-1">
+                                {roadmap.roadmap.steps.map((s) => (
+                                  <li key={s.key} className="flex flex-wrap items-baseline gap-x-2">
+                                    <span className={ROADMAP_STATUS_TONE[s.status] ?? ""}>
+                                      {ROADMAP_STATUS_LABELS[s.status] ?? s.status}
+                                    </span>
+                                    <span className="font-medium">{s.title}</span>
+                                    {s.missing ? <span className="text-muted-foreground">— {s.missing}</span> : null}
+                                  </li>
+                                ))}
+                              </ul>
+                            </details>
                           </div>
                         )
                       ) : null}
@@ -1538,6 +1668,37 @@ export default function OpportunitiesPage() {
                 rows={2}
               />
             </div>
+            {/* P1 wave 0.31.0 — the §7.4 acquisition plan editor. Edit-mode
+                only: a brand-new opportunity has not earned a plan yet; after
+                saving, every field feeds the deterministic roadmap gaps. */}
+            {editingId ? (
+              <details className="rounded-md border px-3 py-2">
+                <summary className="cursor-pointer text-sm font-medium">
+                  برنامه جذب مشتری — دقیقاً به کدام مشتری و با چه پیشنهادی نزدیک می‌شوید؟
+                </summary>
+                <p className="mt-1 text-[11px] text-muted-foreground">
+                  همهٔ فیلدها اختیاری‌اند؛ هر فیلد خالی در نقشه راه به‌عنوان خلأ صریح نشان داده می‌شود — هیچ فیلدی از سمت هوش مصنوعی پر نمی‌شود.
+                </p>
+                <div className="mt-2 space-y-3">
+                  {ACQUISITION_PLAN_FIELDS.map((f) => (
+                    <div key={f.key} className="space-y-1">
+                      <Label htmlFor={`opp-plan-${f.key}`}>{f.label}</Label>
+                      <Textarea
+                        id={`opp-plan-${f.key}`}
+                        value={form.plan[f.key] ?? ""}
+                        onChange={(e) =>
+                          setForm((p) => ({ ...p, plan: { ...p.plan, [f.key]: e.target.value } }))
+                        }
+                        placeholder={f.hint}
+                        maxLength={f.max}
+                        rows={2}
+                        dir="auto"
+                      />
+                    </div>
+                  ))}
+                </div>
+              </details>
+            ) : null}
             <DialogFooter>
               <Button type="submit" disabled={saving} className="h-11">
                 ذخیره
