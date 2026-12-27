@@ -64,6 +64,9 @@ export interface FirstCustomerRoadmapInput {
   marketEvidenceCount: number;
   customerEvidenceCount: number;
   intentEvidenceCount: number;
+  /** Structured post-sale feedback rows (P1-W3 0.32.0) recorded on the
+   *  opportunity's customers. Optional for additive evolution — absent = 0. */
+  structuredFeedbackCount?: number;
   /** Experiments attributed to this opportunity, beyond PLANNED. */
   pilotExperimentCount: number;
   /** Ledger sums (INCOME rows attributed to this opportunity). */
@@ -145,25 +148,26 @@ export function computeFirstCustomerRoadmap(input: FirstCustomerRoadmapInput): F
   });
 
   // 6 — collect feedback
+  const structuredFeedbackCount = input.structuredFeedbackCount ?? 0;
+  const feedbackRecorded =
+    input.customerFeedbackCount > 0 ||
+    input.customerEvidenceCount > 0 ||
+    structuredFeedbackCount > 0;
   steps.push({
     key: "collect-feedback",
     title: "بازخورد را ثبت کن",
-    status:
-      input.customerFeedbackCount > 0 || input.customerEvidenceCount > 0
-        ? "DONE"
-        : input.contactedCount > 0
-          ? "IN_PROGRESS"
-          : "NOT_STARTED",
+    status: feedbackRecorded ? "DONE" : input.contactedCount > 0 ? "IN_PROGRESS" : "NOT_STARTED",
     basis:
-      input.customerFeedbackCount > 0
-        ? `${input.customerFeedbackCount} مشتری یادداشت بازخورد دارد.`
-        : input.customerEvidenceCount > 0
-          ? `${input.customerEvidenceCount} شواهد مشتری (revenueSignal=CUSTOMER) ثبت شده است.`
-          : "یادداشت بازخورد در ردیف مشتری یا شواهد مشتری ثبت‌شده.",
-    missing:
-      input.customerFeedbackCount > 0 || input.customerEvidenceCount > 0
-        ? null
-        : "بازخورد هر تماس را در یادداشت مشتری یا شواهد (revenueSignal=CUSTOMER) ثبت کنید.",
+      structuredFeedbackCount > 0
+        ? `${structuredFeedbackCount} بازخورد ساختاریافتهٔ پس از فروش در دفتر مشتریان ثبت شده است.`
+        : input.customerFeedbackCount > 0
+          ? `${input.customerFeedbackCount} مشتری یادداشت بازخورد دارد.`
+          : input.customerEvidenceCount > 0
+            ? `${input.customerEvidenceCount} شواهد مشتری (revenueSignal=CUSTOMER) ثبت شده است.`
+            : "یادداشت بازخورد در ردیف مشتری، شواهد مشتری، یا بازخورد ساختاریافتهٔ پس از فروش.",
+    missing: feedbackRecorded
+      ? null
+      : "بازخورد هر تماس را در یادداشت مشتری، شواهد (revenueSignal=CUSTOMER) یا حلقهٔ بازخورد ساختاریافتهٔ دفتر مشتریان ثبت کنید.",
   });
 
   // 7 — validate willingness to pay

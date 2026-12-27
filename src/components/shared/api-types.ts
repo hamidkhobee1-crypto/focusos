@@ -819,6 +819,22 @@ export interface CustomersListResponse {
   };
 }
 
+// P1-W3 wave 0.32.0 — the structured post-sale feedback loop: one row is one
+// recorded conversation (what the customer said + what the offer will change).
+export interface CustomerFeedbackRow {
+  id: string;
+  customerId: string;
+  summary: string;
+  changeProposal: string;
+  occurredAt: string | null;
+  createdAt: string;
+}
+
+export interface CustomerFeedbackListResponse {
+  feedbacks: CustomerFeedbackRow[];
+  hasMore?: boolean;
+}
+
 /* ------------------------------ Risks ------------------------------ */
 
 export interface Risk {
@@ -841,6 +857,10 @@ export interface Risk {
 export interface Experiment {
   id: string;
   projectId: string | null;
+  // P1 wave 0.30.0 — the revenue-chain link, surfaced in the desk UI since
+  // P1-W3 wave 0.32.0 (before, the pilot step of the First Customer Roadmap
+  // was unreachable from the product because nothing could attribute it).
+  opportunityId: string | null;
   title: string;
   hypothesis: string;
   method: string;

@@ -1,6 +1,7 @@
 "use client";
 
 import * as React from "react";
+import Link from "next/link";
 import { ChevronDown, ExternalLink, Flag, Globe, History, Plus, Radar, RefreshCw, Search, ShieldCheck, Sparkles, Trash2 } from "lucide-react";
 import { toast } from "@/lib/toast";
 import { Badge } from "@/components/ui/badge";
@@ -1469,6 +1470,34 @@ export default function OpportunitiesPage() {
                                 ))}
                               </ul>
                             </details>
+                            {/* P1-W3 wave 0.32.0 — the roadmap's surfaces are one
+                                click away: the customers desk (with the structured
+                                feedback loop), the revenue-signal evidence, and the
+                                attributed pilot experiments. Text alone never was
+                                the desk — these are the real records the ladder reads. */}
+                            <div className="mt-2 flex flex-wrap gap-1.5">
+                              <Link
+                                href="/finance?tab=customers"
+                                className="inline-flex items-center gap-1 rounded-md border bg-background px-2 py-1 text-[11px] font-medium transition-colors hover:bg-muted"
+                              >
+                                دفتر مشتریان
+                                <ExternalLink className="size-3" aria-hidden="true" />
+                              </Link>
+                              <Link
+                                href="/risks?tab=evidence"
+                                className="inline-flex items-center gap-1 rounded-md border bg-background px-2 py-1 text-[11px] font-medium transition-colors hover:bg-muted"
+                              >
+                                ثبت شواهد درآمدی
+                                <ExternalLink className="size-3" aria-hidden="true" />
+                              </Link>
+                              <Link
+                                href="/ideas?tab=experiments"
+                                className="inline-flex items-center gap-1 rounded-md border bg-background px-2 py-1 text-[11px] font-medium transition-colors hover:bg-muted"
+                              >
+                                آزمایش‌های اعتبارسنجی
+                                <ExternalLink className="size-3" aria-hidden="true" />
+                              </Link>
+                            </div>
                           </div>
                         )
                       ) : null}

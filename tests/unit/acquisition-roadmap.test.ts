@@ -171,6 +171,40 @@ describe("first customer roadmap — the derived §7.5 ladder", () => {
     expect(byEvidence.steps.find((s) => s.key === "collect-feedback")!.status).toBe("DONE");
   });
 
+  // P1-W3 wave 0.32.0 — the structured post-sale feedback loop joins the
+  // same honest ladder: a real CustomerFeedback row is a record, so it
+  // completes the step with its own basis — but writing a change proposal
+  // never touches the «improve the offer» step, which stays objective.
+  it("a structured feedback row completes the feedback step; a proposal never claims improvement", () => {
+    const byFeedback = computeFirstCustomerRoadmap(
+      roadmapInput({ customerCount: 1, contactedCount: 1, structuredFeedbackCount: 1 })
+    );
+    const step = byFeedback.steps.find((s) => s.key === "collect-feedback")!;
+    expect(step.status).toBe("DONE");
+    expect(step.basis).toContain("بازخورد ساختاریافته");
+    expect(step.missing).toBeNull();
+    // the loop feeds recording, not improvement — the objective gate stands
+    expect(byFeedback.steps.find((s) => s.key === "improve-offer")!.status).toBe("NOT_STARTED");
+  });
+
+  it("absent structuredFeedbackCount reads as zero — additive input, no caller breaks", () => {
+    const before = computeFirstCustomerRoadmap(
+      roadmapInput({ customerCount: 1, contactedCount: 1, customerFeedbackCount: 0 })
+    );
+    expect(before.steps.find((s) => s.key === "collect-feedback")!.status).toBe("IN_PROGRESS");
+  });
+
+  it("removing every feedback source honestly moves the step back", () => {
+    const had = computeFirstCustomerRoadmap(
+      roadmapInput({ customerCount: 1, contactedCount: 1, customerFeedbackCount: 1, structuredFeedbackCount: 2 })
+    );
+    expect(had.steps.find((s) => s.key === "collect-feedback")!.status).toBe("DONE");
+    const lost = computeFirstCustomerRoadmap(
+      roadmapInput({ customerCount: 1, contactedCount: 1, structuredFeedbackCount: 0 })
+    );
+    expect(lost.steps.find((s) => s.key === "collect-feedback")!.status).toBe("IN_PROGRESS");
+  });
+
   it("tagged commercial intent (INTENT) completes willingness-to-pay", () => {
     const roadmap = computeFirstCustomerRoadmap(roadmapInput({ intentEvidenceCount: 1 }));
     expect(roadmap.steps.find((s) => s.key === "validate-willingness")!.status).toBe("DONE");

@@ -825,6 +825,17 @@ export const customerUpdateSchema = z.object({
   notes: z.string().max(2000).optional(),
 });
 
+// P1-W3 wave 0.32.0 — one structured post-sale feedback conversation: what
+// the customer actually said (required) and what the offer will change
+// because of it (optional). The user's own record — never AI-generated.
+// Feedback rows are records, not drafts: no PATCH — a wrong entry is deleted
+// and re-recorded, so the log stays an honest append/delete history.
+export const customerFeedbackCreateSchema = z.object({
+  summary: z.string().trim().min(1, "متن بازخورد الزامی است").max(2000),
+  changeProposal: z.string().trim().max(2000).default(""),
+  occurredAt: requiredDate.optional().nullable(),
+});
+
 // ---------- opportunities (رادار فرصت‌های درآمدی) ----------
 // "AI" = a hypothesis the user explicitly saved from the advisory AI radar —
 // provenance stays honest: AI proposals are never auto-persisted and always
