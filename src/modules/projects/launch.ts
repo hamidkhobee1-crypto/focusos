@@ -42,6 +42,28 @@ export interface LaunchStats {
   ideaTitle: string | null;
 }
 
+// ── P1-W4 wave 0.33.0 — the structured customer feedback loop, wired into
+// the defense session (the item the 0.32.0 boundaries honestly deferred).
+// Derived, never stored, never invented: real CustomerFeedback rows read
+// through their customer's REAL attribution paths — customers attributed to
+// this project, and customers of opportunities linked to the project's idea.
+export interface LaunchCustomerFeedbackEntry {
+  id: string;
+  customerName: string;
+  summary: string;
+  changeProposal: string;
+  occurredAt: string | null;
+  createdAt: string;
+  opportunityTitle: string | null;
+}
+
+export interface LaunchCustomerFeedback {
+  total: number;
+  withChangeProposal: number;
+  /** The latest five rows — the defense meeting reads real customer words. */
+  recent: LaunchCustomerFeedbackEntry[];
+}
+
 /** Stances that are legally "unanswered" while their action stays empty. */
 const UNANSWERED_STANCES = ["WEAKNESS", "THREAT", "WHY_STOP", "QUESTION"];
 
@@ -57,7 +79,7 @@ async function requireProject(userId: string, projectId: string) {
 /** Real, ledger-only numbers for the defense-meeting agenda. */
 export async function getLaunchOverview(userId: string, projectId: string) {
   const project = await requireProject(userId, projectId);
-  const [tasks, evidenceCount, openRiskCount, transactions, items, ideaScoreRow] = await Promise.all([
+  const [tasks, evidenceCount, openRiskCount, transactions, items, ideaScoreRow, feedbackRows] = await Promise.all([
     db.task.findMany({ where: { projectId, userId }, select: { status: true } }),
     db.evidence.count({ where: { projectId, userId } }),
     db.risk.count({ where: { projectId, userId, status: { in: ["OPEN", "MONITORING"] } } }),
@@ -73,6 +95,34 @@ export async function getLaunchOverview(userId: string, projectId: string) {
           select: { finalScore: true, idea: { select: { title: true } } },
         })
       : Promise.resolve(null),
+    // P1-W4 wave 0.33.0 — the structured feedback loop read through the
+    // customer's REAL attribution paths only: customers attributed to this
+    // project, plus customers of opportunities related to the project's idea
+    // (both user-set links — nothing inferred, nothing invented). A customer
+    // reachable by both paths still counts once: these are its feedback rows.
+    db.customerFeedback.findMany({
+      where: {
+        userId,
+        customer: {
+          OR: [
+            { projectId },
+            ...(project.ideaId ? [{ opportunity: { relatedIdeaId: project.ideaId } }] : []),
+          ],
+        },
+      },
+      orderBy: { createdAt: "desc" },
+      take: 200,
+      select: {
+        id: true,
+        summary: true,
+        changeProposal: true,
+        occurredAt: true,
+        createdAt: true,
+        customer: {
+          select: { displayName: true, opportunity: { select: { title: true } } },
+        },
+      },
+    }),
   ]);
 
   // SQLite columns are String at the driver level; the six-way engine expects
@@ -111,7 +161,24 @@ export async function getLaunchOverview(userId: string, projectId: string) {
     ideaTitle: ideaScoreRow?.idea?.title ?? null,
   };
 
-  return { project, items, stats };
+  // P1-W4 wave 0.33.0 — derived from the real feedback rows above; an empty
+  // loop honestly reports zeros (never a placeholder apology, never a count
+  // the ledger cannot back).
+  const customerFeedback: LaunchCustomerFeedback = {
+    total: feedbackRows.length,
+    withChangeProposal: feedbackRows.filter((f) => f.changeProposal.trim().length > 0).length,
+    recent: feedbackRows.slice(0, 5).map((f) => ({
+      id: f.id,
+      customerName: f.customer.displayName,
+      summary: f.summary,
+      changeProposal: f.changeProposal,
+      occurredAt: f.occurredAt ? f.occurredAt.toISOString() : null,
+      createdAt: f.createdAt.toISOString(),
+      opportunityTitle: f.customer.opportunity?.title ?? null,
+    })),
+  };
+
+  return { project, items, stats, customerFeedback };
 }
 
 export interface LaunchItemInput {

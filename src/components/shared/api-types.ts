@@ -463,6 +463,26 @@ export interface LaunchStats {
 export interface LaunchOverview {
   items: LaunchItem[];
   stats: LaunchStats;
+  // P1-W4 wave 0.33.0 — the structured customer feedback loop wired into the
+  // defense session (derived server-side from the customers' real attribution
+  // paths; an empty loop honestly reports zeros).
+  customerFeedback: LaunchCustomerFeedback;
+}
+
+export interface LaunchCustomerFeedbackEntry {
+  id: string;
+  customerName: string;
+  summary: string;
+  changeProposal: string;
+  occurredAt: string | null;
+  createdAt: string;
+  opportunityTitle: string | null;
+}
+
+export interface LaunchCustomerFeedback {
+  total: number;
+  withChangeProposal: number;
+  recent: LaunchCustomerFeedbackEntry[];
 }
 
 export interface ProjectBundle {
