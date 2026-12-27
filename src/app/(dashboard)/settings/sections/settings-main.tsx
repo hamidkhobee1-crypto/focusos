@@ -365,6 +365,11 @@ export default function SettingsPage() {
   const [constraints, setConstraints] = React.useState("");
   const [shortTermGoals, setShortTermGoals] = React.useState("");
   const [longTermGoals, setLongTermGoals] = React.useState("");
+  // ── P1-W2 (0.31.0) — Revenue Profile completion (§7.1) ──
+  const [languages, setLanguages] = React.useState("");
+  const [marketRegion, setMarketRegion] = React.useState("");
+  const [paymentConstraints, setPaymentConstraints] = React.useState("");
+  const [availableResources, setAvailableResources] = React.useState("");
   const [profileBusy, setProfileBusy] = React.useState(false);
 
   const [csvEntity, setCsvEntity] = React.useState("tasks");
@@ -449,6 +454,10 @@ export default function SettingsPage() {
       setConstraints(settings.constraints ?? "");
       setShortTermGoals(settings.shortTermGoals ?? "");
       setLongTermGoals(settings.longTermGoals ?? "");
+      setLanguages(settings.languages ?? "");
+      setMarketRegion(settings.marketRegion ?? "");
+      setPaymentConstraints(settings.paymentConstraints ?? "");
+      setAvailableResources(settings.availableResources ?? "");
     }
   }, [settings]);
 
@@ -477,6 +486,10 @@ export default function SettingsPage() {
     (settings?.constraints ?? "").trim().length > 0,
     (settings?.shortTermGoals ?? "").trim().length > 0,
     (settings?.longTermGoals ?? "").trim().length > 0,
+    (settings?.languages ?? "").trim().length > 0,
+    (settings?.marketRegion ?? "").trim().length > 0,
+    (settings?.paymentConstraints ?? "").trim().length > 0,
+    (settings?.availableResources ?? "").trim().length > 0,
   ].filter(Boolean).length;
 
   const loadBackups = React.useCallback(async () => {
@@ -584,6 +597,10 @@ export default function SettingsPage() {
           constraints,
           shortTermGoals,
           longTermGoals,
+          languages,
+          marketRegion,
+          paymentConstraints,
+          availableResources,
           markProfileComplete: true,
         }),
       });
@@ -1168,12 +1185,12 @@ export default function SettingsPage() {
               </p>
             </div>
             <Badge
-              variant={providedCount === 10 ? "secondary" : "outline"}
+              variant={providedCount === 14 ? "secondary" : "outline"}
               className="justify-self-start sm:justify-self-end"
             >
-              {providedCount === 10
+              {providedCount === 14
                 ? "پروفایل عملیاتی کامل"
-                : `${formatFa(providedCount)} از ${formatFa(10)} فیلد مشخص‌شده`}
+                : `${formatFa(providedCount)} از ${formatFa(14)} فیلد مشخص‌شده`}
             </Badge>
           </div>
           <form onSubmit={saveName} className="flex flex-col gap-3 sm:flex-row sm:items-end">
@@ -1335,6 +1352,42 @@ export default function SettingsPage() {
                     onChange={(e) => setLongTermGoals(e.target.value)}
                   />
                 </div>
+                <div className="space-y-2">
+                  <Label htmlFor="profile-languages">زبان‌ها</Label>
+                  <Input
+                    id="profile-languages"
+                    value={languages}
+                    onChange={(e) => setLanguages(e.target.value)}
+                    placeholder="مثلاً: فارسی، انگلیسی مکاتباتی"
+                  />
+                </div>
+                <div className="space-y-2">
+                  <Label htmlFor="profile-region">بازهٔ بازار</Label>
+                  <Input
+                    id="profile-region"
+                    value={marketRegion}
+                    onChange={(e) => setMarketRegion(e.target.value)}
+                    placeholder="مثلاً: ایران، جهانی، هر دو"
+                  />
+                </div>
+                <div className="space-y-2">
+                  <Label htmlFor="profile-payment">محدودیت‌های دریافت پول</Label>
+                  <Input
+                    id="profile-payment"
+                    value={paymentConstraints}
+                    onChange={(e) => setPaymentConstraints(e.target.value)}
+                    placeholder="مثلاً: کارت بین‌المللی ندارم، درگاه پرداخت داخلی دارم"
+                  />
+                </div>
+                <div className="space-y-2">
+                  <Label htmlFor="profile-resources">منابع در دسترس</Label>
+                  <Input
+                    id="profile-resources"
+                    value={availableResources}
+                    onChange={(e) => setAvailableResources(e.target.value)}
+                    placeholder="مثلاً: لایسنس نرم‌افزار، شبکهٔ تماس‌های حرفه‌ای"
+                  />
+                </div>
               </div>
             </div>
 
@@ -1342,12 +1395,12 @@ export default function SettingsPage() {
               <div className="flex items-center justify-between text-sm">
                 <span className="text-muted-foreground">وضعیت تکمیل — شمارش واقعی فیلدهای پرشده</span>
                 <span className="font-medium">
-                  {formatFa(providedCount)} از {formatFa(10)}
+                  {formatFa(providedCount)} از {formatFa(14)}
                 </span>
               </div>
               <Progress
-                value={(providedCount / 10) * 100}
-                aria-label={`تکمیل پروفایل: ${providedCount} از ۱۰`}
+                value={(providedCount / 14) * 100}
+                aria-label={`تکمیل پروفایل: ${providedCount} از ۱۴`}
               />
               <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
                 <p className="text-xs text-muted-foreground">

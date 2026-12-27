@@ -98,6 +98,14 @@ model UserSettings {
   constraints          String    @default("") // time & technical constraints
   shortTermGoals       String    @default("")
   longTermGoals        String    @default("")
+  // ── Revenue Profile completion (P1-W2, wave 0.31.0 — master-upgrade §7.1) ──
+  // The four profile fields that materially change a revenue recommendation
+  // and had no home yet. Empty = honest "not provided yet", never fabricated;
+  // the radar names them as explicit gaps instead of guessing around them.
+  languages            String    @default("") // language capabilities (e.g. فارسی، انگلیسی) — shapes channel/market choice
+  marketRegion         String    @default("") // geographic/market constraint — IRAN-focused, global, or both
+  paymentConstraints   String    @default("") // payment-collection limitations (e.g. no international cards) — shapes model/channel feasibility
+  availableResources   String    @default("") // resources beyond devices/budget (tools, licenses, network, equipment)
   profileCompletedAt   DateTime? // set when the user explicitly saves the profile
   // ── Focus timer preferences (wave #68 — «تمرکز حرفه‌ای‌تر») ──
   // focusDurations is a JSON number[] string; invalid/empty parses to the
@@ -758,6 +766,13 @@ model Opportunity {
   relatedIdeaId   String?
   status          String   @default("NEW") // NEW | REVIEWING | ACTED | DISMISSED
   notes           String   @default("")
+  // ── Customer Acquisition Engine (P1-W2, wave 0.31.0 — master-upgrade §7.4) ──
+  // One user-owned JSON-text column: the concrete answer to "whom do I
+  // approach and what exactly do I offer?" Every field optional free text —
+  // an absent field is an explicit gap (computeAcquisitionPlanGaps), never
+  // AI-filled on the sly. The First Customer Roadmap (§7.5) derives its
+  // ladder from this plan + real ledger rows only.
+  acquisitionPlan String   @default("{}") // JSON AcquisitionPlan (src/modules/opportunities/acquisition.ts)
   createdAt       DateTime @default(now())
   updatedAt       DateTime @updatedAt
 

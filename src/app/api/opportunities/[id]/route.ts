@@ -40,6 +40,11 @@ export const PATCH = withApi<{ id: string }>(
       ...(body.relatedIdeaId !== undefined ? { relatedIdeaId: body.relatedIdeaId ?? null } : {}),
       ...(body.status !== undefined ? { status: body.status } : {}),
       ...(body.notes !== undefined ? { notes: body.notes } : {}),
+      // P1-W2 (0.31.0) — the §7.4 acquisition plan: validated field-by-field
+      // by acquisitionPlanSchema, stored as one JSON document.
+      ...(body.acquisitionPlan !== undefined
+        ? { acquisitionPlan: JSON.stringify(body.acquisitionPlan) }
+        : {}),
     },
   });
   if (patched.count === 0) {

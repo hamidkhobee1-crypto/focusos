@@ -32,6 +32,7 @@ import {
   radarInputIsSufficient,
   sanitizeAiRadarOutput,
   aiRadarSchema,
+  computeProfileGaps,
   type RadarProfileInput,
 } from "@/modules/opportunities/ai-radar";
 import { suggestMarketplaces } from "@/modules/opportunities/marketplaces";
@@ -89,6 +90,11 @@ export const POST = withApi(
         projectPreferences: true,
         shortTermGoals: true,
         longTermGoals: true,
+        // P1-W2 (0.31.0) — Revenue Profile completion fields.
+        languages: true,
+        marketRegion: true,
+        paymentConstraints: true,
+        availableResources: true,
       },
     });
     const profile: RadarProfileInput | null = settings
@@ -104,6 +110,11 @@ export const POST = withApi(
           projectPreferences: settings.projectPreferences,
           shortTermGoals: settings.shortTermGoals,
           longTermGoals: settings.longTermGoals,
+          // P1-W2 (0.31.0) — the Revenue Profile completion fields.
+          languages: settings.languages,
+          marketRegion: settings.marketRegion,
+          paymentConstraints: settings.paymentConstraints,
+          availableResources: settings.availableResources,
         }
       : null;
 
@@ -112,6 +123,9 @@ export const POST = withApi(
     const evidenceBasis = computeEvidenceBasis(idea.fieldSources, profile);
     const evidenceNote = buildRadarEvidenceNote(evidenceBasis);
     const gaps = computeRadarGaps(idea);
+    // P1-W2 (0.31.0) — the deterministic §7.1 profile gaps: profile facts
+    // whose absence materially changes the recommendation, shown verbatim.
+    const profileGaps = computeProfileGaps(profile);
 
     // Real-marketplace suggestions from the static curated directory —
     // category-keyed, possibly EMPTY (honest no-match, no generic fallback).
@@ -141,6 +155,7 @@ export const POST = withApi(
         market: null,
         marketplaces,
         gaps,
+        profileGaps,
         evidenceBasis,
         evidenceNote,
         model: "none", // honest: no model was called
@@ -191,6 +206,7 @@ export const POST = withApi(
       marketplaces,
       // Wave 0.29.0 (P0-8) — deterministic evidence reporting.
       gaps,
+      profileGaps,
       evidenceBasis,
       evidenceNote,
       model: result.model,
