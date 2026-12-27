@@ -65,3 +65,55 @@ describe("finance summary (six-way separation)", () => {
     ).toThrow();
   });
 });
+
+// ── P1 wave 0.30.0 — the spec's five revenue states: COMMITTED / INVOICED ──
+describe("finance summary (five revenue states, 0.30.0)", () => {
+  it("keeps committed and invoiced in their own buckets — never in received or net", () => {
+    const s = summarizeFinance([
+      { type: "INCOME", status: "COMPLETED", kind: "COMMITTED", amount: 10_000_000 },
+      { type: "INCOME", status: "PENDING", kind: "INVOICED", amount: 4_000_000 },
+      { type: "INCOME", status: "COMPLETED", kind: "ACTUAL", amount: 2_500_000 },
+      { type: "EXPENSE", status: "COMPLETED", kind: "ACTUAL", amount: 300_000 },
+    ]);
+    expect(s.committedRevenue).toBe(10_000_000);
+    expect(s.invoicedRevenue).toBe(4_000_000);
+    expect(s.receivedRevenue).toBe(2_500_000);
+    expect(s.actualExpenses).toBe(300_000);
+    expect(s.netProfit).toBe(2_200_000);
+  });
+
+  it("a signed contract is real but is NOT received money — predictions never become revenue", () => {
+    const s = summarizeFinance([
+      { type: "INCOME", status: "COMPLETED", kind: "COMMITTED", amount: 999_999 },
+      { type: "INCOME", status: "COMPLETED", kind: "ESTIMATED", amount: 888_888 },
+      { type: "INCOME", status: "COMPLETED", kind: "POTENTIAL", amount: 777_777 },
+    ]);
+    expect(s.receivedRevenue).toBe(0);
+    expect(s.pendingReceivables).toBe(0);
+    expect(s.committedRevenue).toBe(999_999);
+    expect(s.estimatedRevenue).toBe(888_888);
+    expect(s.potentialRevenue).toBe(777_777);
+    expect(s.netProfit).toBe(0);
+  });
+
+  it("committed/invoiced expenses never enter actual expenses", () => {
+    const s = summarizeFinance([
+      { type: "EXPENSE", status: "COMPLETED", kind: "COMMITTED", amount: 500 },
+      { type: "EXPENSE", status: "PENDING", kind: "INVOICED", amount: 700 },
+    ]);
+    expect(s.actualExpenses).toBe(0);
+    expect(s.committedRevenue).toBe(0);
+    expect(s.invoicedRevenue).toBe(0);
+    expect(s.netProfit).toBe(0);
+  });
+
+  it("invoiced income stays in the invoiced bucket regardless of settlement status", () => {
+    const s = summarizeFinance([
+      { type: "INCOME", status: "COMPLETED", kind: "INVOICED", amount: 1_000 },
+      { type: "INCOME", status: "PENDING", kind: "INVOICED", amount: 2_000 },
+    ]);
+    expect(s.invoicedRevenue).toBe(3_000);
+    expect(s.receivedRevenue).toBe(0);
+    expect(s.pendingReceivables).toBe(0);
+  });
+});

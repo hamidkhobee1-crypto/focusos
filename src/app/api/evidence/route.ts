@@ -69,12 +69,33 @@ export const POST = withApi(
   if (body.keyResultId) {
     await requireOwnedKeyResult(user.id, body.keyResultId);
   }
+  // P1 wave 0.30.0 — the revenue-chain links: evidence may anchor to an
+  // experiment or an opportunity (the user's OWN) and carry a
+  // revenue-relevance tag that feeds the deterministic verification levels.
+  // Untagged (NONE) never counts.
+  if (body.experimentId) {
+    const experiment = await db.experiment.findFirst({
+      where: { id: body.experimentId, userId: user.id },
+      select: { id: true },
+    });
+    if (!experiment) throw new ApiError(404, "EXPERIMENT_NOT_FOUND", "آزمایش یافت نشد.");
+  }
+  if (body.opportunityId) {
+    const opportunity = await db.opportunity.findFirst({
+      where: { id: body.opportunityId, userId: user.id },
+      select: { id: true },
+    });
+    if (!opportunity) throw new ApiError(404, "OPPORTUNITY_NOT_FOUND", "فرصت یافت نشد.");
+  }
   const evidence = await db.evidence.create({
     data: {
       userId: user.id,
       projectId: body.projectId ?? null,
       taskId: body.taskId ?? null,
       keyResultId: body.keyResultId ?? null,
+      experimentId: body.experimentId ?? null,
+      opportunityId: body.opportunityId ?? null,
+      revenueSignal: body.revenueSignal,
       type: body.type,
       title: body.title,
       url: body.url ?? null,

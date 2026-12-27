@@ -9,16 +9,18 @@ import { z } from "zod";
 import { ApiError, jsonOk, withApi } from "@/lib/api/response";
 import { withHasMore, pageQuery, pagedParams, pagedResult } from "@/lib/api/pagination";
 import { clientIp } from "@/lib/api/origin";
-import { financeTxCreateSchema, idString } from "@/lib/validation/schemas";
+import { financeTxCreateSchema, financeTxKind, idString } from "@/lib/validation/schemas";
 import { summarizeFinance } from "@/modules/finance/calc";
 import { writeAudit } from "@/lib/audit";
 import { db } from "@/lib/db";
 
 const listQuerySchema = z.object({
   projectId: idString.optional(),
+  opportunityId: idString.optional(),
+  customerId: idString.optional(),
   type: z.enum(["INCOME", "EXPENSE"]).optional(),
   status: z.enum(["PENDING", "COMPLETED"]).optional(),
-  kind: z.enum(["ACTUAL", "ESTIMATED", "POTENTIAL"]).optional(),
+  kind: financeTxKind.optional(),
   ...pageQuery,
 });
 
@@ -29,6 +31,8 @@ export const GET = withApi({ auth: true }, async ({ req, user }) => {
   const where = {
     userId: user.id,
     ...(query.projectId ? { projectId: query.projectId } : {}),
+    ...(query.opportunityId ? { opportunityId: query.opportunityId } : {}),
+    ...(query.customerId ? { customerId: query.customerId } : {}),
     ...(query.type ? { type: query.type } : {}),
     ...(query.status ? { status: query.status } : {}),
     ...(query.kind ? { kind: query.kind } : {}),
@@ -43,7 +47,7 @@ export const GET = withApi({ auth: true }, async ({ req, user }) => {
     all.map((t) => ({
       type: t.type as "INCOME" | "EXPENSE",
       status: t.status as "PENDING" | "COMPLETED",
-      kind: t.kind as "ACTUAL" | "ESTIMATED" | "POTENTIAL",
+      kind: t.kind as Parameters<typeof summarizeFinance>[0][number]["kind"],
       amount: t.amount,
     }))
   );
@@ -84,12 +88,30 @@ export const POST = withApi(
     });
     if (!evidence) throw new ApiError(404, "EVIDENCE_NOT_FOUND", "شواهد یافت نشد.");
   }
+  if (body.customerId) {
+    const customer = await db.customer.findFirst({
+      where: { id: body.customerId, userId: user.id },
+      select: { id: true },
+    });
+    if (!customer) throw new ApiError(404, "CUSTOMER_NOT_FOUND", "مشتری یافت نشد.");
+  }
+  if (body.opportunityId) {
+    const opportunity = await db.opportunity.findFirst({
+      where: { id: body.opportunityId, userId: user.id },
+      select: { id: true },
+    });
+    if (!opportunity) throw new ApiError(404, "OPPORTUNITY_NOT_FOUND", "فرصت یافت نشد.");
+  }
 
   const transaction = await db.financialTransaction.create({
     data: {
       userId: user.id,
       projectId: body.projectId ?? null,
       evidenceId: body.evidenceId ?? null,
+      customerId: body.customerId ?? null,
+      opportunityId: body.opportunityId ?? null,
+      revenueModel: body.revenueModel,
+      acquisitionChannel: body.acquisitionChannel,
       type: body.type,
       status: body.status,
       kind: body.kind,

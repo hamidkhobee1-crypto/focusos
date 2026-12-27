@@ -33,12 +33,30 @@ export const PATCH = withApi<{ id: string }>(
     });
     if (!evidence) throw new ApiError(404, "EVIDENCE_NOT_FOUND", "شواهد یافت نشد.");
   }
+  if (body.customerId) {
+    const customer = await db.customer.findFirst({
+      where: { id: body.customerId, userId: user.id },
+      select: { id: true },
+    });
+    if (!customer) throw new ApiError(404, "CUSTOMER_NOT_FOUND", "مشتری یافت نشد.");
+  }
+  if (body.opportunityId) {
+    const opportunity = await db.opportunity.findFirst({
+      where: { id: body.opportunityId, userId: user.id },
+      select: { id: true },
+    });
+    if (!opportunity) throw new ApiError(404, "OPPORTUNITY_NOT_FOUND", "فرصت یافت نشد.");
+  }
 
   const patched = await db.financialTransaction.updateMany({
     where: { id, userId: user.id },
     data: {
       ...(body.projectId !== undefined ? { projectId: body.projectId ?? null } : {}),
       ...(body.evidenceId !== undefined ? { evidenceId: body.evidenceId ?? null } : {}),
+      ...(body.customerId !== undefined ? { customerId: body.customerId ?? null } : {}),
+      ...(body.opportunityId !== undefined ? { opportunityId: body.opportunityId ?? null } : {}),
+      ...(body.revenueModel !== undefined ? { revenueModel: body.revenueModel } : {}),
+      ...(body.acquisitionChannel !== undefined ? { acquisitionChannel: body.acquisitionChannel } : {}),
       ...(body.type !== undefined ? { type: body.type } : {}),
       ...(body.status !== undefined ? { status: body.status } : {}),
       ...(body.kind !== undefined ? { kind: body.kind } : {}),
