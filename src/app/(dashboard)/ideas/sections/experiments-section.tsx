@@ -71,6 +71,7 @@ const EMPTY_FORM = {
   status: "PLANNED",
   result: "NONE",
   projectId: "NONE",
+  opportunityId: "NONE",
 };
 
 /**
@@ -83,6 +84,7 @@ const EMPTY_FORM = {
 export default function ExperimentsSection() {
   const [experiments, setExperiments] = React.useState<Experiment[] | null>(null);
   const [projects, setProjects] = React.useState<{ id: string; title: string }[]>([]);
+  const [opportunities, setOpportunities] = React.useState<{ id: string; title: string }[]>([]);
   const [loading, setLoading] = React.useState(true);
   const [filterStatus, setFilterStatus] = React.useState("ALL");
   // Phase G: real pagination — the pager pages through the server-filtered set.
@@ -135,6 +137,11 @@ export default function ExperimentsSection() {
     void api<ProjectsListResponse>("/api/projects")
       .then((res) => setProjects((res.projects ?? []).map((p) => ({ id: p.id, title: p.title }))))
       .catch(() => setProjects([]));
+    // P1-W3 wave 0.32.0 — the opportunity picker: an attributed experiment
+    // beyond PLANNED is what completes the pilot step of the roadmap.
+    void api<{ opportunities: { id: string; title: string }[] }>("/api/opportunities")
+      .then((res) => setOpportunities(res.opportunities ?? []))
+      .catch(() => setOpportunities([]));
   }, [load]);
 
   const openCreate = () => {
@@ -154,6 +161,7 @@ export default function ExperimentsSection() {
       status: exp.status,
       result: exp.result || "NONE",
       projectId: exp.projectId ?? "NONE",
+      opportunityId: exp.opportunityId ?? "NONE",
     });
     setFormOpen(true);
   };
@@ -176,6 +184,8 @@ export default function ExperimentsSection() {
       costNotes: form.costNotes,
       status: form.status,
       projectId: form.projectId !== "NONE" ? form.projectId : null,
+      // P1-W3 wave 0.32.0 — the pilot attribution the roadmap reads.
+      opportunityId: form.opportunityId !== "NONE" ? form.opportunityId : null,
     };
     if (form.result !== "NONE") payload.result = form.result;
     try {
@@ -204,6 +214,8 @@ export default function ExperimentsSection() {
   const visible = experiments ?? [];
   const projectTitle = (id: string | null) =>
     id ? (projects.find((p) => p.id === id)?.title ?? "—") : "—";
+  const opportunityTitle = (id: string | null) =>
+    id ? (opportunities.find((o) => o.id === id)?.title ?? "—") : "—";
 
   return (
     <div className="space-y-6">
@@ -277,6 +289,7 @@ export default function ExperimentsSection() {
                 </div>
                 <CardDescription className="flex flex-wrap items-center gap-x-3 gap-y-1">
                   {exp.projectId ? <span>پروژه: {projectTitle(exp.projectId)}</span> : null}
+                  {exp.opportunityId ? <span>فرصت: {opportunityTitle(exp.opportunityId)}</span> : null}
                   {exp.startedAt ? <span>شروع: {formatDateFa(exp.startedAt, "Asia/Tehran")}</span> : null}
                   {exp.endedAt ? <span>پایان: {formatDateFa(exp.endedAt, "Asia/Tehran")}</span> : null}
                 </CardDescription>
@@ -469,6 +482,28 @@ export default function ExperimentsSection() {
                   ))}
                 </SelectContent>
               </Select>
+            </div>
+            {/* P1-W3 wave 0.32.0 — the pilot attribution: an experiment
+                attributed to an opportunity and moved beyond «برنامه‌ریزی‌شده»
+                is exactly what completes the roadmap's pilot step. */}
+            <div className="space-y-2">
+              <Label htmlFor="exp-opportunity">فرصت مرتبط (اختیاری)</Label>
+              <Select value={form.opportunityId} onValueChange={(v) => setForm((f) => ({ ...f, opportunityId: v }))}>
+                <SelectTrigger id="exp-opportunity" aria-label="فرصت مرتبط">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="NONE">بدون فرصت</SelectItem>
+                  {opportunities.map((o) => (
+                    <SelectItem key={o.id} value={o.id}>
+                      {o.title}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+              <p className="text-[10.5px] leading-4 text-muted-foreground">
+                آزمایش منتسب‌شده به فرصت، پایلوت نقشهٔ راه اولین مشتری است — فقط وقتی از «برنامه‌ریزی‌شده» عبور کند شمرده می‌شود.
+              </p>
             </div>
           </div>
           <DialogFooter>

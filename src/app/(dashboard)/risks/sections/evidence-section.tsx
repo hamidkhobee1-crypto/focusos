@@ -53,12 +53,24 @@ const TYPE_LABELS: Record<string, string> = {
   RECEIPT: "رسید",
 };
 
+// P1-W3 wave 0.32.0 — the revenue-relevance tag reaches the desk. The tag is
+// USER-SET, never AI-assigned and never inferred: the verification ladder
+// (L1..L6) and the First Customer Roadmap count ONLY rows the user tagged.
+const SIGNAL_LABELS: Record<string, string> = {
+  NONE: "بدون برچسب",
+  MARKET: "شواهد بازار",
+  CUSTOMER: "شواهد مشتری",
+  INTENT: "قصد تجاری",
+};
+
 const EMPTY_FORM = {
   type: "NOTE",
   title: "",
   url: "",
   content: "",
   projectId: "NONE",
+  revenueSignal: "NONE",
+  opportunityId: "NONE",
 };
 
 interface EvidenceItem {
@@ -69,12 +81,16 @@ interface EvidenceItem {
   title: string;
   url: string | null;
   content: string;
+  // P1-W3 wave 0.32.0 — displayed so the attribution is never invisible.
+  revenueSignal: string;
+  opportunityId: string | null;
   createdAt: string;
 }
 
 export default function EvidencePage() {
   const [items, setItems] = React.useState<EvidenceItem[] | null>(null);
   const [projects, setProjects] = React.useState<{ id: string; title: string }[]>([]);
+  const [opportunities, setOpportunities] = React.useState<{ id: string; title: string }[]>([]);
   const [loading, setLoading] = React.useState(true);
   const [filterType, setFilterType] = React.useState("ALL");
   // Phase G: real pagination — the pager pages through the server-filtered set.
@@ -126,6 +142,11 @@ export default function EvidencePage() {
     void api<ProjectsListResponse>("/api/projects")
       .then((res) => setProjects((res.projects ?? []).map((p) => ({ id: p.id, title: p.title }))))
       .catch(() => setProjects([]));
+    // P1-W3 wave 0.32.0 — the opportunity picker: attribution is what makes
+    // an evidence row count for the roadmap and the verification ladder.
+    void api<{ opportunities: { id: string; title: string }[] }>("/api/opportunities")
+      .then((res) => setOpportunities(res.opportunities ?? []))
+      .catch(() => setOpportunities([]));
   }, [load]);
 
   const submit = async () => {
@@ -147,6 +168,10 @@ export default function EvidencePage() {
           ...(form.url.trim() ? { url: form.url.trim() } : {}),
           content: form.content,
           projectId: form.projectId !== "NONE" ? form.projectId : null,
+          // P1-W3 wave 0.32.0 — the desk-side attribution: user-set tag +
+          // opportunity anchor, exactly what the ladder and roadmap read.
+          revenueSignal: form.revenueSignal,
+          opportunityId: form.opportunityId !== "NONE" ? form.opportunityId : null,
         }),
       });
       toast.success("مدرک ثبت شد");
@@ -169,6 +194,8 @@ export default function EvidencePage() {
   const visible = items ?? [];
   const projectTitle = (id: string | null) =>
     id ? (projects.find((p) => p.id === id)?.title ?? "—") : "—";
+  const opportunityTitle = (id: string | null) =>
+    id ? (opportunities.find((o) => o.id === id)?.title ?? "—") : "—";
 
   return (
     <div className="space-y-6">
@@ -237,10 +264,14 @@ export default function EvidencePage() {
                     <span className="line-clamp-2">{item.title}</span>
                   </CardTitle>
                   <Badge variant="outline">{TYPE_LABELS[item.type] ?? item.type}</Badge>
+                  {item.revenueSignal && item.revenueSignal !== "NONE" ? (
+                    <Badge variant="secondary">{SIGNAL_LABELS[item.revenueSignal] ?? item.revenueSignal}</Badge>
+                  ) : null}
                 </div>
                 <CardDescription>
                   {formatDateTimeFa(item.createdAt, "Asia/Tehran")}
                   {item.projectId ? ` · پروژه: ${projectTitle(item.projectId)}` : ""}
+                  {item.opportunityId ? ` · فرصت: ${opportunityTitle(item.opportunityId)}` : ""}
                 </CardDescription>
               </CardHeader>
               <CardContent className="space-y-3">
@@ -345,6 +376,47 @@ export default function EvidencePage() {
                     ))}
                   </SelectContent>
                 </Select>
+              </div>
+            </div>
+            {/* P1-W3 wave 0.32.0 — the desk-side revenue attribution: the tag
+                the user sets + the opportunity the evidence anchors to. */}
+            <div className="grid grid-cols-2 gap-3">
+              <div className="space-y-2">
+                <Label htmlFor="ev-signal">برچسب درآمدی (اختیاری)</Label>
+                <Select value={form.revenueSignal} onValueChange={(v) => setForm((f) => ({ ...f, revenueSignal: v }))}>
+                  <SelectTrigger id="ev-signal" aria-label="برچسب درآمدی شواهد">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {Object.entries(SIGNAL_LABELS).map(([value, label]) => (
+                      <SelectItem key={value} value={value}>
+                        {label}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+                <p className="text-[10.5px] leading-4 text-muted-foreground">
+                  فقط خودِ شما برچسب می‌زنید — سیستم هرگز شواهد را برچسب نمی‌زند؛ سطوح اثبات و نقشهٔ راه اولین مشتری از همین برچسب‌ها حساب می‌شوند.
+                </p>
+              </div>
+              <div className="space-y-2">
+                <Label htmlFor="ev-opportunity">فرصت مرتبط (اختیاری)</Label>
+                <Select value={form.opportunityId} onValueChange={(v) => setForm((f) => ({ ...f, opportunityId: v }))}>
+                  <SelectTrigger id="ev-opportunity" aria-label="فرصت مرتبط">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="NONE">بدون فرصت</SelectItem>
+                    {opportunities.map((o) => (
+                      <SelectItem key={o.id} value={o.id}>
+                        {o.title}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+                <p className="text-[10.5px] leading-4 text-muted-foreground">
+                  شواهد منتسب‌شده به فرصت است که در نقشهٔ راه و نردبان اثبات شمرده می‌شود — بی‌انتساب هرگز شمرده نمی‌شود.
+                </p>
               </div>
             </div>
             <div className="space-y-2">

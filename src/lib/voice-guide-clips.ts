@@ -40,6 +40,10 @@ export const VOICE_GUIDE_CLIPS = [
   "finance-form",
   "opportunities",
   "opportunities-form",
+  // P1-W3 wave 0.32.0 — the customers desk (third tab of /finance) with the
+  // structured post-sale feedback loop. Clip generated with the same
+  // edge-tts pipeline (both speaker packs) and pinned by the guides test.
+  "customers",
   "profile",
   "risks",
   "risks-form",

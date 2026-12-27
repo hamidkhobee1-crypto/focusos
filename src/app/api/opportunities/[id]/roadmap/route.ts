@@ -27,7 +27,7 @@ export const GET = withApi<{ id: string }>({ auth: true }, async ({ params, user
   const plan = parseAcquisitionPlan(opportunity.acquisitionPlan);
   const planGaps = computeAcquisitionPlanGaps(plan);
 
-  const [customers, evidences, transactions, pilotExperiments] = await Promise.all([
+  const [customers, evidences, transactions, pilotExperiments, structuredFeedback] = await Promise.all([
     db.customer.findMany({
       where: { userId: user.id, opportunityId: id },
       select: { id: true, status: true, firstContactAt: true, notes: true },
@@ -42,6 +42,13 @@ export const GET = withApi<{ id: string }>({ auth: true }, async ({ params, user
     }),
     db.experiment.count({
       where: { userId: user.id, opportunityId: id, status: { not: "PLANNED" } },
+    }),
+    // P1-W3 wave 0.32.0 — the structured post-sale feedback loop: real rows
+    // recorded on THIS opportunity's customers. Attribution flows through
+    // the customer row, so re-attributing a customer honestly moves its
+    // feedback with it.
+    db.customerFeedback.count({
+      where: { userId: user.id, customer: { opportunityId: id } },
     }),
   ]);
 
@@ -65,6 +72,7 @@ export const GET = withApi<{ id: string }>({ auth: true }, async ({ params, user
     marketEvidenceCount: evidences.filter((e) => e.revenueSignal === "MARKET").length,
     customerEvidenceCount: evidences.filter((e) => e.revenueSignal === "CUSTOMER").length,
     intentEvidenceCount: evidences.filter((e) => e.revenueSignal === "INTENT").length,
+    structuredFeedbackCount: structuredFeedback,
     pilotExperimentCount: pilotExperiments,
     committedRevenue,
     invoicedRevenue,

@@ -83,8 +83,11 @@ const MERGED: Record<string, { tabs: string[]; sections: string[] }> = {
     sections: ["adaptive-section", "pauses-section"],
   },
   "/finance": {
-    tabs: ["money", "opportunities"],
-    sections: ["finance-section", "opportunities-section"],
+    // P1-W3 wave 0.32.0 — the customers desk joins the money surface as the
+    // third tab (the 0.30.0 CRUD + derived metrics API finally gets its
+    // product surface; the structured post-sale feedback loop lives here).
+    tabs: ["money", "opportunities", "customers"],
+    sections: ["finance-section", "opportunities-section", "customers-section"],
   },
   "/risks": {
     tabs: ["risks", "decisions", "evidence"],

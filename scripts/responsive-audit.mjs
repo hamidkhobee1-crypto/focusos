@@ -61,6 +61,8 @@ const ROUTES = [
   "/agent",
   "/finance",
   "/finance?tab=opportunities",
+  // P1-W3 wave 0.32.0 — the customers desk is a real tab surface.
+  "/finance?tab=customers",
   "/risks",
   "/risks?tab=decisions",
   "/risks?tab=evidence",
