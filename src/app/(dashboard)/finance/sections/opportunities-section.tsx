@@ -2,7 +2,7 @@
 
 import * as React from "react";
 import Link from "next/link";
-import { ChevronDown, ExternalLink, Flag, Globe, History, Plus, Radar, RefreshCw, Search, ShieldCheck, Sparkles, Trash2 } from "lucide-react";
+import { ChevronDown, ExternalLink, FlaskConical, Flag, Globe, History, Plus, Radar, RefreshCw, Search, ShieldCheck, Sparkles, Trash2 } from "lucide-react";
 import { toast } from "@/lib/toast";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -50,6 +50,9 @@ import type { Idea } from "@/components/shared/api-types";
 
 import { RADAR_BASIS_LABELS, RADAR_GEOGRAPHY_LABELS, RADAR_HORIZON_LABELS, type AiRadarMarket, type AiRadarProposal } from "@/modules/opportunities/ai-radar";
 import { ACQUISITION_PLAN_FIELDS, parseAcquisitionPlan, type AcquisitionPlan } from "@/modules/opportunities/acquisition";
+// P1-W4 wave 0.33.0 — the dedicated pilot template for the roadmap's
+// offer-pilot step (advice, not data — sourced from the user's own plan).
+import { buildPilotTemplate, PILOT_METRIC_HINT } from "@/modules/finance/pilot-template";
 import { RESEARCH_FRESHNESS_LABELS, RESEARCH_INTENT_LABELS, RESEARCH_INTENTS, type ResearchHit, type ResearchStats } from "@/modules/opportunities/market-research";
 import { MARKETPLACE_DISCLAIMER, MARKETPLACE_NO_MATCH_NOTE, type MarketplaceEntry } from "@/modules/opportunities/marketplaces";
 
@@ -380,6 +383,70 @@ export default function OpportunitiesPage() {
       setRoadmaps((prev) => ({ ...prev, [id]: "error" }));
     }
   }, []);
+
+  // ── P1-W4 wave 0.33.0 — the dedicated pilot-template dialog. The offer-pilot
+  // step's missing action finally gets its own door: a deterministic draft
+  // built from the §7.4 plan (buildPilotTemplate), the user edits it, and the
+  // create goes through the SAME POST /api/experiments the experiments desk
+  // uses — attribution to this opportunity is fixed, never smuggled. The
+  // honest invariant is surfaced inside the dialog: a PLANNED pilot never
+  // completes the roadmap step; only a RUNNING/DONE experiment or a real
+  // COMMITTED/INVOICED ledger row counts. ──
+  interface PilotFormState {
+    title: string;
+    hypothesis: string;
+    method: string;
+    metricTarget: string;
+    costNotes: string;
+    status: string;
+  }
+  const EMPTY_PILOT_FORM: PilotFormState = { title: "", hypothesis: "", method: "", metricTarget: "", costNotes: "", status: "PLANNED" };
+  const [pilotDialogOpen, setPilotDialogOpen] = React.useState(false);
+  const [pilotForm, setPilotForm] = React.useState<PilotFormState>(EMPTY_PILOT_FORM);
+  const [pilotOpportunity, setPilotOpportunity] = React.useState<Opportunity | null>(null);
+  const [pilotSaving, setPilotSaving] = React.useState(false);
+
+  const openPilotDialog = React.useCallback((o: Opportunity, roadmap: OpportunityRoadmap) => {
+    const tpl = buildPilotTemplate(o.title, roadmap.plan);
+    setPilotOpportunity(o);
+    setPilotForm({ ...EMPTY_PILOT_FORM, ...tpl });
+    setPilotDialogOpen(true);
+  }, []);
+
+  const submitPilot = React.useCallback(async () => {
+    if (!pilotOpportunity) return;
+    if (pilotForm.title.trim().length < 2) {
+      toast.error("عنوان آزمایش الزامی است (حداقل ۲ نویسه).");
+      return;
+    }
+    setPilotSaving(true);
+    try {
+      await api("/api/experiments", {
+        method: "POST",
+        body: JSON.stringify({
+          opportunityId: pilotOpportunity.id,
+          title: pilotForm.title.trim(),
+          hypothesis: pilotForm.hypothesis.trim(),
+          method: pilotForm.method.trim(),
+          metricTarget: pilotForm.metricTarget.trim(),
+          costNotes: pilotForm.costNotes.trim(),
+          status: pilotForm.status === "RUNNING" ? "RUNNING" : "PLANNED",
+        }),
+      });
+      toast.success(
+        pilotForm.status === "RUNNING"
+          ? "آزمایش پایلوت ثبت شد و در حال اجراست."
+          : "آزمایش پایلوت برنامه‌ریزی‌شده ثبت شد — شروع واقعی آن را همان‌جا اعلام کن."
+      );
+      setPilotDialogOpen(false);
+      void loadRoadmap(pilotOpportunity.id);
+      setPilotOpportunity(null);
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "ثبت آزمایش پایلوت ناموفق بود");
+    } finally {
+      setPilotSaving(false);
+    }
+  }, [pilotForm, pilotOpportunity, loadRoadmap]);
 
   const load = React.useCallback(async () => {
     setLoading(true);
@@ -1470,6 +1537,23 @@ export default function OpportunitiesPage() {
                                 ))}
                               </ul>
                             </details>
+                            {/* P1-W4 wave 0.33.0 — the offer-pilot step's own door:
+                                a template dialog pre-filled from the §7.4 plan,
+                                submitting through POST /api/experiments with the
+                                attribution locked. Shown only while the step is
+                                not DONE — the step that earned this dialog is
+                                the one still missing a pilot record. */}
+                            {roadmap.roadmap.steps.find((s) => s.key === "offer-pilot")?.status !== "DONE" ? (
+                              <Button
+                                variant="outline"
+                                size="sm"
+                                className="mt-2 w-fit"
+                                onClick={() => openPilotDialog(o, roadmap)}
+                              >
+                                <FlaskConical className="size-4" aria-hidden="true" />
+                                قالب آزمایش پایلوت
+                              </Button>
+                            ) : null}
                             {/* P1-W3 wave 0.32.0 — the roadmap's surfaces are one
                                 click away: the customers desk (with the structured
                                 feedback loop), the revenue-signal evidence, and the
@@ -1745,6 +1829,116 @@ export default function OpportunitiesPage() {
         confirmLabel="حذف"
         onConfirm={confirmDelete}
       />
+
+      {/* P1-W4 wave 0.33.0 — the pilot-template dialog. The draft is advice
+          (every filled line quotes the user's own §7.4 plan), the user edits
+          before anything is recorded, and the attribution to this opportunity
+          is shown, not editable — it cannot be smuggled. The honest invariant
+          lives in the dialog itself: PLANNED never completes the roadmap step. */}
+      <Dialog open={pilotDialogOpen} onOpenChange={setPilotDialogOpen}>
+        <DialogContent className="max-h-[90vh] overflow-x-hidden overflow-y-auto sm:max-w-xl">
+          <DialogHeader>
+            <DialogTitle className="flex items-center gap-2">
+              <FlaskConical className="size-4" aria-hidden="true" />
+              تعریف آزمایش پایلوت
+            </DialogTitle>
+            <DialogDescription>
+              پیش‌نویس از برنامهٔ جذب همین فرصت ساخته شده است — هر خط را ویرایش کن و بعد ثبت کن. هیچ چیزی از سمت هوش مصنوعی یا حدس پر نمی‌شود.
+            </DialogDescription>
+          </DialogHeader>
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
+              void submitPilot();
+            }}
+            className="space-y-3"
+          >
+            {pilotOpportunity ? (
+              <div className="rounded-md border bg-muted/30 px-3 py-2 text-xs">
+                <span className="text-muted-foreground">منتسب به فرصت: </span>
+                <span className="font-medium">{pilotOpportunity.title}</span>
+              </div>
+            ) : null}
+            <div className="space-y-2">
+              <Label htmlFor="pilot-title">عنوان آزمایش</Label>
+              <Input
+                id="pilot-title"
+                value={pilotForm.title}
+                onChange={(e) => setPilotForm((p) => ({ ...p, title: e.target.value }))}
+                maxLength={200}
+                dir="auto"
+              />
+            </div>
+            <div className="space-y-2">
+              <Label htmlFor="pilot-hypothesis">فرضیه</Label>
+              <Textarea
+                id="pilot-hypothesis"
+                value={pilotForm.hypothesis}
+                onChange={(e) => setPilotForm((p) => ({ ...p, hypothesis: e.target.value }))}
+                rows={3}
+                maxLength={2000}
+                placeholder="اگر … ارائه کنیم، حداقل یک پایلوت واقعی می‌پذیرند."
+                dir="auto"
+              />
+            </div>
+            <div className="space-y-2">
+              <Label htmlFor="pilot-method">روش اجرا</Label>
+              <Textarea
+                id="pilot-method"
+                value={pilotForm.method}
+                onChange={(e) => setPilotForm((p) => ({ ...p, method: e.target.value }))}
+                rows={3}
+                maxLength={2000}
+                dir="auto"
+              />
+            </div>
+            <div className="space-y-2">
+              <Label htmlFor="pilot-metric">معیار موفقیت</Label>
+              <Input
+                id="pilot-metric"
+                value={pilotForm.metricTarget}
+                onChange={(e) => setPilotForm((p) => ({ ...p, metricTarget: e.target.value }))}
+                maxLength={500}
+                placeholder={PILOT_METRIC_HINT}
+                dir="auto"
+              />
+            </div>
+            <div className="space-y-2">
+              <Label htmlFor="pilot-cost">یادداشت هزینه</Label>
+              <Input
+                id="pilot-cost"
+                value={pilotForm.costNotes}
+                onChange={(e) => setPilotForm((p) => ({ ...p, costNotes: e.target.value }))}
+                maxLength={1000}
+                dir="auto"
+              />
+            </div>
+            <div className="space-y-2">
+              <Label htmlFor="pilot-status">وضعیت ثبت</Label>
+              <Select
+                value={pilotForm.status}
+                onValueChange={(v) => setPilotForm((p) => ({ ...p, status: v }))}
+              >
+                <SelectTrigger id="pilot-status" className="w-full">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="PLANNED">برنامه‌ریزی‌شده — هنوز شروع نشده</SelectItem>
+                  <SelectItem value="RUNNING">در حال اجرا — واقعاً شروع کرده‌ای</SelectItem>
+                </SelectContent>
+              </Select>
+              <p className="text-[11px] text-muted-foreground">
+                ثبت «برنامه‌ریزی‌شده» گام پایلوت را در نقشه راه کامل نمی‌کند — فقط آزمایشِ در حال اجرا یا تمام‌شده، یا تعهد مالی واقعی (COMMITTED/INVOICED) در دفتر، آن گام را کامل می‌کند.
+              </p>
+            </div>
+            <DialogFooter>
+              <Button type="submit" disabled={pilotSaving} className="h-11">
+                ثبت آزمایش پایلوت
+              </Button>
+            </DialogFooter>
+          </form>
+        </DialogContent>
+      </Dialog>
     </div>
   );
 }

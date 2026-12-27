@@ -1169,6 +1169,10 @@ export default function ProjectDetailPage({ params }: { params: Promise<{ id: st
                       { label: "ریسک‌های باز", value: formatFa(launchData.stats.openRisks) },
                       { label: "درآمد واقعی دریافتی", value: `${formatFa(launchData.stats.receivedRevenue)} ${currency}` },
                       { label: "سود خالص واقعی", value: `${formatFa(launchData.stats.netProfit)} ${currency}` },
+                      // P1-W4 wave 0.33.0 — the structured feedback loop joins the
+                      // agenda: real CustomerFeedback rows read through the
+                      // customers' own attribution paths — nothing invented.
+                      { label: "بازخورد ساختاریافتهٔ مشتریان", value: formatFa(launchData.customerFeedback.total) },
                     ].map((tile) => (
                       <div key={tile.label} className="rounded-lg border bg-muted/30 p-3">
                         <p className="text-xs text-muted-foreground">{tile.label}</p>
@@ -1180,8 +1184,9 @@ export default function ProjectDetailPage({ params }: { params: Promise<{ id: st
                     <p className="text-sm font-medium">ساختار پیشنهادی جلسهٔ دفاع</p>
                     <ol className="mt-1 list-inside list-decimal space-y-1 text-sm text-muted-foreground">
                       <li>مسئله و راه‌حل — از پروفایل ایدهٔ متصل بگو، نه از حافظه.</li>
-                      <li>شواهد اجرا — {formatFa(launchData.stats.evidenceCount)} شواهد واقعی همین‌حا موجود است.</li>
+                      <li>شواهد اجرا — {formatFa(launchData.stats.evidenceCount)} شواهد واقعی همین‌جا موجود است.</li>
                       <li>اعداد مالی — دریافتی، هزینهٔ واقعی و سود خالص بالا؛ بالقوه و تخمینی جدا می‌مانند.</li>
+                      <li>بازخورد واقعی مشتریان — {formatFa(launchData.customerFeedback.total)} بازخورد ساختاریافتهٔ پس از فروش در دفتر ثبت شده است ({formatFa(launchData.customerFeedback.withChangeProposal)} با پیشنهاد تغییر).</li>
                       <li>نقد و پاسخ‌ها — هر نقطهٔ ضعف باید «راه رفع عیب» داشته باشد.</li>
                       <li>تصمیم ادامه یا توقف — با دلیل ثبت‌شده، نه با احساس.</li>
                     </ol>
@@ -1272,6 +1277,44 @@ export default function ProjectDetailPage({ params }: { params: Promise<{ id: st
             onAdd={() => openLaunchDialog("CRITIQUE")}
             onToggle={toggleLaunchItem}
             onDelete={deleteLaunch}
+            extra={
+              !launchData ? (
+                <Skeleton className="h-16 w-full" />
+              ) : (
+                // P1-W4 wave 0.33.0 — the structured customer feedback loop is
+                // finally wired into the critique section: real customer words
+                // (and their change proposals) stand beside the self-written
+                // SWOT items, exactly as recorded in the customers desk.
+                <div className="space-y-2">
+                  <p className="text-xs text-muted-foreground">
+                    حلقهٔ بازخورد مشتریان (پس از فروش) — {formatFa(launchData.customerFeedback.total)} بازخورد ساختاریافته به این پروژه یا فرصت‌های ایدهٔ متصلش منتسب است ({formatFa(launchData.customerFeedback.withChangeProposal)} با پیشنهاد تغییر).
+                  </p>
+                  {launchData.customerFeedback.recent.length ? (
+                    <ul className="space-y-1.5">
+                      {launchData.customerFeedback.recent.map((f) => (
+                        <li key={f.id} className="rounded-md border bg-muted/30 px-2.5 py-2 text-xs leading-5">
+                          <span className="font-medium">{f.customerName}</span>
+                          {f.opportunityTitle ? <span className="text-muted-foreground"> — فرصت: {f.opportunityTitle}</span> : null}
+                          <span className="text-muted-foreground"> · {formatDateTimeFa(f.occurredAt ?? f.createdAt, tz)}</span>
+                          <p className="mt-0.5">{f.summary}</p>
+                          {f.changeProposal.trim() ? (
+                            <p className="mt-0.5 font-medium text-emerald-700 dark:text-emerald-400">پیشنهاد تغییر: {f.changeProposal}</p>
+                          ) : null}
+                        </li>
+                      ))}
+                    </ul>
+                  ) : (
+                    <p className="text-xs text-muted-foreground">
+                      هنوز بازخورد ساختاریافته‌ای ثبت نشده است — بدون بازخورد واقعی مشتری، ستون نقد فقط از درون خودت تغذیه می‌شود.
+                    </p>
+                  )}
+                  <p className="text-xs text-muted-foreground">
+                    ثبت بازخورد از مسیر دفتر مشتریان انجام می‌شود: {" "}
+                    <Link href="/finance?tab=customers" className="text-primary underline-offset-4 hover:underline">دفتر مشتریان</Link>.
+                  </p>
+                </div>
+              )
+            }
           />
 
           <LaunchSectionCard
