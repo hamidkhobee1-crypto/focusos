@@ -52,10 +52,22 @@ import { api } from "@/components/shared/api-client";
 import { JalaliDateInput } from "@/components/shared/jalali-date-input";
 import { currencyLabel, formatDateTimeFa, formatFa } from "@/components/shared/format";
 import type {
+  CustomersListResponse,
   FinanceListResponse,
   FinanceTx,
   ProjectsListResponse,
 } from "@/components/shared/api-types";
+
+// P1 wave 0.30.0 — the five revenue states in one honest ladder. A deal
+// progresses by UPDATING the same row's kind (committed → invoiced →
+// received), never by duplicating rows — so the buckets never double-count.
+const KIND_LABELS: Record<string, string> = {
+  ACTUAL: "واقعی",
+  ESTIMATED: "برآوردی",
+  POTENTIAL: "بالقوه",
+  COMMITTED: "تعهدشده",
+  INVOICED: "فاکتورشده",
+};
 
 export default function FinancePage() {
   // Wave #85 — the ledger unit is TOMAN (the 2026-12-18 migration converted
@@ -64,6 +76,9 @@ export default function FinancePage() {
   const currency = "TOMAN";
   const [data, setData] = React.useState<FinanceListResponse | null>(null);
   const [projects, setProjects] = React.useState<{ id: string; title: string }[]>([]);
+  // P1 wave 0.30.0 — attribution pickers (customers + opportunities)
+  const [customers, setCustomers] = React.useState<{ id: string; displayName: string }[]>([]);
+  const [opportunities, setOpportunities] = React.useState<{ id: string; title: string }[]>([]);
   const [loading, setLoading] = React.useState(true);
   const [filterType, setFilterType] = React.useState("ALL");
   const [filterStatus, setFilterStatus] = React.useState("ALL");
@@ -84,6 +99,10 @@ export default function FinancePage() {
     description: "",
     occurredAt: new Date().toISOString().slice(0, 10),
     projectId: "NONE",
+    customerId: "NONE",
+    opportunityId: "NONE",
+    revenueModel: "",
+    acquisitionChannel: "",
   });
 
   const money = (n: number) => `${formatFa(n)} ${currencyLabel(currency)}`;
@@ -131,6 +150,18 @@ export default function FinancePage() {
         setProjects((res.projects ?? []).map((p) => ({ id: p.id, title: p.title })))
       )
       .catch(() => setProjects([]));
+    // P1 wave 0.30.0 — attribution pickers load silently; an empty picker is
+    // honest (nothing recorded yet), never a placeholder button.
+    void api<CustomersListResponse>("/api/customers")
+      .then((res) =>
+        setCustomers((res.customers ?? []).map((c) => ({ id: c.id, displayName: c.displayName })))
+      )
+      .catch(() => setCustomers([]));
+    void api<{ opportunities: { id: string; title: string }[] }>("/api/opportunities")
+      .then((res) =>
+        setOpportunities((res.opportunities ?? []).map((o) => ({ id: o.id, title: o.title })))
+      )
+      .catch(() => setOpportunities([]));
   }, []);
 
   // Refetch with filters applied (summary follows the filter).
@@ -172,6 +203,11 @@ export default function FinancePage() {
         description: form.description,
         occurredAt: new Date(form.occurredAt).toISOString(),
         ...(form.projectId !== "NONE" ? { projectId: form.projectId } : {}),
+        // P1 wave 0.30.0 — attribution: optional, user-owned, never AI-filled
+        ...(form.customerId !== "NONE" ? { customerId: form.customerId } : {}),
+        ...(form.opportunityId !== "NONE" ? { opportunityId: form.opportunityId } : {}),
+        revenueModel: form.revenueModel.trim(),
+        acquisitionChannel: form.acquisitionChannel.trim(),
       };
       if (editTarget) {
         await api(`/api/finance/${editTarget.id}`, {
@@ -185,7 +221,7 @@ export default function FinancePage() {
         toast.success("تراکنش ثبت شد");
       }
       setFormOpen(false);
-      setForm((f) => ({ ...f, amount: "", category: "", description: "" }));
+      setForm((f) => ({ ...f, amount: "", category: "", description: "", revenueModel: "", acquisitionChannel: "" }));
       await load();
     } catch (error) {
       toast.error(error instanceof Error ? error.message : "خطای شبکه — دوباره تلاش کنید");
@@ -211,6 +247,10 @@ export default function FinancePage() {
       description: "",
       occurredAt: new Date().toISOString().slice(0, 10),
       projectId: "NONE",
+      customerId: "NONE",
+      opportunityId: "NONE",
+      revenueModel: "",
+      acquisitionChannel: "",
     });
     setFormOpen(true);
   };
@@ -226,6 +266,10 @@ export default function FinancePage() {
       description: tx.description ?? "",
       occurredAt: tx.occurredAt.slice(0, 10),
       projectId: tx.projectId ?? "NONE",
+      customerId: tx.customerId ?? "NONE",
+      opportunityId: tx.opportunityId ?? "NONE",
+      revenueModel: tx.revenueModel ?? "",
+      acquisitionChannel: tx.acquisitionChannel ?? "",
     });
     setFormOpen(true);
   };
@@ -271,10 +315,12 @@ export default function FinancePage() {
         </p>
       )}
 
-      {/* Strict separation — six independent figures, never merged */}
-      <div className="grid grid-cols-2 gap-3 lg:grid-cols-3 xl:grid-cols-6">
+      {/* Strict separation — the five revenue states + expenses/net, never merged */}
+      <div className="grid grid-cols-2 gap-3 lg:grid-cols-4 xl:grid-cols-8">
         <StatCard label="درآمد بالقوه" value={s ? money(s.potentialRevenue) : "—"} icon={ArrowUpRight} />
         <StatCard label="درآمد برآوردی" value={s ? money(s.estimatedRevenue) : "—"} icon={TrendingUp} />
+        <StatCard label="تعهدشده" value={s ? money(s.committedRevenue) : "—"} icon={Clock} />
+        <StatCard label="فاکتورشده" value={s ? money(s.invoicedRevenue) : "—"} icon={TrendingUp} />
         <StatCard label="دریافت‌شده" value={s ? money(s.receivedRevenue) : "—"} icon={Wallet} tone="primary" />
         <StatCard label="در انتظار دریافت" value={s ? money(s.pendingReceivables) : "—"} icon={Clock} />
         <StatCard label="هزینه واقعی" value={s ? money(s.actualExpenses) : "—"} icon={ArrowDownLeft} />
@@ -316,6 +362,8 @@ export default function FinancePage() {
             <SelectItem value="ACTUAL">واقعی</SelectItem>
             <SelectItem value="ESTIMATED">برآوردی</SelectItem>
             <SelectItem value="POTENTIAL">بالقوه</SelectItem>
+            <SelectItem value="COMMITTED">تعهدشده</SelectItem>
+            <SelectItem value="INVOICED">فاکتورشده</SelectItem>
           </SelectContent>
         </Select>
       </div>
@@ -352,6 +400,7 @@ export default function FinancePage() {
                     <TableHead>دسته</TableHead>
                     <TableHead>شرح</TableHead>
                     <TableHead>پروژه</TableHead>
+                    <TableHead>انتساب</TableHead>
                     <TableHead>وضعیت</TableHead>
                     <TableHead className="text-left">مبلغ</TableHead>
                     <TableHead />
@@ -369,7 +418,7 @@ export default function FinancePage() {
                         </Badge>
                         {tx.kind && tx.kind !== "ACTUAL" ? (
                           <Badge variant="outline" className="text-muted-foreground">
-                            {tx.kind === "ESTIMATED" ? "برآوردی" : "بالقوه"}
+                            {KIND_LABELS[tx.kind] ?? tx.kind}
                           </Badge>
                         ) : null}
                       </TableCell>
@@ -380,6 +429,27 @@ export default function FinancePage() {
                           <Link href={`/projects/${tx.projectId}`} className="text-primary underline-offset-2 hover:underline">
                             {projectTitle(tx.projectId)}
                           </Link>
+                        ) : (
+                          "—"
+                        )}
+                      </TableCell>
+                      <TableCell className="max-w-40 truncate text-xs">
+                        {tx.customerId || tx.opportunityId || tx.acquisitionChannel ? (
+                          <div className="flex flex-col gap-0.5">
+                            {tx.customerId ? (
+                              <span className="text-foreground">
+                                {customers.find((c) => c.id === tx.customerId)?.displayName ?? "مشتری حذف‌شده"}
+                              </span>
+                            ) : null}
+                            {tx.opportunityId ? (
+                              <span className="text-muted-foreground">
+                                {opportunities.find((o) => o.id === tx.opportunityId)?.title ?? "فرصت حذف‌شده"}
+                              </span>
+                            ) : null}
+                            {tx.acquisitionChannel ? (
+                              <span className="text-muted-foreground">کانال: {tx.acquisitionChannel}</span>
+                            ) : null}
+                          </div>
                         ) : (
                           "—"
                         )}
@@ -506,7 +576,7 @@ export default function FinancePage() {
               </div>
             </div>
             <div className="space-y-2">
-              <Label htmlFor="tx-kind">نوع رقم (جداسازی شش‌گانه)</Label>
+              <Label htmlFor="tx-kind">نوع رقم (پنج وضعیت درآمد)</Label>
               <Select value={form.kind} onValueChange={(v) => setForm((f) => ({ ...f, kind: v }))}>
                 <SelectTrigger id="tx-kind" aria-label="نوع رقم">
                   <SelectValue />
@@ -515,10 +585,12 @@ export default function FinancePage() {
                   <SelectItem value="ACTUAL">واقعی — پول یا هزینه‌ی قطعی</SelectItem>
                   <SelectItem value="ESTIMATED">برآوردی — پیش‌بینی قابل دفاع</SelectItem>
                   <SelectItem value="POTENTIAL">بالقوه — رؤیای بازار</SelectItem>
+                  <SelectItem value="COMMITTED">تعهدشده — قرارداد امضاشده</SelectItem>
+                  <SelectItem value="INVOICED">فاکتورشده — فاکتور صادر شده</SelectItem>
                 </SelectContent>
               </Select>
               <p className="text-xs text-muted-foreground">
-                سود خالص فقط از درآمدهای «واقعیِ تسویه‌شده» منهای هزینه‌ی واقعی محاسبه می‌شود؛ برآوردی و بالقوه هرگز داخل سود نمی‌روند.
+                سود خالص فقط از درآمدهای «واقعیِ تسویه‌شده» منهای هزینه‌ی واقعی محاسبه می‌شود؛ برآوردی، بالقوه، تعهدشده و فاکتورشده هرگز داخل سود نمی‌روند. پیشرفت یک معامله (تعهد ← فاکتور ← دریافت) با ویرایش همین فیلد در همان تراکنش ثبت می‌شود، نه با ردیف تکراری.
               </p>
             </div>
             <div className="grid grid-cols-2 gap-3">
@@ -560,6 +632,62 @@ export default function FinancePage() {
                   ))}
                 </SelectContent>
               </Select>
+            </div>
+            {/* P1 wave 0.30.0 — attribution: who and which opportunity this
+                money is really tied to. Optional; empty stays empty. */}
+            <div className="grid grid-cols-2 gap-3">
+              <div className="space-y-2">
+                <Label htmlFor="tx-customer">مشتری (اختیاری)</Label>
+                <Select value={form.customerId} onValueChange={(v) => setForm((f) => ({ ...f, customerId: v }))}>
+                  <SelectTrigger id="tx-customer" aria-label="مشتری مرتبط">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="NONE">بدون مشتری</SelectItem>
+                    {customers.map((c) => (
+                      <SelectItem key={c.id} value={c.id}>
+                        {c.displayName}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </div>
+              <div className="space-y-2">
+                <Label htmlFor="tx-opportunity">فرصت (اختیاری)</Label>
+                <Select value={form.opportunityId} onValueChange={(v) => setForm((f) => ({ ...f, opportunityId: v }))}>
+                  <SelectTrigger id="tx-opportunity" aria-label="فرصت مرتبط">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="NONE">بدون فرصت</SelectItem>
+                    {opportunities.map((o) => (
+                      <SelectItem key={o.id} value={o.id}>
+                        {o.title}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </div>
+            </div>
+            <div className="grid grid-cols-2 gap-3">
+              <div className="space-y-2">
+                <Label htmlFor="tx-revenue-model">مدل درآمد (اختیاری)</Label>
+                <Input
+                  id="tx-revenue-model"
+                  value={form.revenueModel}
+                  onChange={(e) => setForm((f) => ({ ...f, revenueModel: e.target.value }))}
+                  placeholder="اشتراک ماهانه، فروش مستقیم، سفارش‌سازی…"
+                />
+              </div>
+              <div className="space-y-2">
+                <Label htmlFor="tx-channel">کانال جذب (اختیاری)</Label>
+                <Input
+                  id="tx-channel"
+                  value={form.acquisitionChannel}
+                  onChange={(e) => setForm((f) => ({ ...f, acquisitionChannel: e.target.value }))}
+                  placeholder="معرفی، جست‌وجوی محلی، شبکهٔ اجتماعی…"
+                />
+              </div>
             </div>
             <div className="space-y-2">
               <Label htmlFor="tx-category">دسته (اختیاری)</Label>

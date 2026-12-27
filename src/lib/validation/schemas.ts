@@ -528,10 +528,18 @@ export const evidenceType = z.enum([
   "RECEIPT",
 ]);
 
+// P1 wave 0.30.0 — the revenue-relevance tag that feeds the deterministic
+// verification levels (L1–L6). User-set, never AI-assigned; NONE never counts.
+export const revenueSignalType = z.enum(["NONE", "MARKET", "CUSTOMER", "INTENT"]);
+
 export const evidenceCreateSchema = z.object({
   projectId: idString.optional().nullable(),
   taskId: idString.optional().nullable(),
   keyResultId: idString.optional().nullable(),
+  // P1 wave 0.30.0 — the revenue-chain links (ownership-checked in the route).
+  experimentId: idString.optional().nullable(),
+  opportunityId: idString.optional().nullable(),
+  revenueSignal: revenueSignalType.default("NONE"),
   type: evidenceType.default("NOTE"),
   title: z.string().trim().min(1).max(200),
   url: z.string().max(2048).optional().nullable(),
@@ -714,6 +722,16 @@ export const decisionCreateSchema = z.object({
 // potential / received / pending / expenses / net never drift.
 export const financeTxType = z.enum(["INCOME", "EXPENSE"]);
 export const financeTxStatus = z.enum(["PENDING", "COMPLETED"]);
+// P1 wave 0.30.0 — the spec's five revenue states. ACTUAL + COMPLETED INCOME
+// = received; COMMITTED/INVOICED are the honest middle rungs — a contract
+// signed or an invoice issued is REAL, but it is not yet received money.
+export const financeTxKind = z.enum([
+  "ACTUAL",
+  "ESTIMATED",
+  "POTENTIAL",
+  "COMMITTED",
+  "INVOICED",
+]);
 export const requiredDate = z
   .string()
   .refine((v) => !Number.isNaN(Date.parse(v)), { message: "تاریخ نامعتبر است" });
@@ -721,9 +739,16 @@ export const requiredDate = z
 export const financeTxCreateSchema = z.object({
   projectId: idString.optional().nullable(),
   evidenceId: idString.optional().nullable(),
+  // P1 wave 0.30.0 — revenue attribution (all optional, ownership-checked in
+  // the route). revenueModel / acquisitionChannel are the user's free-text
+  // snapshots — never AI-filled.
+  customerId: idString.optional().nullable(),
+  opportunityId: idString.optional().nullable(),
+  revenueModel: z.string().trim().max(200).default(""),
+  acquisitionChannel: z.string().trim().max(120).default(""),
   type: financeTxType,
   status: financeTxStatus.default("COMPLETED"),
-  kind: z.enum(["ACTUAL", "ESTIMATED", "POTENTIAL"]).default("ACTUAL"),
+  kind: financeTxKind.default("ACTUAL"),
   amount: z
     .number()
     .int("مبلغ باید عدد صحیح باشد")
@@ -741,9 +766,13 @@ export const financeTxCreateSchema = z.object({
 export const financeTxUpdateSchema = z.object({
   projectId: idString.nullable().optional(),
   evidenceId: idString.nullable().optional(),
+  customerId: idString.nullable().optional(),
+  opportunityId: idString.nullable().optional(),
+  revenueModel: z.string().trim().max(200).optional(),
+  acquisitionChannel: z.string().trim().max(120).optional(),
   type: financeTxType.optional(),
   status: financeTxStatus.optional(),
-  kind: z.enum(["ACTUAL", "ESTIMATED", "POTENTIAL"]).optional(),
+  kind: financeTxKind.optional(),
   amount: z
     .number()
     .int("مبلغ باید عدد صحیح باشد")
@@ -753,6 +782,38 @@ export const financeTxUpdateSchema = z.object({
   category: z.string().trim().max(60).optional(),
   description: z.string().max(2000).optional(),
   occurredAt: requiredDate.optional(),
+});
+
+// ---------- customers (P1 wave 0.30.0 — the first-customer ledger) ----------
+// Honest by construction: every descriptive field is optional free text the
+// user enters; conversion is NEVER stored — it is derived from attributed
+// completed INCOME transactions, so no stored flag can drift from the ledger.
+export const customerSource = z.enum(["MANUAL", "OPPORTUNITY", "REFERRAL", "MARKETPLACE", "DIRECT"]);
+export const customerStatus = z.enum(["LEAD", "ACTIVE", "CHURNED"]);
+
+export const customerCreateSchema = z.object({
+  displayName: z.string().trim().min(1, "نام مشتری الزامی است").max(120),
+  contactNote: z.string().trim().max(500).default(""),
+  source: customerSource.default("MANUAL"),
+  acquisitionChannel: z.string().trim().max(120).default(""),
+  status: customerStatus.default("LEAD"),
+  opportunityId: idString.optional().nullable(),
+  projectId: idString.optional().nullable(),
+  firstContactAt: requiredDate.optional().nullable(),
+  notes: z.string().max(2000).default(""),
+});
+
+// Explicit optional fields, NO defaults (same PATCH rule as finance).
+export const customerUpdateSchema = z.object({
+  displayName: z.string().trim().min(1).max(120).optional(),
+  contactNote: z.string().trim().max(500).optional(),
+  source: customerSource.optional(),
+  acquisitionChannel: z.string().trim().max(120).optional(),
+  status: customerStatus.optional(),
+  opportunityId: idString.nullable().optional(),
+  projectId: idString.nullable().optional(),
+  firstContactAt: requiredDate.nullable().optional(),
+  notes: z.string().max(2000).optional(),
 });
 
 // ---------- opportunities (رادار فرصت‌های درآمدی) ----------
@@ -834,6 +895,8 @@ export const experimentResult = z.enum(["CONFIRMED", "REJECTED", "UNCLEAR"]);
 
 export const experimentCreateSchema = z.object({
   projectId: idString.optional().nullable(),
+  // P1 wave 0.30.0 — the revenue-chain link (ownership-checked in the route).
+  opportunityId: idString.optional().nullable(),
   title: z.string().trim().min(2, "عنوان آزمایش الزامی است").max(200),
   hypothesis: z.string().max(2000).default(""),
   method: z.string().max(2000).default(""),
@@ -846,6 +909,7 @@ export const experimentCreateSchema = z.object({
 // See financeTxUpdateSchema — explicit optional fields, no defaults.
 export const experimentUpdateSchema = z.object({
   projectId: idString.nullable().optional(),
+  opportunityId: idString.nullable().optional(),
   title: z.string().trim().min(2).max(200).optional(),
   hypothesis: z.string().max(2000).optional(),
   method: z.string().max(2000).optional(),

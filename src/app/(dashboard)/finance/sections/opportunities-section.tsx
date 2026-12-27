@@ -1,7 +1,7 @@
 "use client";
 
 import * as React from "react";
-import { ChevronDown, ExternalLink, Globe, History, Plus, Radar, RefreshCw, Search, Sparkles, Trash2 } from "lucide-react";
+import { ChevronDown, ExternalLink, Globe, History, Plus, Radar, RefreshCw, Search, ShieldCheck, Sparkles, Trash2 } from "lucide-react";
 import { toast } from "@/lib/toast";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -142,6 +142,28 @@ interface Opportunity {
   notes: string;
   createdAt: string;
   updatedAt: string;
+}
+
+// P1 wave 0.30.0 — the server-derived revenue verification level (L1–L6).
+// Shape mirrors GET /api/opportunities/[id]/verification.
+interface OpportunityVerification {
+  opportunityId: string;
+  verification: {
+    level: number;
+    label: string;
+    missing: string[];
+    predictionNote: string | null;
+  };
+  sums: {
+    receivedRevenue: number;
+    committedRevenue: number;
+    invoicedRevenue: number;
+    estimatedOrPotentialRevenue: number;
+    marketEvidenceCount: number;
+    customerEvidenceCount: number;
+    intentEvidenceCount: number;
+    customerCount: number;
+  };
 }
 
 const SOURCE_TYPE_LABELS: Record<string, string> = {
@@ -285,6 +307,25 @@ export default function OpportunitiesPage() {
   React.useEffect(() => {
     setRadarIdeaId((cur) => (cur && ideas.some((i) => i.id === cur) ? cur : ideas[0]?.id ?? ""));
   }, [ideas]);
+
+  // ── P1 wave 0.30.0 — the deterministic revenue verification level (L1–L6) ──
+  // Fetched per opportunity on demand from the server-side calculator; the
+  // level is derived from real ledger rows only — predictions never promote
+  // it, and the missing-evidence list is shown as-is, never invented.
+  const [verifications, setVerifications] = React.useState<
+    Record<string, OpportunityVerification | "loading" | "error">
+  >({});
+  const loadVerification = React.useCallback(async (id: string) => {
+    setVerifications((prev) => ({ ...prev, [id]: "loading" }));
+    try {
+      const res = await api<OpportunityVerification>(
+        `/api/opportunities/${id}/verification`
+      );
+      setVerifications((prev) => ({ ...prev, [id]: res }));
+    } catch {
+      setVerifications((prev) => ({ ...prev, [id]: "error" }));
+    }
+  }, []);
 
   const load = React.useCallback(async () => {
     setLoading(true);
@@ -1210,6 +1251,8 @@ export default function OpportunitiesPage() {
             const pros = parseList(o.pros);
             const cons = parseList(o.cons);
             const linked = ideaTitle(o.relatedIdeaId);
+            // P1 0.30.0 — narrow the per-opportunity verification state once
+            const verification = verifications[o.id];
             return (
               <li key={o.id}>
                 <Card
@@ -1263,6 +1306,43 @@ export default function OpportunitiesPage() {
                       {formatDateTimeFa(o.updatedAt, "Asia/Tehran")}
                       {linked ? ` — مرتبط با ایده: ${linked}` : ""}
                     </p>
+                    {/* P1 wave 0.30.0 — on-demand verification level; honest
+                        zero-state: nothing recorded yet means L1, shown as-is. */}
+                    <div className="flex flex-col gap-1.5" onClick={(e) => e.stopPropagation()}>
+                      <Button
+                        variant="outline"
+                        size="sm"
+                        className="w-fit"
+                        onClick={() => void loadVerification(o.id)}
+                        disabled={verification === "loading"}
+                      >
+                        <ShieldCheck className="size-4" aria-hidden="true" />
+                        سطح اثبات درآمد (L1–L6)
+                      </Button>
+                      {verification && verification !== "loading" ? (
+                        verification === "error" ? (
+                          <p className="text-xs text-destructive">
+                            محاسبهٔ سطح اثبات ناموفق بود — دوباره تلاش کنید.
+                          </p>
+                        ) : (
+                          <div className="rounded-md border bg-muted/30 px-3 py-2 text-xs leading-6">
+                            <p className="font-medium">{verification.verification.label}</p>
+                            {verification.verification.missing.length ? (
+                              <ul className="mt-1 list-disc space-y-0.5 ps-5 text-muted-foreground">
+                                {verification.verification.missing.map((m) => (
+                                  <li key={m}>{m}</li>
+                                ))}
+                              </ul>
+                            ) : null}
+                            {verification.verification.predictionNote ? (
+                              <p className="mt-1 text-amber-600 dark:text-amber-400">
+                                {verification.verification.predictionNote}
+                              </p>
+                            ) : null}
+                          </div>
+                        )
+                      ) : null}
+                    </div>
                   </CardContent>
                 </Card>
               </li>

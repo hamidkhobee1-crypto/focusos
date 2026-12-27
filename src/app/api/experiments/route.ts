@@ -64,6 +64,16 @@ export const POST = withApi(
     });
     if (!project) throw new ApiError(404, "PROJECT_NOT_FOUND", "پروژه یافت نشد.");
   }
+  // P1 wave 0.30.0 — the revenue-chain link: an experiment may validate one
+  // opportunity (the user's OWN); the chain Idea → Opportunity → Experiment
+  // → Evidence → Transaction stays traceable end to end.
+  if (body.opportunityId) {
+    const opportunity = await db.opportunity.findFirst({
+      where: { id: body.opportunityId, userId: user.id },
+      select: { id: true },
+    });
+    if (!opportunity) throw new ApiError(404, "OPPORTUNITY_NOT_FOUND", "فرصت یافت نشد.");
+  }
   if (body.status === "DONE" && !body.result) {
     throw new ApiError(
       400,
@@ -76,6 +86,7 @@ export const POST = withApi(
     data: {
       userId: user.id,
       projectId: body.projectId ?? null,
+      opportunityId: body.opportunityId ?? null,
       title: body.title,
       hypothesis: body.hypothesis,
       method: body.method,

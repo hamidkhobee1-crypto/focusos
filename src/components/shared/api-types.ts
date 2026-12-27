@@ -740,9 +740,14 @@ export interface FinanceTx {
   id: string;
   projectId: string | null;
   evidenceId: string | null;
+  // P1 wave 0.30.0 — revenue attribution (optional, user-owned)
+  customerId: string | null;
+  opportunityId: string | null;
+  revenueModel: string;
+  acquisitionChannel: string;
   type: "INCOME" | "EXPENSE";
   status: "PENDING" | "COMPLETED";
-  kind?: "ACTUAL" | "ESTIMATED" | "POTENTIAL";
+  kind?: "ACTUAL" | "ESTIMATED" | "POTENTIAL" | "COMMITTED" | "INVOICED";
   amount: number;
   currency: string;
   category: string;
@@ -754,6 +759,10 @@ export interface FinanceTx {
 export interface FinanceSummary {
   potentialRevenue: number;
   estimatedRevenue: number;
+  // P1 wave 0.30.0 — the spec's five revenue states: the two middle rungs
+  // (committed/invoiced) are REAL but never received money.
+  committedRevenue: number;
+  invoicedRevenue: number;
   receivedRevenue: number;
   pendingReceivables: number;
   actualExpenses: number;
@@ -768,6 +777,41 @@ export interface FinanceListResponse {
   /** Phase F: present only when the request carried page/pageSize. */
   page?: number;
   pageSize?: number;
+}
+
+/* ------------------------------ Customers (P1 0.30.0) ------------------------------ */
+
+export interface CustomerRow {
+  id: string;
+  displayName: string;
+  contactNote: string;
+  source: string;
+  acquisitionChannel: string;
+  status: "LEAD" | "ACTIVE" | "CHURNED";
+  opportunityId: string | null;
+  projectId: string | null;
+  firstContactAt: string | null;
+  notes: string;
+  createdAt: string;
+}
+
+export interface CustomerRevenueMetrics {
+  receivedRevenue: number;
+  receivedCount: number;
+  firstRevenueAt: string | null;
+  repeatRevenue: number;
+  timeToFirstRevenueMs: number | null;
+}
+
+export interface CustomersListResponse {
+  customers: CustomerRow[];
+  hasMore?: boolean;
+  stats?: { total: number };
+  metrics?: {
+    perCustomer: Record<string, CustomerRevenueMetrics>;
+    arpc: number;
+    payingCustomers: number;
+  };
 }
 
 /* ------------------------------ Risks ------------------------------ */

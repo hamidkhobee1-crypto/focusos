@@ -29,6 +29,14 @@ export const PATCH = withApi<{ id: string }>(
     });
     if (!project) throw new ApiError(404, "PROJECT_NOT_FOUND", "پروژه یافت نشد.");
   }
+  // P1 wave 0.30.0 — the revenue-chain link (ownership-checked).
+  if (body.opportunityId) {
+    const opportunity = await db.opportunity.findFirst({
+      where: { id: body.opportunityId, userId: user.id },
+      select: { id: true },
+    });
+    if (!opportunity) throw new ApiError(404, "OPPORTUNITY_NOT_FOUND", "فرصت یافت نشد.");
+  }
 
   const nextStatus = body.status ?? existing.status;
   const nextResult = body.result ?? (existing.result || undefined);
@@ -44,6 +52,7 @@ export const PATCH = withApi<{ id: string }>(
     where: { id },
     data: {
       ...(body.projectId !== undefined ? { projectId: body.projectId ?? null } : {}),
+      ...(body.opportunityId !== undefined ? { opportunityId: body.opportunityId ?? null } : {}),
       ...(body.title !== undefined ? { title: body.title } : {}),
       ...(body.hypothesis !== undefined ? { hypothesis: body.hypothesis } : {}),
       ...(body.method !== undefined ? { method: body.method } : {}),

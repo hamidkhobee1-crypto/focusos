@@ -65,6 +65,7 @@ model User {
   agentActions      AgentAction[]
   passwordResetTokens PasswordResetToken[]
   recoveryCodes      RecoveryCode[]
+  customers          Customer[]
 }
 
 model UserSettings {
@@ -286,6 +287,7 @@ model Project {
   risks        Risk[]
   transactions FinancialTransaction[]
   decisions    Decision[]
+  customers    Customer[]
   launchItems  LaunchItem[]
   pauseRecords PauseRecord[]
   strategyAttempts  StrategyAttempt[]
@@ -526,6 +528,9 @@ model Experiment {
   id           String    @id @default(cuid())
   userId       String
   projectId    String?
+  // P1 wave 0.30.0 — the revenue chain link: an experiment may validate one
+  // opportunity (SetNull — deleting the opportunity keeps the experiment).
+  opportunityId String?
   title        String
   hypothesis   String    @default("")
   method       String    @default("")
@@ -538,10 +543,13 @@ model Experiment {
   createdAt    DateTime  @default(now())
   updatedAt    DateTime  @updatedAt
 
-  user    User     @relation(fields: [userId], references: [id], onDelete: Cascade)
-  project Project? @relation(fields: [projectId], references: [id], onDelete: SetNull)
+  user        User        @relation(fields: [userId], references: [id], onDelete: Cascade)
+  project     Project?    @relation(fields: [projectId], references: [id], onDelete: SetNull)
+  opportunity Opportunity? @relation(fields: [opportunityId], references: [id], onDelete: SetNull)
+  evidences   Evidence[]
 
   @@index([userId])
+  @@index([opportunityId])
 }
 
 model Evidence {
@@ -550,6 +558,17 @@ model Evidence {
   projectId   String?
   taskId      String?
   keyResultId String?
+  // P1 wave 0.30.0 — the revenue-chain link: evidence may hang off an
+  // experiment (SetNull — deleting the experiment keeps the evidence).
+  experimentId String?
+  // P1 wave 0.30.0 — exact revenue-chain attribution: evidence may anchor to
+  // an opportunity (SetNull — deleting it keeps the evidence) so the
+  // verification levels (L1–L6) count only what is really attributed.
+  opportunityId String?
+  // P1 wave 0.30.0 — the revenue-relevance tag: MARKET / CUSTOMER / INTENT
+  // evidence rows feed the deterministic verification levels (L1–L6). NONE
+  // (default) never counts. User-set — never AI-assigned.
+  revenueSignal String @default("NONE") // NONE | MARKET | CUSTOMER | INTENT
   type        String   @default("NOTE") // LINK | NOTE | REPORT | IMAGE | FILE | TEST_RESULT | RECEIPT
   title       String
   url         String?
@@ -559,9 +578,13 @@ model Evidence {
   user       User       @relation(fields: [userId], references: [id], onDelete: Cascade)
   project    Project?   @relation(fields: [projectId], references: [id], onDelete: Cascade)
   keyResult  KeyResult? @relation(fields: [keyResultId], references: [id], onDelete: SetNull)
+  experiment Experiment? @relation(fields: [experimentId], references: [id], onDelete: SetNull)
+  opportunity Opportunity? @relation(fields: [opportunityId], references: [id], onDelete: SetNull)
 
   @@index([userId, projectId])
   @@index([keyResultId])
+  @@index([experimentId])
+  @@index([userId, opportunityId])
 }
 
 model Risk {
@@ -590,9 +613,19 @@ model FinancialTransaction {
   userId      String
   projectId   String?
   evidenceId  String?
+  // ── P1 wave 0.30.0 — revenue attribution (additive, all optional) ──
+  // The spec mandates attribution by idea / opportunity / project / customer
+  // / revenue model / acquisition channel / period. ideaId arrives via the
+  // opportunity (every attributed opportunity carries relatedIdeaId); period
+  // is occurredAt. revenueModel / acquisitionChannel are free-text snapshots
+  // the user records at attribution time — never AI-filled.
+  customerId      String?
+  opportunityId   String?
+  revenueModel    String   @default("")
+  acquisitionChannel String @default("")
   type        String // INCOME | EXPENSE
   status      String   @default("COMPLETED") // PENDING | COMPLETED
-  kind        String   @default("ACTUAL") // ACTUAL | ESTIMATED | POTENTIAL — strict six-way separation
+  kind        String   @default("ACTUAL") // ACTUAL(=received when COMPLETED INCOME) | ESTIMATED | POTENTIAL | COMMITTED | INVOICED — the five revenue states of the spec (0.30.0)
   amount      Int // minor currency units (integer) — TOMAN since the 2026-12-18 migration (legacy IRR rows converted ÷10)
   currency    String   @default("TOMAN")
   category    String   @default("")
@@ -602,10 +635,14 @@ model FinancialTransaction {
   createdAt   DateTime @default(now())
   updatedAt   DateTime @updatedAt
 
-  user    User     @relation(fields: [userId], references: [id], onDelete: Cascade)
-  project Project? @relation(fields: [projectId], references: [id], onDelete: SetNull)
+  user        User        @relation(fields: [userId], references: [id], onDelete: Cascade)
+  project     Project?    @relation(fields: [projectId], references: [id], onDelete: SetNull)
+  customer    Customer?   @relation(fields: [customerId], references: [id], onDelete: SetNull)
+  opportunity Opportunity? @relation(fields: [opportunityId], references: [id], onDelete: SetNull)
 
   @@index([userId, type, status])
+  @@index([userId, customerId])
+  @@index([userId, opportunityId])
 }
 
 model Decision {
@@ -724,7 +761,40 @@ model Opportunity {
   createdAt       DateTime @default(now())
   updatedAt       DateTime @updatedAt
 
-  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+  user        User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+  transactions FinancialTransaction[]
+  customers   Customer[]
+  experiments Experiment[]
+  evidences   Evidence[]
+
+  @@index([userId, status])
+}
+
+// ── P1 wave 0.30.0 — the first-customer ledger ──
+// Every field is optional and honest: an empty contact note stays empty;
+// conversion is NEVER stored — it is derived from attributed completed INCOME
+// transactions (same philosophy as the escalation state: a stored flag can
+// drift, the ledger cannot). status is the user's own lifecycle statement
+// (LEAD/ACTIVE/CHURNED), not a system verdict.
+model Customer {
+  id                 String    @id @default(cuid())
+  userId             String
+  displayName        String
+  contactNote        String    @default("") // user-entered optional free text — never scraped, never AI-filled
+  source             String    @default("MANUAL") // MANUAL | OPPORTUNITY | REFERRAL | MARKETPLACE | DIRECT
+  acquisitionChannel String    @default("") // how they were actually reached
+  status             String    @default("LEAD") // LEAD | ACTIVE | CHURNED
+  opportunityId      String?
+  projectId          String?
+  firstContactAt     DateTime?
+  notes              String    @default("")
+  createdAt          DateTime  @default(now())
+  updatedAt          DateTime  @updatedAt
+
+  user         User                  @relation(fields: [userId], references: [id], onDelete: Cascade)
+  opportunity  Opportunity?          @relation(fields: [opportunityId], references: [id], onDelete: SetNull)
+  project      Project?              @relation(fields: [projectId], references: [id], onDelete: SetNull)
+  transactions FinancialTransaction[]
 
   @@index([userId, status])
 }
