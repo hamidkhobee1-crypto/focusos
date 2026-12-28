@@ -1,0 +1,126 @@
+/**
+ * The upgrade log (P2 wave 0.35.0 — «دفترچهٔ ارتقا»).
+ *
+ * The single, checked-in source of truth for "what changed in FocusOS".
+ * It is rendered in the help section (راهنما → ارتقا) so the owner can
+ * always see the real, shipped history of the product inside the product
+ * itself — not in a chat, not in a repo.
+ *
+ * The standing contract that makes this honest (enforced by
+ * tests/unit/changelog-entries.test.ts):
+ *  - EVERY shipped wave MUST add its entry here before the tag is pushed.
+ *  - The newest entry MUST equal the package.json version (the running
+ *    version always has its own entry — a released build never renders a
+ *    log that does not describe it).
+ *  - Entries are hand-written from the real wave content (commit subjects,
+ *    added files, verified gates). No invented numbers, no marketing copy.
+ *  - Versions strictly descending, one entry per version.
+ */
+
+import pkg from "../../../package.json";
+
+export const CURRENT_APP_VERSION: string = pkg.version;
+
+export type UpgradeEntry = {
+  /** Semver version, equals the git tag `v<version>` for the wave. */
+  version: string;
+  /** Real merge date of the wave (UTC), formatted YYYY-MM-DD. */
+  releasedAt: string;
+  /** Short Persian title of the wave — the real merge subject distilled. */
+  title: string;
+  /** Which master-upgrade phase produced the wave. */
+  phase: string;
+  /** Real shipped highlights (2–4 items), verified against the wave diff. */
+  highlights: string[];
+};
+
+export const UPGRADE_ENTRIES: UpgradeEntry[] = [
+  {
+    version: "0.35.0",
+    releasedAt: "2026-12-28",
+    title: "دفترچهٔ ارتقا — تاریخچهٔ واقعی محصول، داخل خودِ محصول",
+    phase: "master-upgrade P2",
+    highlights: [
+      "بخش «ارتقا» در راهنما اضافه شد: فهرست نسخه‌ها با تغییرات واقعی هر موج.",
+      "قرارداد ماندگار: از این بعد هر انتشار باید ورودی خودش را همین‌جا ثبت کند — تست واحد، نسخهٔ فعال را به بالای این فهرست گره زده است.",
+      "ورودی‌ها از پیام‌های واقعی کامیت‌ها و فایل‌های واقعاً اضافه‌شده نوشته می‌شوند؛ بدون عدد و ادعای جعلی.",
+    ],
+  },
+  {
+    version: "0.34.0",
+    releasedAt: "2026-12-28",
+    title: "ثبتِ ناتمام‌ها — فهرست واقعیِ کارهای مانده",
+    phase: "master-upgrade P2",
+    highlights: [
+      "گاردین تکمیل: فهرستی فقط-خواندنی از کارهای نیمه‌کارهٔ واقعی، مشتق در لحظه از ردیف‌های واقعی.",
+      "هیچ مسیر نوشتنی و هیچ AI در مسیر نیست؛ ترتیب قطعی (شدت → عمر → شناسه).",
+      "کامل‌کردن واقعیِ همان کار، آیتم را از فهرست حذف می‌کند — نه ادعا، فقط مدرک.",
+    ],
+  },
+  {
+    version: "0.33.0",
+    releasedAt: "2026-12-27",
+    title: "حلقهٔ بازخورد در جلسهٔ دفاع پروژه",
+    phase: "master-upgrade P1",
+    highlights: [
+      "قالب مالی پایلوت (pilot-template): ساختار واقعی اجرای آزمایشی با هزینه و نتیجه.",
+      "حلقهٔ بازخورد اجرا (launch feedback loop): نتیجهٔ اجرا به صفحهٔ پروژه برمی‌گردد تا جلسهٔ دفاع روی داده بسته شود، نه روی حس.",
+    ],
+  },
+  {
+    version: "0.32.0",
+    releasedAt: "2026-12-27",
+    title: "میز مشتری‌ها — موتور جذب به میز کار می‌رسد",
+    phase: "master-upgrade P1",
+    highlights: [
+      "بخش «مشتری‌ها» در مالی: میز کار واقعی برای پیگیری مشتری‌های درگیر.",
+      "ثبت بازخورد هر مشتری با API اختصاصی (افزودن/ویرایش/حذف) و مهاجرت customer_feedback.",
+      "راهنمای صوتی بخش مشتری‌ها.",
+    ],
+  },
+  {
+    version: "0.31.0",
+    releasedAt: "2026-12-27",
+    title: "دست‌های موتور جذب — نقشهٔ راه مشتری اول",
+    phase: "master-upgrade P1",
+    highlights: [
+      "نقشهٔ راه جذب مشتری اول: پلکانی ۱۰ گامی از «مشتری هدف تعریف‌شده» تا «پیشنهاد اصلاح‌شده با مدرک».",
+      "هر گام فقط با مدرک واقعی DONE می‌شود: فیلد برنامهٔ نوشته‌شده، ردیف مشتری منتسب، مدرک یا تراکنش واقعی — پیش‌بینی‌ها (ESTIMATED/POTENTIAL) هرگز گام را کامل نمی‌کنند.",
+      "گام بعدیِ همیشه‌مشخص: فقط یک حرکت معنادار جلوتر، مشتق از اولین گام ناتمام.",
+    ],
+  },
+  {
+    version: "0.30.0",
+    releasedAt: "2026-12-27",
+    title: "ستون فقرات دفتر مالی",
+    phase: "master-upgrade P1",
+    highlights: [
+      "مدل مشتری + پنج وضعیت درآمد (ACTUAL/ESTIMATED/POTENTIAL/COMMITTED/INVOICED).",
+      "سود خالص فقط از پولِ واقعاً دریافتی؛ نرخ تبدیل همیشه مشتق، هرگز ذخیره‌شونده.",
+      "انتساب تراکنش به مشتری/فرصت/مدل درآمد/کانال؛ زنجیرهٔ قابل ردگیری ایده → فرصت → آزمایش → مدرک → تراکنش.",
+      "سطوح L1 تا L6 سمت سرور مشتق می‌شوند و هرگز AI-ساختنی نیستند.",
+    ],
+  },
+  {
+    version: "0.29.0",
+    releasedAt: "2026-12-26",
+    title: "موتور درآمد دیگر تظاهر نمی‌کند",
+    phase: "master-upgrade P0",
+    highlights: [
+      "حذف پیش‌فرض‌های جعلی: فالبک بازار عمومی، اجبارِ ۵ فرضیهٔ درآمدی، اجبارِ ترکیب ایران+جهان.",
+      "گارد Digikala/Torob و اجازهٔ صفر پیشنهاد با گیت قطعی (deterministic).",
+      "رادار غنی‌تر + تفکیک مدل/کانال/مارکت‌پلیس؛ مبنای مدرک سمت سرور محاسبه می‌شود.",
+    ],
+  },
+  {
+    version: "0.28.0",
+    releasedAt: "2026-12-25",
+    title: "بازگشت امن به حساب — دو مسیر صادقانه",
+    phase: "hardening",
+    highlights: [
+      "بازیابی گذرواژه با توکن یک‌بارمصرف ۲۵۶بیتی ایمیلی.",
+      "کدهای بازیابی داخل برنامه برای زمانی که به ایمیل دسترسی نیست.",
+      "+۴۸ تست؛ کل مجموعه به ۱۴۵۴ تست در ۱۴۵ فایل رسید.",
+    ],
+  },
+];
