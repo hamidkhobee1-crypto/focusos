@@ -37,6 +37,9 @@ import { EmptyState } from "@/components/shared/empty-state";
 import { api } from "@/components/shared/api-client";
 import { useSettings } from "@/components/shared/settings-context";
 import { formatDayStringFa } from "@/components/shared/format";
+import { CompletionDefenseAgendaCard } from "@/components/shared/completion-defense-agenda-card";
+import type { CompletionRegisterState } from "@/components/shared/completion-register-card";
+import type { CompletionRegister } from "@/modules/completion/guardian";
 import type { Report, WeeklyReview } from "@/components/shared/api-types";
 
 const EMPTY_WEEK_FORM = {
@@ -77,6 +80,23 @@ export default function WeeklyReviewPage() {
   // StrategyAttempt ledger for the SELECTED week. A failed read leaves the
   // section absent — never a fabricated week.
   const [learning, setLearning] = React.useState<WeeklyLearningReport | null>(null);
+  // P2 wave 0.36.0 — the defense agenda: the completion register (the SAME
+  // derived register the dashboard shows, fetched from the SAME endpoint)
+  // joins the weekly defense session. "NOW"-derived, not week-scoped.
+  const [registerData, setRegisterData] = React.useState<CompletionRegister | null>(null);
+  const [registerState, setRegisterState] = React.useState<CompletionRegisterState>("loading");
+
+  const loadRegister = React.useCallback(async () => {
+    setRegisterState("loading");
+    try {
+      setRegisterData(await api<CompletionRegister>("/api/completion/register"));
+      setRegisterState("ready");
+    } catch {
+      // honest absence — never a fabricated agenda
+      setRegisterData(null);
+      setRegisterState("error");
+    }
+  }, []);
 
   const loadLearning = React.useCallback(async (week: string) => {
     if (!week) {
@@ -116,7 +136,8 @@ export default function WeeklyReviewPage() {
 
   React.useEffect(() => {
     void load();
-  }, [load]);
+    void loadRegister();
+  }, [load, loadRegister]);
 
   const existingForWeek = React.useMemo(
     () => reviews.find((r) => r.weekStart === selectedWeek) ?? null,
@@ -255,6 +276,11 @@ export default function WeeklyReviewPage() {
               </CardContent>
             </Card>
           ) : null}
+          <CompletionDefenseAgendaCard
+            data={registerData}
+            state={registerState}
+            onRetry={() => void loadRegister()}
+          />
           <Card>
             <CardHeader className="pb-3">
               <CardTitle className="flex items-center gap-2 text-base">
