@@ -16,6 +16,18 @@
  *  - state="error" → an honest compact card with a retry Button — a
  *    transient failure is one click from recovery, not an invisible void;
  *  - state="ready" → the full report (or null data → nothing, safety only).
+ *
+ * Wave 0.39.0 — the silent CUT is pinned shut. The ready card USED to render
+ * patterns.slice(0, 4) with no disclosure: after §5.4 (wave 0.38.0) the
+ * engine carries 15 detectors + HEALTHY, and a struggling-but-active account
+ * can genuinely co-fire 6–9 patterns — the card dropped the rest WITHOUT A
+ * WORD, the same "lie by omission" class the engine itself just stopped
+ * rendering (silence instead of health). From now on the first 4 patterns
+ * (engine priority order) show by default and every remaining finding sits
+ * behind an explicit count disclosure — the count is real, the toggle is
+ * user-controlled, nothing is silently unreachable. The sibling
+ * completion-register card already followed exactly this disclosed-slice
+ * pattern («و N مورد دیگر …»); the honesty mirror does too now.
  */
 
 import * as React from "react";
@@ -25,6 +37,7 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
+import { formatFa } from "@/components/shared/format";
 import { cn } from "@/lib/utils";
 import type { FailureIntelligenceDto, FailureSeverity } from "@/modules/execution/failure-intelligence";
 
@@ -52,6 +65,13 @@ const pct = (r: number): string => `${Math.round(r * 100)}٪`;
 
 export type FailureIntelState = "loading" | "error" | "ready";
 
+/**
+ * Patterns shown while the disclosure is collapsed. The engine pushes in
+ * priority order, so the first 4 are the highest-priority findings — and
+ * the disclosure below the list names the real remaining count.
+ */
+const PATTERN_PREVIEW_COUNT = 4;
+
 const DEFINITION_LINE =
   "نرخ عدم انجام = آیتم‌های انجام‌نشدهٔ روزهای گذشته ÷ کل آیتم‌های برنامه‌ریزی‌شده — منبع داده: برنامهٔ روزانه، تسک‌ها، ثبت‌های زمان، دفتر تلاش‌ها و اکشن‌های ایجنت";
 
@@ -75,6 +95,10 @@ export function FailureIntelligenceCard({
   state: FailureIntelState;
   onRetry?: () => void;
 }) {
+  // Wave 0.39.0 — the disclosure state. Default collapsed: the 4 highest-
+  // priority patterns; everything else is one honest click away, never gone.
+  const [showAllPatterns, setShowAllPatterns] = React.useState(false);
+
   if (state === "loading") {
     return (
       <CardShell>
@@ -113,6 +137,10 @@ export function FailureIntelligenceCard({
   if (!data) return null;
   const trend = trendView[data.trend.direction];
   const TrendIcon = trend.icon;
+  const shownPatterns = showAllPatterns
+    ? data.patterns
+    : data.patterns.slice(0, PATTERN_PREVIEW_COUNT);
+  const remainingCount = data.patterns.length - PATTERN_PREVIEW_COUNT;
 
   return (
     <Card>
@@ -151,7 +179,7 @@ export function FailureIntelligenceCard({
         </div>
 
         <ul className="space-y-2" aria-label="الگوهای شکست">
-          {data.patterns.slice(0, 4).map((p) => (
+          {shownPatterns.map((p) => (
             <li key={p.id} className={cn("rounded-lg border p-3", severityClasses[p.severity])}>
               <div className="flex items-center justify-between gap-2">
                 <span className="text-sm font-semibold leading-5">{p.title}</span>
@@ -167,6 +195,20 @@ export function FailureIntelligenceCard({
             </li>
           ))}
         </ul>
+
+        {remainingCount > 0 ? (
+          <Button
+            variant="ghost"
+            size="sm"
+            className="h-8 w-full text-muted-foreground"
+            aria-expanded={showAllPatterns}
+            onClick={() => setShowAllPatterns((v) => !v)}
+          >
+            {showAllPatterns
+              ? "بستن — فقط الگوهای نخست نمایش داده شوند"
+              : `و ${formatFa(remainingCount)} الگوی دیگر در همین گزارش — نمایش همهٔ یافته‌ها`}
+          </Button>
+        ) : null}
 
         <Link
           href="/adaptive"
