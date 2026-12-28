@@ -265,10 +265,31 @@ describe("failureIntelligence — the module over real rows", () => {
     const huge = await failureIntelligence(owner.id, TZ, 500);
     expect(huge.windowDays).toBe(90);
   });
+
+  it("derives the §5.4 momentum ledger from the real rows (P2-W8)", async () => {
+    const r = await report();
+    // 9 done plan items, no time entries, no completed tasks → 9 real markers.
+    expect(r.momentum.donePlanItems).toBe(9);
+    expect(r.momentum.timeEntries).toBe(0);
+    expect(r.momentum.completedTasks).toBe(0);
+    expect(r.momentum.markers).toBe(9);
+    expect(r.momentum.accountAgeDays).toBeLessThanOrEqual(1);
+    expect(r.momentum.lastActivityAt).not.toBeNull();
+    // The MAIN+ACTIVE project's window ledger: 9 tasks created this window,
+    // 0 completed — the scope-expansion evidence is REAL, not assumed.
+    expect(r.momentum.scope).toEqual({ projectId, created: 9, completed: 0 });
+    expect(r.momentum.smallestOpenTask?.estimatedMinutes).toBe(30);
+    // An active account must never carry a silence verdict.
+    const ids = r.patterns.map((p) => p.id);
+    expect(ids).not.toContain("INACTIVITY_SILENCE");
+    expect(ids).not.toContain("SILENT_START");
+    expect(ids).not.toContain("EMPTY_LEDGER");
+    expect(ids).toContain("SCOPE_EXPANSION");
+  });
 });
 
 describe("failureIntelligence — one-user scope", () => {
-  it("a stranger sees all honest zeros and the HEALTHY pattern, never the owner's failures", async () => {
+  it("a stranger sees all honest zeros and the honest empty-ledger verdict, never the owner's failures", async () => {
     const r = await failureIntelligence(stranger.id, TZ, 30);
     expect(r.plans.planned).toBe(0);
     expect(r.plans.missed).toBe(0);
@@ -277,8 +298,16 @@ describe("failureIntelligence — one-user scope", () => {
     expect(r.agent.rejected).toBe(0);
     expect(r.attempts.failed).toBe(0);
     expect(r.chronicMissedTasks).toHaveLength(0);
+    // P2-W8: zero real markers is NOT health anymore — a brand-new quiet
+    // account gets the honest EMPTY_LEDGER verdict, exactly one pattern.
+    expect(r.momentum.markers).toBe(0);
     expect(r.patterns).toHaveLength(1);
-    expect(r.patterns[0].id).toBe("HEALTHY");
+    expect(r.patterns[0].id).toBe("EMPTY_LEDGER");
+    // And none of the owner's data-backed patterns may leak into it.
+    const ownerReport = await failureIntelligence(owner.id, TZ, 30);
+    for (const p of ownerReport.patterns) {
+      expect(r.patterns.map((x) => x.id)).not.toContain(p.id);
+    }
   });
 });
 
