@@ -1,7 +1,9 @@
 import Link from "next/link";
+import type { LucideIcon } from "lucide-react";
 import {
   BarChart3,
   Bot,
+  Calculator,
   CalendarCheck2,
   CalendarDays,
   CircleHelp,
@@ -12,7 +14,9 @@ import {
   LayoutDashboard,
   Lightbulb,
   ListChecks,
+  Map,
   RefreshCcw,
+  Rocket,
   RotateCcw,
   Settings,
   ShieldCheck,
@@ -29,14 +33,9 @@ import {
   AccordionItem,
   AccordionTrigger,
 } from "@/components/ui/accordion";
-import {
-  Card,
-  CardContent,
-  CardDescription,
-  CardHeader,
-  CardTitle,
-} from "@/components/ui/card";
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { PageHeader } from "@/components/shared/page-header";
+import { HelpSections } from "@/components/shared/help-sections";
 import { UpgradeLogCard } from "@/components/shared/upgrade-log-card";
 import { VoiceGuide, type VoiceGuideClip } from "@/components/shared/voice-guide";
 import { CRITERIA, scoreTier } from "@/modules/scoring/engine";
@@ -576,6 +575,47 @@ const FAQ = [
   },
 ] as const;
 
+/**
+ * Wave 0.37.0 — «راهنمای خلوت»: the page used to be a wall of 13 stacked
+ * cards. It is now a compact directory: the philosophy card stays visible
+ * as the intro, and the twelve content sections live in ONE multiple-open
+ * accordion — only «شروع سریع» is expanded on first paint — with
+ * باز کردن همه / بستن همه controls. Every text, table and voice clip is
+ * preserved verbatim; nothing was removed, only collapsed. The
+ * VOICE_GUIDE_SECTIONS literal stays in THIS file (pinned by
+ * tests/unit/voice-guides.test.ts) and the section values are pinned by
+ * tests/unit/help-sections-structure.test.ts.
+ */
+const HELP_SECTION_VALUES = [
+  "journey",
+  "quick-start",
+  "assistant",
+  "ai-steps",
+  "voice",
+  "personas",
+  "modules",
+  "scoring",
+  "example",
+  "faq",
+  "security",
+  "upgrades",
+] as const;
+
+function SectionTrigger({
+  icon: Icon,
+  title,
+}: {
+  icon: LucideIcon;
+  title: string;
+}) {
+  return (
+    <span className="flex items-center gap-2">
+      <Icon className="size-4 shrink-0 text-primary" aria-hidden="true" />
+      <span>{title}</span>
+    </span>
+  );
+}
+
 export default function HelpPage() {
   const exampleRows = CRITERIA.map((c) => {
     const score = EXAMPLE_SCORES[c.key] ?? 0;
@@ -589,12 +629,12 @@ export default function HelpPage() {
     <div className="mx-auto flex max-w-4xl flex-col gap-6">
       <PageHeader
         title="راهنمای FocusOS"
-        description="هر آنچه برای رفتن از ایده تا نتیجه‌ی واقعی لازم است — کوتاه، شفاف، با مثال‌های واقعی. هر جا گیر کردید، دستیار هوشمند گوشه‌ی صفحه پاسخ‌گوست."
+        description="هر آنچه برای رفتن از ایده تا نتیجه‌ی واقعی لازم است — کوتاه، شفاف، با مثال‌های واقعی. بخش‌ها کشویی‌اند: فقط بخشی که می‌خواهید را باز کنید. هر جا گیر کردید، دستیار هوشمند گوشه‌ی صفحه پاسخ‌گوست."
         voiceClip="help"
         actions={
           <Badge variant="secondary" className="gap-1">
             <CircleHelp className="size-3.5" aria-hidden="true" />
-            نسخه ۱.۲
+            نسخه ۱.۳
           </Badge>
         }
       />
@@ -622,20 +662,24 @@ export default function HelpPage() {
         </CardContent>
       </Card>
 
-      {/* Wave #84 — the full 0-to-100 journey map. The spine + numbered
-          gradient nodes are pure markup: RTL-native, responsive, semantic
-          <ol>, every stage a real route. */}
-      <Card>
-        <CardHeader className="pb-3">
-          <CardTitle className="flex items-center gap-2 text-base">
-            <Sparkles className="size-4 text-primary" aria-hidden="true" />
-            نقشهٔ کل مسیر — از صفر تا صد
-          </CardTitle>
-          <CardDescription>
+      {/* Wave 0.37.0 — «راهنمای خلوت»: the twelve content sections live in
+          ONE multiple-open accordion (wave #84's journey map is its first
+          item, not a standalone hero card). Server-rendered bodies are
+          passed as children; only the open/closed state is client-side. */}
+      <HelpSections
+        values={HELP_SECTION_VALUES}
+        defaultOpen={["quick-start"]}
+        label={`${HELP_SECTION_VALUES.length.toLocaleString("fa-IR")} بخش کشویی — روی عنوان هر بخش بزنید تا باز شود`}
+      >
+      <AccordionItem value="journey">
+        <AccordionTrigger className="text-right text-sm font-medium">
+          <SectionTrigger icon={Map} title="نقشهٔ کل مسیر — از صفر تا صد" />
+        </AccordionTrigger>
+        <AccordionContent>
+          <div className="space-y-3">
+          <p className="text-sm leading-7 text-muted-foreground">
             کل مسیر FocusOS در یک نگاه: از ثبت ایده تا نتیجهٔ واقعی و چرخهٔ یادگیری. هر گام روی نقشه به همان بخشِ واقعی محصول وصل است — کلیک کنید و مستقیم واردش شوید.
-          </CardDescription>
-        </CardHeader>
-        <CardContent>
+          </p>
           <ol className="relative" aria-label="نقشهٔ مسیر از ثبت ایده تا نتیجهٔ واقعی">
             {JOURNEY.map((step, index) => {
               const Icon = step.icon;
@@ -686,19 +730,20 @@ export default function HelpPage() {
               </p>
             </li>
           </ol>
-        </CardContent>
-      </Card>
+          </div>
+        </AccordionContent>
+      </AccordionItem>
 
-      {/* Quick start — with worked examples */}
-      <Card>
-        <CardHeader className="pb-3">
-          <CardTitle className="text-base">شروع سریع — مسیر ۶ مرحله‌ای با مثال واقعی</CardTitle>
-          <CardDescription>
+      <AccordionItem value="quick-start">
+        <AccordionTrigger className="text-right text-sm font-medium">
+          <SectionTrigger icon={ListChecks} title="شروع سریع — مسیر ۶ مرحله‌ای با مثال واقعی" />
+        </AccordionTrigger>
+        <AccordionContent>
+          <div className="space-y-3">
+          <p className="text-sm leading-7 text-muted-foreground">
             اولین بار است؟ همین ترتیب را طی کنید؛ کل مسیر کمتر از ۱۵ دقیقه است. هر گام یک نمونه‌ی
             واقعی دارد تا دقیقاً بدانید چه بنویسید.
-          </CardDescription>
-        </CardHeader>
-        <CardContent className="space-y-3">
+          </p>
           {QUICK_START.map((step) => (
             <div
               key={step.title}
@@ -714,22 +759,20 @@ export default function HelpPage() {
               </Button>
             </div>
           ))}
-        </CardContent>
-      </Card>
+          </div>
+        </AccordionContent>
+      </AccordionItem>
 
-      {/* Assistant */}
-      <Card>
-        <CardHeader className="pb-3">
-          <CardTitle className="flex items-center gap-2 text-base">
-            <Bot className="size-4 text-primary" aria-hidden="true" />
-            دستیار هوشمند — همیشه یک سؤال فاصله دارید
-          </CardTitle>
-          <CardDescription>
+      <AccordionItem value="assistant">
+        <AccordionTrigger className="text-right text-sm font-medium">
+          <SectionTrigger icon={Bot} title="دستیار هوشمند — همیشه یک سؤال فاصله دارید" />
+        </AccordionTrigger>
+        <AccordionContent>
+          <div className="space-y-3 text-sm leading-7 text-muted-foreground">
+          <p>
             بعد از ورود، دکمه‌ی «دستیار هوشمند» گوشه‌ی صفحه روی همه‌ی بخش‌ها همراه شماست. به فارسی
             ساده بپرسید؛ لازم نیست سؤال را «رسمی» بنویسید.
-          </CardDescription>
-        </CardHeader>
-        <CardContent className="space-y-3 text-sm leading-7 text-muted-foreground">
+          </p>
           <div className="flex flex-wrap gap-2">
             {ASSISTANT_EXAMPLES.map((q) => (
               <span
@@ -747,21 +790,19 @@ export default function HelpPage() {
             چه صحبت می‌کنید. حریم خصوصی: فقط متن همین گفتگو برای ساخت پاسخ استفاده می‌شود؛
             ایده‌ها، پروژه‌ها و وظایف شما هرگز ارسال نمی‌شوند.
           </p>
-        </CardContent>
-      </Card>
+          </div>
+        </AccordionContent>
+      </AccordionItem>
 
-      {/* AI in every step */}
-      <Card>
-        <CardHeader className="pb-3">
-          <CardTitle className="flex items-center gap-2 text-base">
-            <Sparkles className="size-4 text-primary" aria-hidden="true" />
-            هوش مصنوعی در همه‌ی مراحل — و همه‌چیز قابل ویرایش
-          </CardTitle>
-          <CardDescription>
+      <AccordionItem value="ai-steps">
+        <AccordionTrigger className="text-right text-sm font-medium">
+          <SectionTrigger icon={Sparkles} title="هوش مصنوعی در همه‌ی مراحل — و همه‌چیز قابل ویرایش" />
+        </AccordionTrigger>
+        <AccordionContent>
+          <div className="space-y-3 text-sm leading-7 text-muted-foreground">
+          <p>
             سه دکمه‌ی هوشمند، خالی‌بودن فرم‌ها را تمام می‌کنند؛ خروجی همیشه پیشنهاد است و شما تصمیم نهایی را می‌گیرید.
-          </CardDescription>
-        </CardHeader>
-        <CardContent className="space-y-3 text-sm leading-7 text-muted-foreground">
+          </p>
           <div className="grid gap-3 lg:grid-cols-3">
             <div className="rounded-xl border bg-card p-4">
               <p className="font-medium text-foreground">۱ — تکمیل خودکار فرم ایده</p>
@@ -790,22 +831,20 @@ export default function HelpPage() {
             نکته‌ی مهم: خروجی هوش مصنوعی فقط <strong className="text-foreground">پیشنهاد شروع</strong> است —
             هیچ‌چیز خودکار ذخیره نمی‌شود؛ تا خودتان تأیید نکنید چیزی ثبت نمی‌شود و همه‌ی فیلدها پس از تکمیل هم قابل ویرایش‌اند.
           </p>
-        </CardContent>
-      </Card>
+          </div>
+        </AccordionContent>
+      </AccordionItem>
 
-      {/* Persian voice guide — full section */}
-      <Card>
-        <CardHeader className="pb-3">
-          <CardTitle className="flex items-center gap-2 text-base">
-            <Volume2 className="size-4 text-primary" aria-hidden="true" />
-            راهنمای صوتی فارسی — بشنوید، آسان انجام دهید
-          </CardTitle>
-          <CardDescription>
+      <AccordionItem value="voice">
+        <AccordionTrigger className="text-right text-sm font-medium">
+          <SectionTrigger icon={Volume2} title="راهنمای صوتی فارسی — بشنوید، آسان انجام دهید" />
+        </AccordionTrigger>
+        <AccordionContent>
+          <div className="space-y-4 text-sm leading-7 text-muted-foreground">
+          <p>
             توضیح کامل هر بخش با صدای فارسی حرفه‌ای — برای کسانی که دوست دارند بشنوند، چشمشان کمتر
             خسته شود یا صفحه را برایشان «تا بزنند».
-          </CardDescription>
-        </CardHeader>
-        <CardContent className="space-y-4 text-sm leading-7 text-muted-foreground">
+          </p>
           <p>
             بالای هر صفحه دکمه‌ی «راهنمای صوتی» هست؛ بزنید تا توضیح کامل همان بخش را با صدای فارسی
             حرفه‌ای بشنوید — کلیک اول پخش، کلیک دوباره توقف. در همه‌ی فرم‌ها و پنجره‌های ثبت و
@@ -872,18 +911,20 @@ export default function HelpPage() {
               </li>
             </ul>
           </div>
-        </CardContent>
-      </Card>
+          </div>
+        </AccordionContent>
+      </AccordionItem>
 
-      {/* For every age */}
-      <Card>
-        <CardHeader className="pb-3">
-          <CardTitle className="text-base">FocusOS برای هر سن — از ۱۷ تا ۷۰ سال</CardTitle>
-          <CardDescription>
+      <AccordionItem value="personas">
+        <AccordionTrigger className="text-right text-sm font-medium">
+          <SectionTrigger icon={GraduationCap} title="FocusOS برای هر سن — از ۱۷ تا ۷۰ سال" />
+        </AccordionTrigger>
+        <AccordionContent>
+          <div className="space-y-3">
+          <p className="text-sm leading-7 text-muted-foreground">
             سه کاربر واقعی با سه هدف متفاوت؛ ببینید کدام به زندگی شما نزدیک‌تر است.
-          </CardDescription>
-        </CardHeader>
-        <CardContent className="grid gap-3 lg:grid-cols-3">
+          </p>
+          <div className="grid gap-3 lg:grid-cols-3">
           {PERSONAS.map((p) => {
             const Icon = p.icon;
             return (
@@ -895,18 +936,21 @@ export default function HelpPage() {
               </div>
             );
           })}
-        </CardContent>
-      </Card>
+          </div>
+          </div>
+        </AccordionContent>
+      </AccordionItem>
 
-      {/* Modules */}
-      <Card>
-        <CardHeader className="pb-3">
-          <CardTitle className="text-base">بخش‌های برنامه</CardTitle>
-          <CardDescription>
+      <AccordionItem value="modules">
+        <AccordionTrigger className="text-right text-sm font-medium">
+          <SectionTrigger icon={LayoutDashboard} title="بخش‌های برنامه" />
+        </AccordionTrigger>
+        <AccordionContent>
+          <div className="space-y-3">
+          <p className="text-sm leading-7 text-muted-foreground">
             توضیح کوتاه هر بخش؛ برای باز کردن، از نوار کناری یا لینک هر کارت استفاده کنید.
-          </CardDescription>
-        </CardHeader>
-        <CardContent className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+          </p>
+          <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
           {MODULES.map((m) => {
             const Icon = m.icon;
             return (
@@ -921,21 +965,20 @@ export default function HelpPage() {
               </Link>
             );
           })}
-        </CardContent>
-      </Card>
+          </div>
+          </div>
+        </AccordionContent>
+      </AccordionItem>
 
-      {/* Scoring transparency */}
-      <Card>
-        <CardHeader className="pb-3">
-          <CardTitle className="flex items-center gap-2 text-base">
-            <Gauge className="size-4 text-primary" aria-hidden="true" />
-            فرمول امتیازدهی — کاملاً شفاف
-          </CardTitle>
-          <CardDescription>
+      <AccordionItem value="scoring">
+        <AccordionTrigger className="text-right text-sm font-medium">
+          <SectionTrigger icon={Gauge} title="فرمول امتیازدهی — کاملاً شفاف" />
+        </AccordionTrigger>
+        <AccordionContent>
+          <div className="space-y-3">
+          <p className="text-sm leading-7 text-muted-foreground">
             امتیاز نهایی = مجموع (امتیاز هر معیار × وزن آن) — وزن‌ها همیشه ثابت و قابل مشاهده‌اند.
-          </CardDescription>
-        </CardHeader>
-        <CardContent>
+          </p>
           <div className="overflow-hidden rounded-xl border">
             <table className="w-full text-sm">
               <thead className="bg-muted/50 text-muted-foreground">
@@ -959,19 +1002,20 @@ export default function HelpPage() {
           <p className="mt-3 text-xs text-muted-foreground">
             در همه‌ی معیارها «عدد بالاتر = شرایط بهتر» است؛ مثلاً سرمایه‌ی کمتر امتیاز بالاتر می‌گیرد.
           </p>
-        </CardContent>
-      </Card>
+          </div>
+        </AccordionContent>
+      </AccordionItem>
 
-      {/* Worked scoring example */}
-      <Card>
-        <CardHeader className="pb-3">
-          <CardTitle className="text-base">مثال واقعی — محاسبه‌ی کامل یک ایده</CardTitle>
-          <CardDescription>
+      <AccordionItem value="example">
+        <AccordionTrigger className="text-right text-sm font-medium">
+          <SectionTrigger icon={Calculator} title="مثال واقعی — محاسبه‌ی کامل یک ایده" />
+        </AccordionTrigger>
+        <AccordionContent>
+          <div className="space-y-3">
+          <p className="text-sm leading-7 text-muted-foreground">
             ایده‌ی «فروشگاه آنلاین کیف دست‌دوز» را با همین اعداد در صفحه‌ی هوشمندی ایده‌ها امتیاز دادیم؛ نتیجه
             دقیقاً همین است. ستون «سهم» نشان می‌دهد هر معیار چند واحد به امتیاز نهایی اضافه کرده.
-          </CardDescription>
-        </CardHeader>
-        <CardContent>
+          </p>
           <div className="overflow-hidden rounded-xl border">
             <table className="w-full text-sm">
               <thead className="bg-muted/50 text-muted-foreground">
@@ -1009,15 +1053,15 @@ export default function HelpPage() {
             {EXAMPLE_WEAK_IDEA.scores.competitiveEdge} → امتیاز {EXAMPLE_WEAK_IDEA.total} → «در صف انتظار
             بماند». همین شفافیت است که تصمیم را از «حس» به «داده» منتقل می‌کند.
           </p>
-        </CardContent>
-      </Card>
+          </div>
+        </AccordionContent>
+      </AccordionItem>
 
-      {/* FAQ */}
-      <Card>
-        <CardHeader className="pb-3">
-          <CardTitle className="text-base">پرسش‌های پرتکرار</CardTitle>
-        </CardHeader>
-        <CardContent>
+      <AccordionItem value="faq">
+        <AccordionTrigger className="text-right text-sm font-medium">
+          <SectionTrigger icon={CircleHelp} title="پرسش‌های پرتکرار" />
+        </AccordionTrigger>
+        <AccordionContent>
           <Accordion type="single" collapsible className="w-full">
             {FAQ.map((item, i) => (
               <AccordionItem key={item.q} value={`faq-${i}`}>
@@ -1030,18 +1074,15 @@ export default function HelpPage() {
               </AccordionItem>
             ))}
           </Accordion>
-        </CardContent>
-      </Card>
+        </AccordionContent>
+      </AccordionItem>
 
-      {/* Data & security */}
-      <Card>
-        <CardHeader className="pb-3">
-          <CardTitle className="flex items-center gap-2 text-base">
-            <ShieldCheck className="size-4 text-primary" aria-hidden="true" />
-            امنیت و مالکیت داده
-          </CardTitle>
-        </CardHeader>
-        <CardContent className="space-y-2 text-sm leading-7 text-muted-foreground">
+      <AccordionItem value="security">
+        <AccordionTrigger className="text-right text-sm font-medium">
+          <SectionTrigger icon={ShieldCheck} title="امنیت و مالکیت داده" />
+        </AccordionTrigger>
+        <AccordionContent>
+          <div className="space-y-2 text-sm leading-7 text-muted-foreground">
           <p>
             گذرواژه‌ی شما به‌صورت هش PBKDF2 با نمک ذخیره می‌شود و هرگز خام جایی ثبت نمی‌شود. نشست‌ها با
             کوکی HttpOnly امضاشده محافظت می‌شوند و هر تغییر حساس در گزارش حسابرسی ثبت می‌گردد.
@@ -1051,13 +1092,23 @@ export default function HelpPage() {
             همه‌چیز را به مقصد دیگری منتقل کنید. گفتگو با دستیار هم فقط برای ساخت پاسخ پردازش می‌شود و
             محتوای حساب شما به آن ارسال نمی‌گردد.
           </p>
-        </CardContent>
-      </Card>
+          </div>
+        </AccordionContent>
+      </AccordionItem>
 
       {/* Upgrade log (P2 wave 0.35.0) — the standing contract: every shipped
           wave adds its real entry here; the unit test pins the newest entry
-          to the running package.json version. */}
-      <UpgradeLogCard />
+          to the running package.json version. Since 0.37.0 it is the last
+          collapsible section of the help accordion. */}
+      <AccordionItem value="upgrades">
+        <AccordionTrigger className="text-right text-sm font-medium">
+          <SectionTrigger icon={Rocket} title="ارتقاها — چه چیزی واقعاً تغییر کرده" />
+        </AccordionTrigger>
+        <AccordionContent>
+          <UpgradeLogCard />
+        </AccordionContent>
+      </AccordionItem>
+      </HelpSections>
     </div>
   );
 }
