@@ -43,6 +43,11 @@ import { api } from "@/components/shared/api-client";
 import { FocusTrendChart, type TrendsDto } from "@/components/shared/trend-charts";
 import { FailureIntelligenceCard, type FailureIntelState } from "@/components/shared/failure-intelligence-card";
 import type { FailureIntelligenceDto } from "@/modules/execution/failure-intelligence";
+import {
+  CompletionRegisterCard,
+  type CompletionRegisterState,
+} from "@/components/shared/completion-register-card";
+import type { CompletionRegister } from "@/modules/completion/guardian";
 import { extractPlan } from "@/components/shared/plan-utils";
 import { useSettings } from "@/components/shared/settings-context";
 import { formatFa, formatMinutes } from "@/components/shared/format";
@@ -169,6 +174,23 @@ export default function DashboardPage() {
       setFailureIntelState("error");
     }
   }, []);
+  // Completion Register — the Completion Guardian's derived register (P2
+  // wave 0.34.0). Its own stateful load, same contract as failure intel:
+  // skeleton → ready/error, a failure never blocks the dashboard.
+  const [completionRegister, setCompletionRegister] = React.useState<CompletionRegister | null>(null);
+  const [completionState, setCompletionState] = React.useState<CompletionRegisterState>("loading");
+
+  const loadCompletionRegister = React.useCallback(async () => {
+    setCompletionState("loading");
+    try {
+      const r = await api<CompletionRegister>("/api/completion/register");
+      setCompletionRegister(r);
+      setCompletionState("ready");
+    } catch {
+      setCompletionRegister(null);
+      setCompletionState("error");
+    }
+  }, []);
   const [intakeProposal, setIntakeProposal] = React.useState<IntakeProposalPreview | null>(null);
 
   const load = React.useCallback(async () => {
@@ -199,7 +221,9 @@ export default function DashboardPage() {
       .catch(() => setProjects(null));
     // Failure Intelligence — its own stateful load (skeleton → ready/error).
     void loadFailureIntel();
-  }, [load, loadFailureIntel]);
+    // Completion Register — its own stateful load (skeleton → ready/error).
+    void loadCompletionRegister();
+  }, [load, loadFailureIntel, loadCompletionRegister]);
 
   const togglePlanItem = async (itemId: string, done: boolean) => {
     try {
@@ -619,6 +643,12 @@ export default function DashboardPage() {
           page (right after the quick actions): the audit finding was that a
           bottom-of-page card is an invisible card. */}
       <FailureIntelligenceCard data={failureIntel} state={failureIntelState} onRetry={loadFailureIntel} />
+
+      {/* Completion Register — the Completion Guardian (P2 wave 0.34.0):
+          what is genuinely unfinished across money / execution / market,
+          derived at request time from real rows — deliberately beside the
+          failure mirror, the two honest mirrors of the dashboard. */}
+      <CompletionRegisterCard data={completionRegister} state={completionState} onRetry={loadCompletionRegister} />
 
       {/* ── Wave #60 §4 — recent projects (real rows, honest emptiness) ── */}
       <section className="rounded-2xl border bg-card p-4 shadow-sm sm:p-6">
