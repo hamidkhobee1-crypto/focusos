@@ -53,7 +53,7 @@ const pct = (r: number): string => `${Math.round(r * 100)}٪`;
 export type FailureIntelState = "loading" | "error" | "ready";
 
 const DEFINITION_LINE =
-  "نرخ عدم انجام = آیتم‌های انجام‌نشدهٔ روزهای گذشته ÷ کل آیتم‌های برنامه‌ریزی‌شده — منبع داده: برنامهٔ روزانه، تسک‌ها، دفتر تلاش‌ها و اکشن‌های ایجنت";
+  "نرخ عدم انجام = آیتم‌های انجام‌نشدهٔ روزهای گذشته ÷ کل آیتم‌های برنامه‌ریزی‌شده — منبع داده: برنامهٔ روزانه، تسک‌ها، ثبت‌های زمان، دفتر تلاش‌ها و اکشن‌های ایجنت";
 
 function CardShell({ children }: { children: React.ReactNode }) {
   return (

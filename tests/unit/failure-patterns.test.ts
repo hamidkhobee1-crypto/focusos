@@ -17,6 +17,22 @@ function base(overrides: Partial<FailureAggregates> = {}): FailureAggregates {
     windowDays: 30,
     from: "2026-11-24",
     today: "2026-12-23",
+    // P2-W8: the default synthetic account is ALIVE (real markers inside the
+    // window) — the legacy rules' tests must keep their meaning. The silence
+    // ledger has its own dedicated contract tests (momentum-patterns.test.ts).
+    momentum: {
+      donePlanItems: 30,
+      timeEntries: 12,
+      completedTasks: 8,
+      markers: 50,
+      lastActivityAt: "2026-12-23T08:00:00.000Z",
+      silenceDays: 0,
+      accountAgeDays: 120,
+      switchingDays: 0,
+      touchDays: 10,
+      scope: null,
+      smallestOpenTask: null,
+    },
     plans: { daysWithPlan: 12, restDays: 1, planned: 40, done: 30, missed: 10, missRate: 0.25 },
     bySource: {
       SYSTEM: { planned: 30, done: 25, missed: 5 },
