@@ -37,6 +37,7 @@ import {
   CardTitle,
 } from "@/components/ui/card";
 import { PageHeader } from "@/components/shared/page-header";
+import { UpgradeLogCard } from "@/components/shared/upgrade-log-card";
 import { VoiceGuide, type VoiceGuideClip } from "@/components/shared/voice-guide";
 import { CRITERIA, scoreTier } from "@/modules/scoring/engine";
 
@@ -1052,6 +1053,11 @@ export default function HelpPage() {
           </p>
         </CardContent>
       </Card>
+
+      {/* Upgrade log (P2 wave 0.35.0) — the standing contract: every shipped
+          wave adds its real entry here; the unit test pins the newest entry
+          to the running package.json version. */}
+      <UpgradeLogCard />
     </div>
   );
 }
