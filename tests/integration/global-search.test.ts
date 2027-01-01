@@ -266,6 +266,11 @@ describe("wave #87 — global search (real data, real deep links)", () => {
     expect(palette).toContain("shouldFilter={false}");
     // The project deep-link FIX: the palette never sends every project to the bare list anymore.
     expect(palette).toContain("go(`/projects/${p.id}`)");
-    expect(palette).not.toContain('onSelect={() => go("/projects")}');
+    // Wave 0.41.0 refines this pin (not silently): the ONLY go("/projects")
+    // left in the file is the count-disclosure item (project-full-list-
+    // disclosure), rendered only when the seed list actually cuts.
+    expect(palette.split('onSelect={() => go("/projects")}').length - 1).toBe(1);
+    const bareIdx = palette.indexOf('onSelect={() => go("/projects")}');
+    expect(palette.slice(Math.max(0, bareIdx - 600), bareIdx)).toContain("project-full-list-disclosure");
   });
 });

@@ -85,7 +85,15 @@ describe("wave #87 — search contract", () => {
     expect(palette).toContain("go(hit.href)");
     expect(palette).toContain("shouldFilter={false}");
     expect(palette).toContain("go(`/projects/${p.id}`)");
-    expect(palette).not.toContain('onSelect={() => go("/projects")}');
+    // Wave 0.41.0 refines this pin (not silently): project ITEMS still
+    // deep-link to /projects/{id} — the lazy bare-list shortcut stays banned
+    // for them — and the ONLY go("/projects") in the file belongs to the
+    // 0.41.0 count-disclosure item, which renders only when the seed list
+    // actually cuts something.
+    expect(palette.split('onSelect={() => go("/projects")}').length - 1).toBe(1);
+    const bareIdx = palette.indexOf('onSelect={() => go("/projects")}');
+    expect(palette.slice(Math.max(0, bareIdx - 600), bareIdx)).toContain("project-full-list-disclosure");
+    expect(palette).toContain("projects.length > PROJECT_SEED_COUNT");
     expect(palette).toContain("SEARCH_MIN_QUERY");
 
     // The primitive really forwards shouldFilter to cmdk's Command.

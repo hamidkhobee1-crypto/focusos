@@ -17,6 +17,7 @@ import { useTheme } from "@/components/shared/theme-provider";
 import { useDebouncedValue } from "@/hooks/use-debounced-value";
 import { api } from "@/components/shared/api-client";
 import type { Idea, Project, ProjectsListResponse } from "@/components/shared/api-types";
+import { formatFa } from "@/components/shared/format";
 import { Highlighted } from "@/components/shared/search-highlight";
 import { FilterChip } from "@/components/shared/search-chips";
 import { SEARCH_TYPE_ICONS } from "@/components/shared/search-type-icons";
@@ -33,6 +34,18 @@ import {
   COMMAND_PALETTE_EVENT,
   NAV_GROUPS,
 } from "@/components/shared/nav-groups";
+
+/**
+ * Wave 0.41.0 — the «پروژه‌های من» seed list shows at most PROJECT_SEED_COUNT
+ * projects. The FULL /api/projects list stays in state and the slice happens
+ * only at render time, so a cut is never silent: when more projects exist, an
+ * explicit disclosure item names the real remaining count and jumps to
+ * /projects (the disclosed-slice contract: failure card 0.39.0, assistant
+ * chips 0.40.0, command palette 0.41.0). With ≤ seed count no disclosure
+ * renders — no empty promises; the count is derived from the same state the
+ * fetch fills, so a failed fetch can never fake one.
+ */
+const PROJECT_SEED_COUNT = 6;
 
 /** Header trigger — dispatches the global open event (kept decoupled on purpose). */
 export function CommandPaletteTrigger() {
@@ -344,7 +357,7 @@ export function CommandPalette() {
 
         {!searching && projects.length > 0 ? (
           <CommandGroup heading="پروژه‌های من">
-            {projects.slice(0, 6).map((p) => (
+            {projects.slice(0, PROJECT_SEED_COUNT).map((p) => (
               <CommandItem
                 key={p.id}
                 value={`project-${p.title}`}
@@ -354,6 +367,18 @@ export function CommandPalette() {
                 <span className="min-w-0 flex-1 truncate">{p.title}</span>
               </CommandItem>
             ))}
+            {projects.length > PROJECT_SEED_COUNT ? (
+              <CommandItem
+                value="project-full-list-disclosure"
+                onSelect={() => go("/projects")}
+                className="text-muted-foreground"
+              >
+                <FolderKanban className="size-4 shrink-0 text-muted-foreground/70" aria-hidden="true" />
+                <span className="min-w-0 flex-1 truncate">
+                  و {formatFa(projects.length - PROJECT_SEED_COUNT)} پروژهٔ دیگر — این‌جا فقط {formatFa(PROJECT_SEED_COUNT)} پروژهٔ اخیر است؛ فهرست کامل در «پروژه‌ها»
+                </span>
+              </CommandItem>
+            ) : null}
           </CommandGroup>
         ) : null}
 
