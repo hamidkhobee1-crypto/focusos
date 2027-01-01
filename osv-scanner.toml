@@ -1,0 +1,27 @@
+# OSV scanner gate exceptions — documented, reviewed, minimal.
+#
+# The CI supply-chain job runs osv-scanner v2 with a STRICT gate (any finding
+# fails CI). Every exception here must carry a written reason and a removal
+# condition — the same contract as the single allowlisted gitleaks pattern
+# (audit-reviewed false positive). Nothing else is ignored.
+#
+# v2 config schema: [[PackageOverrides]] with Ignore = true (v1's
+# [[IgnoreVulns]] is rejected as unknown keys by the v2 parser).
+#
+# Removal condition: when @opennextjs/cloudflare moves its `glob` dependency
+# range to ^15 (check `bun.lock`), both entries below MUST be deleted and
+# this file collapses to empty (or is removed entirely).
+
+[[PackageOverrides]]
+Version = "14.0.9"
+Ecosystem = "npm"
+Name = "glob"
+Ignore = true
+Reason = "glob 14.0.9 (only fix line is 15.x; the sole dependent in the lock, @opennextjs/cloudflare 1.20.19, declares glob ^14.0.6 — jumping the major on a deploy-critical build tool outweighs a CVSS 6.3 build-time-only transitive finding; every in-range fix IS applied)"
+
+[[PackageOverrides]]
+Version = "14.0.9"
+Ecosystem = "npm"
+Name = "glob"
+Ignore = true
+Reason = "glob 14.0.9 (same situation as GHSA-ph72-6qx5-m2gq / the fix only exists in glob 15.x, dependent pins ^14; CVSS 3.7, build-time-only transitive dependency, no runtime exposure in the shipped worker bundle)"

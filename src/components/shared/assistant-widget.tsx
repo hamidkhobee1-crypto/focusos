@@ -15,6 +15,7 @@
  */
 
 import * as React from "react";
+import Link from "next/link";
 import { Bot, Download, RotateCcw, SendHorizontal, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { VoiceGuide } from "@/components/shared/voice-guide";
@@ -108,6 +109,10 @@ export function AssistantWidget() {
   const [error, setError] = React.useState<string | null>(null);
   const [trends, setTrends] = React.useState<TrendsDto | null>(null);
   const [chips, setChips] = React.useState<ProjectChip[]>([]);
+  // Wave 0.40.0 — the chips are sliced at fetch time; the REAL total count is
+  // kept beside them so the cut can never be silent again (the 0.39.0
+  // disclosed-slice contract, now applied to the assistant widget too).
+  const [projectTotal, setProjectTotal] = React.useState(0);
   const listRef = React.useRef<HTMLDivElement>(null);
   const inputRef = React.useRef<HTMLTextAreaElement>(null);
 
@@ -119,14 +124,19 @@ export function AssistantWidget() {
       .then((t) => setTrends({ focusDaily: t.focusDaily ?? [], financeWeekly: t.financeWeekly ?? [] }))
       .catch(() => setTrends(null));
     void api<{ projects: ProjectChip[] }>("/api/projects")
-      .then((res) =>
+      .then((res) => {
+        const all = res.projects ?? [];
+        setProjectTotal(all.length);
         setChips(
-          (res.projects ?? [])
+          all
             .slice(0, 4)
             .map((p) => ({ id: p.id, title: p.title }))
-        )
-      )
-      .catch(() => setChips([]));
+        );
+      })
+      .catch(() => {
+        setProjectTotal(0);
+        setChips([]);
+      });
   }, [open]);
 
   React.useEffect(() => {
@@ -335,6 +345,15 @@ export function AssistantWidget() {
                     برای «{p.title}» چه کار کنم؟
                   </button>
                 ))}
+                {projectTotal > chips.length ? (
+                  <p className="w-full text-xs text-muted-foreground">
+                    و {formatFa(projectTotal - chips.length)} پروژهٔ دیگر — میان‌بر این‌جا فقط {formatFa(chips.length)} پروژهٔ اخیر است؛ فهرست کامل در{" "}
+                    <Link href="/projects" className="font-medium text-primary hover:underline">
+                      پروژه‌ها
+                    </Link>
+                    .
+                  </p>
+                ) : null}
               </div>
             ) : null}
 
