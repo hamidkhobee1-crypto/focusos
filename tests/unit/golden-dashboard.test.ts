@@ -6,18 +6,30 @@ import { describe, expect, it } from "vitest";
  * Wave #60 — the «golden ecosystem» dashboard (owner request, 2026-12-14):
  * «چرا شبیه این قالب نشود — حرفه‌ای عمل کن / ریسپانسیو هم باشد».
  *
+ * REVISED by wave 0.42.0 (owner request: «با روی داشبورد صفحه ای اصلی را هم
+ * طوری بسازی که کاربر با ورد به ان بداند کار امروز چیه و چکار باید بکنند —
+ * این را حرفه ای انجام بده به جای انقدر اضافه کردن قسمت ها»): the hero
+ * becomes the «کار امروز» command strip and the deep grid cards
+ * («سه اقدام مهم امروز»، «پیشنهاد اقدام بعدی») are FOLDED into it —
+ * consolidation, never duplication, no new sections.
+ *
  * The owner supplied a dashboard TEMPLATE (dark green + gold, hero banner,
  * smart idea assistant, quick-action cards, recent projects) and asked the
  * real dashboard to follow it professionally AND responsively. The contract
- * locked here, at source level (the project's source-contract DNA):
+ * locked here, at source level (the project's source-contract DNA), now
+ * reads:
  *
- *  1. STRUCTURE — the dashboard renders the template's five sections in
- *     order: hero, smart assistant, quick-action cards, recent projects,
- *     execution grid.
+ *  1. STRUCTURE — the dashboard renders the template sections in order:
+ *     today hero, smart assistant, quick-action cards, recent projects,
+ *     execution grid — and the grid leads with the primary project (the
+ *     duplicated today cards are gone).
  *  2. HONESTY — the assistant calls the REAL /api/ideas/intake and NEVER
  *     saves anything from the dashboard: no POST /api/ideas here, the
  *     hand-off goes to /ideas?intake=… where the locked review/confirm/save
- *     flow lives (one save path, like the intake contract demands).
+ *     flow lives (one save path, like the intake contract demands). The
+ *     today hero is equally honest: real plan counts, a real Jalali date
+ *     set only after mount (never a hydration guess), an empty day says so
+ *     and offers the real generate action.
  *  3. REAL DATA — quick cards describe the loaded report/plan; recent
  *     projects come from GET /api/projects with honest empty/error states.
  *  4. RESPONSIVE — the template is a desktop screenshot; the implementation
@@ -34,11 +46,13 @@ describe("wave #60 — golden ecosystem dashboard structure", () => {
   const page = read("src/app/(dashboard)/dashboard/page.tsx");
 
   it("renders the template sections in the template order", () => {
-    const hero = page.indexOf("focusos-hero");
+    // Wave 0.42.0 — the hero is the «کار امروز» command strip and the grid
+    // leads with the primary project (the duplicated today cards are gone).
+    const hero = page.indexOf("کار امروز");
     const assistant = page.indexOf('id="idea-assistant"');
     const quickCards = page.indexOf("بررسی بازار و فرصت‌ها");
     const recent = page.indexOf("پروژه‌های اخیر");
-    const grid = page.indexOf("سه اقدام مهم امروز");
+    const grid = page.indexOf('<CardTitle className="text-base">پروژه اصلی</CardTitle>');
     for (const [name, idx] of [
       ["hero", hero],
       ["assistant", assistant],
@@ -54,12 +68,23 @@ describe("wave #60 — golden ecosystem dashboard structure", () => {
     expect(recent).toBeLessThan(grid);
   });
 
-  it("the hero carries the template headline and a CTA anchored to the assistant", () => {
-    expect(page).toContain("ایده‌ات را به یک اکوسیستم درآمدزا تبدیل کن!");
+  it("the hero is the today answer: real Jalali date, plan progress, next action", () => {
+    // Wave 0.42.0 — the entry answer. The date is set only AFTER mount (no
+    // hydration guess), progress derives from the plan items themselves, and
+    // the next undone action is the primary line of the page.
+    expect(page).toContain("کار امروز");
+    expect(page).toContain("اقدام بعدی");
+    expect(page).toContain('new Intl.DateTimeFormat("fa-IR"');
+    expect(page).toContain("useState<string | null>(null)");
+    expect(page).toContain("planPercent");
+    expect(page).toContain("nextAction");
+  });
+
+  it("the hero keeps the template CTA anchor and aria-hidden decorative tiles", () => {
     expect(page).toContain('href="#idea-assistant"');
     // The decorative template icons are explicitly aria-hidden.
-    expect(page).toMatch(/<Lightbulb[^>]*aria-hidden="true"/);
-    expect(page).toMatch(/<Rocket[^>]*aria-hidden="true"/);
+    expect(page).toMatch(/<CalendarDays[^>]*aria-hidden="true"/);
+    expect(page).toMatch(/<Timer[^>]*aria-hidden="true"/);
   });
 
   it("every heading-bearing branch keeps exactly one h1 (PageHeader contract)", () => {
@@ -71,6 +96,45 @@ describe("wave #60 — golden ecosystem dashboard structure", () => {
     expect(errorBranch).toContain("PageHeader");
     const loaded = page.slice(page.indexOf("return (\n    <div className=\"space-y-6\">"));
     expect(loaded).toContain("PageHeader");
+  });
+});
+
+describe("wave 0.42.0 — the today hero is a consolidation, not a new section", () => {
+  const page = read("src/app/(dashboard)/dashboard/page.tsx");
+
+  it("the deep grid cards are FOLDED into the hero — no duplicated today card", () => {
+    // The tombstone comments document where the cards used to live; the card
+    // JSX itself must be gone (one instance of today's actions only).
+    expect(page).not.toContain('text-base">سه اقدام مهم امروز</CardTitle>');
+    expect(page).not.toContain('text-base">پیشنهاد اقدام بعدی</CardTitle>');
+    expect(page).toContain("the old «سه اقدام مهم امروز» card lived here");
+    expect(page).toContain("folded into the hero");
+  });
+
+  it("an empty day says so honestly and offers the real generate action", () => {
+    expect(page).toContain("برنامه‌ای برای امروز ساخته نشده — با یک کلیک پیشنهاد امروز را بساز.");
+    expect(page).toContain("تولید پیشنهاد امروز");
+    // Decision #64 study actions survive the move (hero, not a deep card).
+    expect(page).toContain("اقدام‌های مطالعه‌ای پیشنهادی امروز");
+  });
+
+  it("a fully-done day is celebrated honestly, never faked as pending", () => {
+    expect(page).toContain("همهٔ اقدام‌های امروز انجام شده — عالی!");
+  });
+
+  it("one honest primary CTA — no plan is never a fake start", () => {
+    // With a plan → the suggestion/focus flow; with a project but no plan →
+    // generate here; with neither → the real projects page.
+    expect(page).toContain("hasPlanItems || !hasPrimary");
+    expect(page).toContain("{suggestion.label}");
+    expect(page).toContain("ثبت ایدهٔ جدید");
+  });
+
+  it("today's actions keep their reasons/approach/resources (decision #64)", () => {
+    const hero = page.slice(page.indexOf("Wave 0.42.0 §1"), page.indexOf("Wave #60 §2"));
+    expect(hero).toContain("ActionResourcesBlock");
+    expect(hero).toContain("Checkbox");
+    expect(hero).toContain("togglePlanItem");
   });
 });
 

@@ -26,7 +26,11 @@ describe("the failure card can never silently vanish again", () => {
   it("the card sits next to the plan, NOT at the page tail", () => {
     const fiIndex = dashboard.indexOf("FailureIntelligenceCard data={failureIntel}");
     const focusIndex = dashboard.indexOf("{/* Focus time */}");
-    const tailIndex = dashboard.indexOf("{/* Next action suggestion */}");
+    // Wave 0.42.0 — the old tail anchor ({/* Next action suggestion */}) was
+    // folded into the hero's primary CTA; the grid's LAST card («خلاصه مالی»)
+    // is the honest tail now. The INTENT is unchanged: the mirror must stay
+    // high on the page, far from the tail.
+    const tailIndex = dashboard.indexOf("خلاصه مالی");
     expect(fiIndex).toBeGreaterThan(-1);
     // The card must render BEFORE the focus-time card and far from the tail.
     expect(fiIndex).toBeLessThan(focusIndex);

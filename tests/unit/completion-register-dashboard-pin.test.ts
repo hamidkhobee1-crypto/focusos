@@ -27,7 +27,11 @@ describe("the completion register card can never silently vanish", () => {
   it("the card sits beside the failure mirror, NOT at the page tail", () => {
     const fiIndex = dashboard.indexOf("<FailureIntelligenceCard");
     const crIndex = dashboard.indexOf("<CompletionRegisterCard");
-    const tailIndex = dashboard.indexOf("{/* Next action suggestion */}");
+    // Wave 0.42.0 — the old tail anchor ({/* Next action suggestion */}) was
+    // folded into the hero's primary CTA; the grid's LAST card («خلاصه مالی»)
+    // is the honest tail now. The INTENT is unchanged: the register stays
+    // beside the failure mirror, far from the tail.
+    const tailIndex = dashboard.indexOf("خلاصه مالی");
     expect(fiIndex).toBeGreaterThan(-1);
     expect(crIndex).toBeGreaterThan(fiIndex); // right after the failure card
     expect(tailIndex - crIndex).toBeGreaterThan(200);

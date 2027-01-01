@@ -66,6 +66,13 @@ import { UserAvatar } from "./user-avatar";
  * (bg-foreground → icon flips to background) + a soft neutral row tint and
  * a logical-start bar. Reactive by construction: every row/chevron carries
  * hover transitions, press scale (active:scale) and visible focus rings.
+ * Wave 0.42.0 (owner feedback — «فونت منو کناری باید بزرگتر و حرفه‌ای‌تر
+ * باشد و با آیکون‌های زیبا و خط حرفه‌ای جدا باشد»): labels grow to 15px
+ * semibold (tracking-tight) on 44px rows in BOTH rails, group headers to
+ * 12px with a wider track, icon tiles 28px → 32px with 18px glyphs, and
+ * every group gets a real professional hairline (full sidebar-border token)
+ * with breathing room — the same monochrome token system, just calmer,
+ * bigger and better separated.
  * The creator attribution moves to the VERY BOTTOM (below the user card) as
  * a readable signature card — «سازنده: Dr.Hamid» at 12px bold, never a lost
  * mid-sidebar 10px whisper. The mobile sheet drops the duplicate radix close
@@ -149,11 +156,15 @@ function NavList({ compact, onNavigate }: { compact: boolean; onNavigate?: () =>
   const isOpen = (key: string) => (openGroups ? (openGroups[key] ?? false) : true);
 
   return (
-    <nav aria-label="ناوبری اصلی" className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-2 py-2">
+    <nav aria-label="ناوبری اصلی" className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-2 py-3">
       {NAV_GROUPS.map((group, gi) => {
         const open = compact ? true : isOpen(group.key);
+        // Wave 0.42.0 — a real professional hairline between groups: the
+        // full sidebar-border token (same strength as the brand/user card
+        // borders) with generous breathing room, so each group reads as its
+        // own calm section.
         return (
-          <div key={group.key} className={cn(gi > 0 && "mt-1.5 border-t border-sidebar-border/60 pt-2.5")}>
+          <div key={group.key} className={cn(gi > 0 && "mt-3 border-t border-sidebar-border pt-3")}>
             {compact ? (
               <p
                 className="mb-1.5 flex justify-center"
@@ -168,20 +179,20 @@ function NavList({ compact, onNavigate }: { compact: boolean; onNavigate?: () =>
                 onClick={() => toggleGroup(group.key)}
                 aria-expanded={open}
                 aria-controls={`${instanceId}-nav-group-${group.key}`}
-                className="group/g mb-1 flex w-full items-center gap-2 rounded-md px-2.5 py-1.5 transition-colors duration-150 hover:bg-foreground/[0.04] focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:outline-none"
+                className="group/g mb-1.5 flex w-full items-center gap-2 rounded-md px-2.5 py-2 transition-colors duration-150 hover:bg-foreground/[0.04] focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:outline-none"
               >
-                <span className="flex-1 truncate text-start text-[11px] font-semibold tracking-wide text-muted-foreground transition-colors duration-150 group-hover/g:text-foreground">
+                <span className="flex-1 truncate text-start text-xs font-bold tracking-wider text-muted-foreground transition-colors duration-150 group-hover/g:text-foreground">
                   {group.label}
                 </span>
                 <span
-                  className="shrink-0 text-[10px] font-medium tabular-nums text-muted-foreground/70"
+                  className="shrink-0 text-[11px] font-semibold tabular-nums text-muted-foreground/70"
                   aria-hidden="true"
                 >
                   {formatFa(group.items.length)}
                 </span>
                 <ChevronDown
                   className={cn(
-                    "size-3.5 shrink-0 text-muted-foreground/60 transition-transform duration-200",
+                    "size-4 shrink-0 text-muted-foreground/60 transition-transform duration-200",
                     !open && "rotate-90"
                   )}
                   aria-hidden="true"
@@ -190,7 +201,7 @@ function NavList({ compact, onNavigate }: { compact: boolean; onNavigate?: () =>
             )}
             <div
               id={`${instanceId}-nav-group-${group.key}`}
-              className="space-y-0.5"
+              className="space-y-1"
               role="presentation"
               hidden={!open}
             >
@@ -204,8 +215,8 @@ function NavList({ compact, onNavigate }: { compact: boolean; onNavigate?: () =>
                     onClick={onNavigate}
                     aria-current={active ? "page" : undefined}
                     className={cn(
-                      "group relative flex h-10 items-center gap-2.5 rounded-lg px-2 text-sm font-medium transition-all duration-150 active:scale-[0.99] focus-visible:ring-2 focus-visible:ring-ring/40 focus-visible:outline-none",
-                      compact && "h-11 justify-center px-0",
+                      "group relative flex h-11 items-center gap-3 rounded-lg px-2.5 text-[15px] font-semibold tracking-tight transition-all duration-150 active:scale-[0.99] focus-visible:ring-2 focus-visible:ring-ring/40 focus-visible:outline-none",
+                      compact && "justify-center px-0",
                       active
                         ? "bg-foreground/[0.07] font-semibold text-foreground"
                         : "text-sidebar-foreground/80 hover:bg-foreground/[0.05] hover:text-foreground"
@@ -223,14 +234,14 @@ function NavList({ compact, onNavigate }: { compact: boolean; onNavigate?: () =>
                     <span
                       aria-hidden="true"
                       className={cn(
-                        "grid size-7 shrink-0 place-items-center rounded-md transition-colors duration-150",
+                        "grid size-8 shrink-0 place-items-center rounded-md transition-colors duration-150",
                         active
                           ? "bg-foreground text-background shadow-sm"
                           : "bg-foreground/[0.05] text-sidebar-foreground/70 group-hover:bg-foreground/10 group-hover:text-foreground",
-                        compact && "size-8"
+                        compact && "size-9"
                       )}
                     >
-                      <Icon className="size-4" strokeWidth={1.9} aria-hidden="true" />
+                      <Icon className="size-[18px]" strokeWidth={1.9} aria-hidden="true" />
                     </span>
                     {!compact ? (
                       <span className="truncate">{item.label}</span>
@@ -274,7 +285,7 @@ function SidebarBody({ compact, onNavigate }: { compact: boolean; onNavigate?: (
               fallbackClassName="text-sm font-bold"
             />
             <div className="min-w-0">
-              <p className="truncate text-[13px] font-semibold">{user?.name ?? "کاربر"}</p>
+              <p className="truncate text-sm font-semibold">{user?.name ?? "کاربر"}</p>
               <p className="truncate text-[11px] text-muted-foreground">{user?.email ?? ""}</p>
             </div>
           </div>
