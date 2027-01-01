@@ -90,3 +90,17 @@ describe("the client fetch wrapper (src/components/shared/api-client.ts)", () =>
     expect(client).toContain("سرویس موقتاً در دسترس نیست");
   });
 });
+
+describe("the guard reaches EVERY browser (wave 0.43.1 registration)", () => {
+  it("the app shell registers the same idempotent sw on mount — not only the push card", () => {
+    const shell = read("src/components/shared/app-shell.tsx");
+    expect(shell).toContain("ensureServiceWorker().catch(() => {});");
+    expect(shell).toContain("Wave 0.43.1");
+  });
+
+  it("the shared registration stays the single source — /sw.js with root scope", () => {
+    const pushClient = read("src/lib/push-client.ts");
+    expect(pushClient).toContain('navigator.serviceWorker.register("/sw.js", { scope: "/" })');
+    expect(pushClient).toContain("idempotent, safe to call repeatedly");
+  });
+});
