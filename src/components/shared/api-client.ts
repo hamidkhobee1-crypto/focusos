@@ -21,6 +21,18 @@ export async function api<T>(path: string, init?: RequestInit): Promise<T> {
     ...init,
     headers: { "Content-Type": "application/json", ...(init?.headers ?? {}) },
   });
+  // 5xx responses are the infrastructure-death class (the runtime class of the
+  // raw Cloudflare "Error 1102 — Worker exceeded resource limits" page). The
+  // body is NOT our envelope there, so parsing it would only yield a generic
+  // "UNKNOWN" — instead the client surfaces the honest branded
+  // temporary-service state, exactly mirroring what the service worker's
+  // navigation guard shows for document requests (wave 0.43.0).
+  if (!res.ok && res.status >= 500) {
+    throw new ApiClientError(
+      "SERVICE_TEMPORARY",
+      "سرویس موقتاً در دسترس نیست — چند لحظهٔ دیگر دوباره تلاش کنید."
+    );
+  }
   const body = await res.json().catch(() => null);
   if (!res.ok || !body?.ok) {
     throw new ApiClientError(
