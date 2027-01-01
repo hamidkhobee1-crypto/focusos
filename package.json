@@ -108,7 +108,7 @@
     "diff": "5.2.2",
     "flatted": "3.4.2",
     "js-cookie": "3.0.7",
-    "js-yaml": "4.3.2",
+    "js-yaml": "4.3.3",
     "lodash": "4.18.1",
     "lodash-es": "4.18.1",
     "nanoid": "3.3.18",
@@ -116,17 +116,17 @@
     "prismjs": "1.30.0",
     "source-map-js": "1.2.2",
     "terser": "5.51.4",
-    "ws": "8.23.2",
+    "ws": "8.23.4",
     "zod": "4.6.7",
     "effect": "3.22.1",
     "minimatch": "3.1.4",
     "picomatch": "4.0.7",
     "brace-expansion": "1.1.21",
     "glob": {
-      "minimatch": "11.0.12"
+      "minimatch": "11.0.25"
     },
     "@typescript-eslint/typescript-estree": {
-      "minimatch": "11.0.12",
+      "minimatch": "11.0.25",
       "brace-expansion": "2.1.7"
     },
     "micromatch": {
