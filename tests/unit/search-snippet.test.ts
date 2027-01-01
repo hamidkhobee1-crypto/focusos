@@ -215,7 +215,12 @@ describe("wave #88 — palette + service pins", () => {
     expect(palette).toContain("shouldFilter={false}");
     expect(palette).toContain("SEARCH_MIN_QUERY");
     expect(palette).toContain("go(`/projects/${p.id}`)");
-    expect(palette).not.toContain('onSelect={() => go("/projects")}');
+    // Wave 0.41.0 refines this pin (not silently): the ONLY go("/projects")
+    // left in the file is the count-disclosure item (project-full-list-
+    // disclosure), rendered only when the seed list actually cuts.
+    expect(palette.split('onSelect={() => go("/projects")}').length - 1).toBe(1);
+    const bareIdx = palette.indexOf('onSelect={() => go("/projects")}');
+    expect(palette.slice(Math.max(0, bareIdx - 600), bareIdx)).toContain("project-full-list-disclosure");
   });
 
   it("wave #89 — the «در متن» chip REDIRECTS to the dedicated page; the palette never narrows by body", () => {
