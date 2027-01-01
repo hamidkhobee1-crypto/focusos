@@ -17,7 +17,6 @@ import {
   PauseCircle,
   Radar,
   RefreshCw,
-  Rocket,
   Sparkles,
   Timer,
   Wallet,
@@ -69,17 +68,28 @@ interface DashboardData {
 }
 
 /**
- * Wave #60 — the «golden ecosystem» dashboard (owner template redesign).
+ * Wave #60 — the «golden ecosystem» dashboard (owner template redesign),
+ * REVISED by wave 0.42.0 (owner request: «کاربر با ورود بداند کار امروز چیه
+ * و چکار باید بکنند — حرفه‌ای، به جای انقدر اضافه کردن قسمت ها»).
  *
- * The page now follows the template's professional top-to-bottom flow:
- *   1. Hero banner (gradient emerald→gold) — the product promise + CTA.
+ * The page now answers TODAY first, by consolidation — not by adding
+ * sections (two old grid cards are FOLDED into the hero, deduplicated):
+ *   1. «کار امروز» hero (today-command strip, same focusos-hero template
+ *      look) — the real Persian date, the plan progress (done/total), the
+ *      NEXT undone action with its reasons/approach/resources, the focus
+ *      CTA and the generate action for an honest empty day. This replaces
+ *      the wave #60 marketing hero AND absorbs the old deep grid cards
+ *      («سه اقدام مهم امروز», «پیشنهاد اقدام بعدی») so nothing is rendered
+ *      twice.
  *   2. دستیار هوشمند — ONE sentence → REAL /api/ideas/intake extraction.
  *      NOTHING is saved from here: the honest preview hands the sentence to
  *      the ideas page (?intake= deep-link) where the locked review/confirm/
  *      save flow lives — no second save path exists.
  *   3. Four quick-action cards — real descriptors from the loaded report.
- *   4. Recent projects — real GET /api/projects rows, honest empty/error.
- *   5. The execution grid of wave #40 (plan, focus, warnings, ideas…).
+ *   4. The two honest mirrors (failure intelligence + completion register).
+ *   5. Recent projects — real GET /api/projects rows, honest empty/error.
+ *   6. The execution grid WITHOUT its duplicated today cards (primary
+ *      project leads; focus, warnings, pauses, performance, ideas…).
  *
  * Every number comes from a real API; every empty state says what is missing.
  */
@@ -156,6 +166,20 @@ export default function DashboardPage() {
   // Wave #60 — smart idea assistant (real intake, nothing saved here).
   const [intakeSentence, setIntakeSentence] = React.useState("");
   const [intakeLoading, setIntakeLoading] = React.useState(false);
+  // Wave 0.42.0 — the hero carries the REAL Persian (Jalali) date. It is
+  // set only after mount: server and client must never disagree about
+  // «today» (a static render would risk a hydration mismatch).
+  const [todayLabel, setTodayLabel] = React.useState<string | null>(null);
+  React.useEffect(() => {
+    setTodayLabel(
+      new Intl.DateTimeFormat("fa-IR", {
+        weekday: "long",
+        day: "numeric",
+        month: "long",
+        year: "numeric",
+      }).format(new Date())
+    );
+  }, []);
   // Failure Intelligence — the dashboard's honest mirror. Wave 0.27.1: the
   // card is NEVER silently invisible — loading shows a skeleton shell, an
   // error shows an honest retry card, and the card sits right after the
@@ -364,6 +388,14 @@ export default function DashboardPage() {
   const hasPrimary = report.execution.primaryProject !== null;
   const hasOverdue = report.warnings.some((w) => w.includes("از موعدش گذشته"));
   const hasPlanItems = (plan?.items.length ?? 0) > 0;
+  // Wave 0.42.0 — the today-hero numbers are derived from the SAME plan the
+  // checklist renders; nothing is estimated. nextAction is the first undone
+  // item in the planner's order; the rest of the top list follows beneath it.
+  const planDone = plan ? plan.items.filter((it) => it.done).length : 0;
+  const planTotal = plan?.items.length ?? 0;
+  const planPercent = planTotal > 0 ? Math.round((planDone / planTotal) * 100) : 0;
+  const nextAction = topItems[0] ?? null;
+  const restActions = topItems.slice(1);
 
   const suggestion = (() => {
     if (!hasPrimary) {
@@ -404,34 +436,174 @@ export default function DashboardPage() {
         }
       />
 
-      {/* ── Wave #60 §1 — the golden-ecosystem hero ─────────────────────── */}
+      {/* ── Wave 0.42.0 §1 — «کار امروز»: the entry answer. The wave #60
+          marketing hero is replaced (the owner asked the dashboard to answer
+          «what is today's work» the moment it loads) and the old deep grid
+          cards («سه اقدام مهم امروز» + «پیشنهاد اقدام بعدی») are FOLDED here
+          — consolidation, never duplication. Same focusos-hero template
+          look, same responsive ladder. Every number is real: plan progress
+          comes from the plan items themselves and an empty day says so. */}
       <section className="focusos-hero relative overflow-hidden rounded-2xl p-5 sm:p-7 lg:p-8 animate-fade-up">
         {/* Decorative template icons — aria-hidden, gold-tinted glass tiles. */}
         <div className="pointer-events-none absolute -top-4 start-6 hidden select-none sm:flex sm:items-center sm:gap-3" aria-hidden="true">
           <span className="grid size-16 place-items-center rounded-2xl border border-primary/40 bg-primary/15 shadow-lg">
-            <Lightbulb className="size-8 text-primary" strokeWidth={1.6} aria-hidden="true" />
+            <CalendarDays className="size-8 text-primary" strokeWidth={1.6} aria-hidden="true" />
           </span>
           <span className="grid size-12 translate-y-6 place-items-center rounded-2xl border border-primary/30 bg-primary/10 shadow-md">
-            <Rocket className="size-6 text-primary" strokeWidth={1.6} aria-hidden="true" />
+            <Timer className="size-6 text-primary" strokeWidth={1.6} aria-hidden="true" />
           </span>
         </div>
-        <div className="relative max-w-2xl space-y-3">
-          <h2 className="text-xl font-extrabold leading-8 tracking-tight sm:text-2xl sm:leading-10 lg:text-3xl lg:leading-12">
-            ایده‌ات را به یک اکوسیستم درآمدزا تبدیل کن!
-          </h2>
-          <p className="text-sm leading-6 text-muted-foreground sm:text-base sm:leading-7">
-            با FocusOS ایده را یک‌جمله‌ای ثبت کن، هوش مصنوعی پروفایل کامل می‌سازد، بازار و رقبا را
-            می‌سنجم و مسیر درآمد را قدم‌به‌قدم اجرا می‌کنی.
-          </p>
+        <div className="relative max-w-2xl space-y-4">
+          <div className="space-y-1.5">
+            {todayLabel ? (
+              <p className="text-xs font-bold tracking-wide text-primary" aria-label="تاریخ امروز">
+                {todayLabel}
+              </p>
+            ) : null}
+            <h2 className="text-xl font-extrabold leading-8 tracking-tight sm:text-2xl sm:leading-10 lg:text-3xl lg:leading-12">
+              کار امروز
+            </h2>
+            <p className="text-sm leading-6 text-muted-foreground sm:text-base sm:leading-7">
+              {hasPlanItems
+                ? `${formatFa(planDone)} از ${formatFa(planTotal)} اقدام امروز انجام شده — ادامه را از «اقدام بعدی» شروع کنید.`
+                : "برنامه‌ای برای امروز ساخته نشده — با یک کلیک پیشنهاد امروز را بساز."}
+            </p>
+          </div>
+
+          {hasPlanItems ? (
+            <div className="flex items-center gap-3" aria-label={`پیشرفت امروز: ${formatFa(planPercent)} درصد`}>
+              <Progress value={planPercent} className="h-2 flex-1" aria-hidden="true" />
+              <span className="shrink-0 text-xs font-bold tabular-nums">{formatFa(planPercent)}٪</span>
+            </div>
+          ) : null}
+
+          {nextAction ? (
+            <div className="rounded-xl border border-primary/30 bg-background/40 p-3.5 sm:p-4">
+              <p className="text-[11px] font-bold tracking-wider text-primary">اقدام بعدی</p>
+              <div className="mt-2 flex items-start gap-2.5">
+                <Checkbox
+                  id={`dash-item-${nextAction.id}`}
+                  className="mt-0.5"
+                  checked={nextAction.done}
+                  onCheckedChange={(v) => void togglePlanItem(nextAction.id, v === true)}
+                  aria-label={`علامت‌گذاری ${nextAction.title}`}
+                />
+                <div className="min-w-0 flex-1">
+                  <label
+                    htmlFor={`dash-item-${nextAction.id}`}
+                    className="block cursor-pointer text-sm font-bold leading-6 sm:text-base sm:leading-7"
+                  >
+                    {nextAction.title}
+                  </label>
+                  <p className="text-xs text-muted-foreground">{formatMinutes(nextAction.plannedMinutes)}</p>
+                  <ActionResourcesBlock
+                    compact
+                    title={nextAction.title}
+                    reasons={nextAction.reasons}
+                    approach={nextAction.approach}
+                    resources={nextAction.resources}
+                  />
+                </div>
+              </div>
+              {restActions.length > 0 ? (
+                <ul className="mt-3 space-y-2.5 border-t border-primary/20 pt-3">
+                  {restActions.map((item) => (
+                    <li key={item.id} className="flex items-start gap-2">
+                      <Checkbox
+                        id={`dash-item-${item.id}`}
+                        className="mt-0.5"
+                        checked={item.done}
+                        onCheckedChange={(v) => void togglePlanItem(item.id, v === true)}
+                        aria-label={`علامت‌گذاری ${item.title}`}
+                      />
+                      <div className="min-w-0 flex-1">
+                        <label
+                          htmlFor={`dash-item-${item.id}`}
+                          className="block cursor-pointer text-sm font-medium leading-5"
+                        >
+                          {item.title}
+                        </label>
+                        <p className="text-xs text-muted-foreground">{formatMinutes(item.plannedMinutes)}</p>
+                        <ActionResourcesBlock
+                          compact
+                          title={item.title}
+                          reasons={item.reasons}
+                          approach={item.approach}
+                          resources={item.resources}
+                        />
+                      </div>
+                    </li>
+                  ))}
+                </ul>
+              ) : null}
+            </div>
+          ) : hasPlanItems ? (
+            <div className="rounded-xl border border-primary/30 bg-background/40 p-4">
+              <p className="flex items-center gap-2 text-sm font-bold">
+                <CheckCircle2 className="size-5 text-primary" aria-hidden="true" />
+                همهٔ اقدام‌های امروز انجام شده — عالی!
+              </p>
+              <p className="mt-1 text-xs leading-5 text-muted-foreground">
+                جلسهٔ تمرکز بعدی را شروع کنید یا فردا را از وظایف باز بچینید.
+              </p>
+            </div>
+          ) : (
+            <div className="space-y-3">
+              <Button onClick={() => void generatePlan()} disabled={generateBusy} className="h-11">
+                {generateBusy ? (
+                  <Loader2 className="size-4 animate-spin" aria-hidden="true" />
+                ) : (
+                  <Sparkles className="size-4" aria-hidden="true" />
+                )}
+                تولید پیشنهاد امروز
+              </Button>
+              {/* Decision #64 — even an empty day gets honest study actions
+                  with real links, built from the user's real project title. */}
+              {studySuggestions.length > 0 ? (
+                <div className="space-y-2">
+                  <p className="text-xs font-semibold">اقدام‌های مطالعه‌ای پیشنهادی امروز</p>
+                  <p className="text-[11px] leading-4 text-muted-foreground">
+                    پیشنهادهای عمومی بر پایهٔ عنوان پروژهٔ واقعی شما — نه دادهٔ ساختگی.
+                  </p>
+                  {studySuggestions.map((s) => (
+                    <div key={s.title} className="rounded-lg border bg-muted/30 px-3 py-2">
+                      <p className="text-xs font-medium leading-5">{s.title}</p>
+                      <ActionResourcesBlock
+                        compact
+                        title={s.title}
+                        approach={s.approach}
+                        resources={s.resources}
+                      />
+                    </div>
+                  ))}
+                </div>
+              ) : null}
+            </div>
+          )}
+
           <div className="flex flex-wrap items-center gap-2 pt-1">
-            <Button asChild className="h-11 px-6 font-semibold">
-              <a href="#idea-assistant">
-                شروع کنید
-                <Rocket className="size-4" aria-hidden="true" />
-              </a>
-            </Button>
+            {/* One honest primary CTA: with a plan → the focus/suggestion flow;
+                with a project but no plan → generate it right here; with
+                neither → the real projects page. No plan = never a fake start. */}
+            {hasPlanItems || !hasPrimary ? (
+              <Button asChild className="h-11 px-6 font-semibold">
+                <Link href={suggestion.href}>
+                  {suggestion.label}
+                  <ArrowLeft className="size-4" aria-hidden="true" />
+                </Link>
+              </Button>
+            ) : (
+              <Button onClick={() => void generatePlan()} disabled={generateBusy} className="h-11 px-6 font-semibold">
+                {generateBusy ? (
+                  <Loader2 className="size-4 animate-spin" aria-hidden="true" />
+                ) : (
+                  <Sparkles className="size-4" aria-hidden="true" />
+                )}
+                تولید پیشنهاد امروز
+              </Button>
+            )}
             <Button asChild variant="outline" className="h-11">
-              <Link href="/finance?tab=opportunities">بررسی بازار و رقبا</Link>
+              <a href="#idea-assistant">ثبت ایدهٔ جدید</a>
             </Button>
           </div>
         </div>
@@ -783,81 +955,9 @@ export default function DashboardPage() {
           </CardContent>
         </Card>
 
-        {/* Top 3 actions today */}
-        <Card>
-          <CardHeader className="pb-3">
-            <CardTitle className="text-base">سه اقدام مهم امروز</CardTitle>
-          </CardHeader>
-          <CardContent>
-            {topItems.length > 0 ? (
-              <ul className="space-y-3">
-                {topItems.map((item) => (
-                  <li key={item.id} className="flex items-start gap-2">
-                    <Checkbox
-                      id={`dash-item-${item.id}`}
-                      className="mt-0.5"
-                      checked={item.done}
-                      onCheckedChange={(v) => void togglePlanItem(item.id, v === true)}
-                      aria-label={`علامت‌گذاری ${item.title}`}
-                    />
-                    <div className="min-w-0 flex-1">
-                      <label
-                        htmlFor={`dash-item-${item.id}`}
-                        className="block cursor-pointer text-sm font-medium leading-5"
-                      >
-                        {item.title}
-                      </label>
-                      <p className="text-xs text-muted-foreground">{formatMinutes(item.plannedMinutes)}</p>
-                      {/* Decision #64 — reasons + approach + possible resources, not just a checklist. */}
-                      <ActionResourcesBlock
-                        compact
-                        title={item.title}
-                        reasons={item.reasons}
-                        approach={item.approach}
-                        resources={item.resources}
-                      />
-                    </div>
-                  </li>
-                ))}
-              </ul>
-            ) : (
-              <div className="space-y-4">
-                <EmptyState
-                  icon={ListChecks}
-                  title="برنامه‌ای برای امروز ثبت نشده"
-                  hint="پیشنهادهای امروز را از وظایف باز تولید کنید."
-                  action={
-                    <Button onClick={() => void generatePlan()} disabled={generateBusy} className="h-11">
-                      <Sparkles className="size-4" aria-hidden="true" />
-                      تولید پیشنهاد امروز
-                    </Button>
-                  }
-                />
-                {/* Decision #64 — even an empty day gets honest study actions
-                    with real links, built from the user's real project title. */}
-                {studySuggestions.length > 0 ? (
-                  <div className="space-y-2">
-                    <p className="text-xs font-semibold">اقدام‌های مطالعه‌ای پیشنهادی امروز</p>
-                    <p className="text-[11px] leading-4 text-muted-foreground">
-                      پیشنهادهای عمومی بر پایهٔ عنوان پروژهٔ واقعی شما — نه دادهٔ ساختگی.
-                    </p>
-                    {studySuggestions.map((s) => (
-                      <div key={s.title} className="rounded-lg border bg-muted/30 px-3 py-2">
-                        <p className="text-xs font-medium leading-5">{s.title}</p>
-                        <ActionResourcesBlock
-                          compact
-                          title={s.title}
-                          approach={s.approach}
-                          resources={s.resources}
-                        />
-                      </div>
-                    ))}
-                  </div>
-                ) : null}
-              </div>
-            )}
-          </CardContent>
-        </Card>
+        {/* Wave 0.42.0 — the old «سه اقدام مهم امروز» card lived here; it is
+            now the hero's «اقدام بعدی» block (one instance, no duplication).
+            The grid leads with the primary project instead. */}
 
         {/* Focus time */}
         <Card>
@@ -1125,21 +1225,9 @@ export default function DashboardPage() {
           </Card>
         ) : null}
 
-        {/* Next action suggestion */}
-        <Card className="border-primary/40">
-          <CardHeader className="pb-3">
-            <CardTitle className="text-base">پیشنهاد اقدام بعدی</CardTitle>
-          </CardHeader>
-          <CardContent className="space-y-3">
-            <p className="text-sm">{suggestion.text}</p>
-            <Button asChild className="h-11 w-full">
-              <Link href={suggestion.href}>
-                {suggestion.label}
-                <ArrowLeft className="size-4" aria-hidden="true" />
-              </Link>
-            </Button>
-          </CardContent>
-        </Card>
+        {/* Wave 0.42.0 — the old «پیشنهاد اقدام بعدی» card is
+            folded into the hero's primary CTA (same suggestion logic,
+            exactly one instance). */}
       </div>
     </div>
   );

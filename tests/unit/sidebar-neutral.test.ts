@@ -10,9 +10,12 @@ import { describe, expect, it } from "vitest";
  * as attribution.test.ts):
  *  1. NO per-group color system anywhere — GROUP_TONES is deleted; the
  *     nav (sidebar + command palette) is monochrome via semantic tokens.
- *  2. Menu typography/geometry: 14px (text-sm) labels on 40px rows,
- *     11px group headers, compact rows 44px — readable sizes, never the
- *     old 13px/10px whisper scale.
+ *  2. Menu typography/geometry: 15px semibold (tracking-tight) labels on 44px
+ *     rows, 12px group headers, compact rows 44px — readable sizes, never the
+ *     old 13px/10px whisper scale. (Wave 0.42.0 — owner feedback «فونت منو
+ *     کناری باید بزرگتر و حرفه‌ای‌تر باشد»: labels grew 14px → 15px semibold,
+ *     rows 40px → 44px, group headers 11px → 12px, icon tiles 28px → 32px
+ *     with 18px glyphs, and every group got a real full-token hairline.)
  *  3. Reactive affordances: transition-all + press scale + focus rings on
  *     links, hover feedback on group headers, animated chevrons.
  *  4. Active state is neutral emphasis: inverted tile (bg-foreground →
@@ -60,13 +63,16 @@ describe("sidebar neutral redesign (decision #61)", () => {
     }
   });
 
-  it("menu typography: 14px labels on 40px rows, 11px group headers", () => {
-    expect(shell).toContain('"group relative flex h-10 items-center gap-2.5 rounded-lg px-2 text-sm font-medium');
-    expect(shell).toContain("text-[11px] font-semibold tracking-wide text-muted-foreground");
-    expect(shell).toContain('compact && "h-11 justify-center px-0"');
+  it("menu typography: 15px labels on 44px rows, 12px group headers (wave 0.42.0)", () => {
+    expect(shell).toContain('"group relative flex h-11 items-center gap-3 rounded-lg px-2.5 text-[15px] font-semibold tracking-tight');
+    expect(shell).toContain("text-xs font-bold tracking-wider text-muted-foreground");
+    expect(shell).toContain('compact && "justify-center px-0"');
     // The old small type must not return on nav rows.
     expect(shell).not.toContain('h-9 items-center gap-2.5');
     expect(shell).not.toContain("text-[13px] font-medium transition-colors");
+    // Wave 0.42.0 negatives — the pre-0.42.0 row/header scale must not return.
+    expect(shell).not.toContain("h-10 items-center gap-2.5");
+    expect(shell).not.toContain("text-[11px] font-semibold tracking-wide");
   });
 
   it("active state is neutral emphasis, never a hue", () => {
@@ -84,9 +90,19 @@ describe("sidebar neutral redesign (decision #61)", () => {
     expect(shell).toContain("transition-transform duration-200");
   });
 
-  it("icon-tile DOM contract survives (span.grid.rounded-md per link — smoke M7)", () => {
-    expect(shell).toContain('"grid size-7 shrink-0 place-items-center rounded-md');
+  it("icon-tile DOM contract survives (span.grid.rounded-md per link — smoke M7), upgraded to 32px tiles with 18px glyphs", () => {
+    expect(shell).toContain('"grid size-8 shrink-0 place-items-center rounded-md');
+    expect(shell).toContain('size-[18px]" strokeWidth={1.9}');
+    expect(shell).toContain('compact && "size-9"');
+    // The pre-0.42.0 smaller tile must not return.
+    expect(shell).not.toContain("size-7 shrink-0");
     expect(shell).toContain('aria-label="ناوبری اصلی"');
+  });
+
+  it("professional group hairlines: full sidebar-border token with breathing room (wave 0.42.0)", () => {
+    expect(shell).toContain('mt-3 border-t border-sidebar-border pt-3');
+    // The old faint 60%-alpha separator must not return.
+    expect(shell).not.toContain("border-sidebar-border/60");
   });
 
   it("creator attribution: visible signature card as the LAST sidebar element", () => {
