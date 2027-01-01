@@ -1,0 +1,71 @@
+<!doctype html>
+<html lang="fa" dir="rtl">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex">
+  <title>فوکوس‌اُس — صفحهٔ موقت</title>
+  <style>
+    /* همان زبان بصری تک‌رنگ محصول (تصمیم #۶۱) — بدون هیچ منبع خارجی، صفر وابستگی */
+    * { box-sizing: border-box; }
+    html, body { height: 100%; }
+    body {
+      margin: 0;
+      display: grid;
+      place-items: center;
+      background: #fafafa;
+      color: #171717;
+      font-family: system-ui, -apple-system, "Segoe UI", Tahoma, sans-serif;
+      text-align: center;
+      padding: 24px;
+    }
+    .card {
+      max-width: 480px;
+      width: 100%;
+      background: #ffffff;
+      border: 1px solid #e5e5e5;
+      border-radius: 16px;
+      padding: 40px 32px;
+    }
+    .mark { font-weight: 700; font-size: 14px; color: #737373; margin-bottom: 20px; }
+    h1 { font-size: 22px; font-weight: 700; margin: 0 0 12px; }
+    p { font-size: 15px; line-height: 1.9; color: #404040; margin: 0 0 20px; }
+    button {
+      font: inherit;
+      font-weight: 600;
+      font-size: 15px;
+      background: #171717;
+      color: #ffffff;
+      border: 0;
+      border-radius: 10px;
+      padding: 12px 28px;
+      cursor: pointer;
+    }
+    button:hover { background: #000000; }
+    .hint { font-size: 13px; color: #737373; margin: 16px 0 0; }
+  </style>
+</head>
+<body>
+  <main class="card">
+    <div class="mark">فوکوس‌اُس</div>
+    <h1>سرویس موقتاً در دسترس نیست</h1>
+    <p>سرور همین لحظه پاسخ نداد و به‌جای خطای فنی، این صفحهٔ موقت را می‌بینید. خودِ برنامه به‌زودی برمی‌گردد — نیازی به انجام کاری نیست.</p>
+    <button type="button" id="retry">تلاش دوباره</button>
+    <p class="hint">تلاش خودکار تا <span id="cd">۲۰</span> ثانیهٔ دیگر…</p>
+  </main>
+  <script>
+    (function () {
+      var left = 20;
+      var el = document.getElementById("cd");
+      function fa(n) { return String(n).replace(/\d/g, function (d) { return "۰۱۲۳۴۵۶۷۸۹"[d]; }); }
+      function retry() { location.replace(location.href); }
+      setInterval(function () {
+        left = left > 0 ? left - 1 : 0;
+        if (el) el.textContent = fa(left);
+        if (left === 0) retry();
+      }, 1000);
+      document.getElementById("retry").addEventListener("click", retry);
+    })();
+  </script>
+</body>
+</html>
