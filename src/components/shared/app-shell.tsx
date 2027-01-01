@@ -20,6 +20,7 @@ import {
   X,
 } from "lucide-react";
 import { toast } from "@/lib/toast";
+import { ensureServiceWorker } from "@/lib/push-client";
 import { Button } from "@/components/ui/button";
 import {
   DropdownMenu,
@@ -138,6 +139,17 @@ function NavList({ compact, onNavigate }: { compact: boolean; onNavigate?: () =>
     if (!activeGroupKey) return;
     setOpenGroups((prev) => (prev && prev[activeGroupKey] ? prev : { ...(prev ?? {}), [activeGroupKey]: true }));
   }, [activeGroupKey]);
+
+  // Wave 0.43.1 — the sw.js NAVIGATION GUARD (5xx documents → the branded
+  // /temporary.html page, the 0.43.0 owner request) must protect EVERY
+  // browser, not only push-enabled ones: the sw used to register solely from
+  // the push settings card (wave #74), so a browser without phone push would
+  // still have seen the raw Cloudflare 1102 page. Registration is idempotent
+  // (the push card reuses the SAME call) and deliberately silent on failure —
+  // the guard is an enhancement, never a requirement.
+  React.useEffect(() => {
+    ensureServiceWorker().catch(() => {});
+  }, []);
 
   const toggleGroup = (key: string) => {
     setOpenGroups((prev) => {
